@@ -43,12 +43,15 @@ jobs:
       - name: Schermate in modalità scura
         run: '"build/Pulizia Mac.app/Contents/MacOS/MacPulizia" --ui-test --dark > /dev/null 2>&1 || true'
 
-      - name: Carica le schermate di prova
-        uses: actions/upload-artifact@v4
-        with:
-          name: Schermate
-          path: build/screens
-          retention-days: 7
+      - name: Schermate nel registro (per il controllo)
+        run: |
+          for f in build/screens/*.png; do
+            sips -Z 900 "$f" --out "$f.small.png" > /dev/null
+            echo "SCREEN-BEGIN $(basename "$f")"
+            base64 -i "$f.small.png" -b 76
+            echo
+            echo "SCREEN-END"
+          done
 
       - name: Carica l'app come file scaricabile
         uses: actions/upload-artifact@v4
