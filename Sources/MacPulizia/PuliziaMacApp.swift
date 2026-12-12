@@ -7,8 +7,10 @@ struct PuliziaMacApp: App {
         WindowGroup("Pulizia Mac") {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 960, minHeight: 640)
+                .frame(minWidth: 960, idealWidth: 1150, minHeight: 640, idealHeight: 780)
         }
+        .defaultSize(width: 1150, height: 780)
+        .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
     }
 }

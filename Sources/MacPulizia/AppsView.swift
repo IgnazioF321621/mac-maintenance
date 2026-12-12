@@ -4,7 +4,7 @@ struct AppsView: View {
     enum SortKey { case name, size, related, lastUsed, kind }
 
     @EnvironmentObject var model: AppModel
-    @State private var onlyUnused = false
+    @State private var showRecent = false
     @State private var hideApple = true
     @State private var sortKey: SortKey = .lastUsed
     @State private var ascending = true
@@ -24,14 +24,14 @@ struct AppsView: View {
     var body: some View {
         if let r = model.report {
             let apps = sorted(r.apps.filter { app in
-                (!hideApple || !app.isApple) && (!onlyUnused || app.unused(days: 180))
+                app.bundleID != "com.ignazio.puliziamac" && (!hideApple || !app.isApple) && (showRecent || app.unused(days: 180))
             })
             VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 InfoBox(icon: "info.circle",
-                        text: "Le app in /Applicazioni con la data dell'ultima apertura secondo macOS. Le app Apple (Pages, Keynote, GarageBand…) si possono reinstallare dall'App Store; quelle di sistema non compaiono qui perché non vanno toccate. Selezionando un'app vengono selezionati anche i suoi file di supporto (preferenze, cache, dati), come fa AppCleaner: li vedrai elencati prima di confermare. Chiudi l'app prima di rimuoverla.")
+                        text: "Qui vedi le app che non apri da più di 6 mesi, dalla meno usata: sono le candidate da togliere. Le app che usi sono nascoste (le puoi mostrare con l'interruttore) e comunque segnate «In uso». La data è quella dell'ultima apertura secondo macOS. Le app Apple (Pages, Keynote, GarageBand…) si possono reinstallare dall'App Store; quelle di sistema non compaiono qui perché non vanno toccate. Selezionando un'app vengono selezionati anche i suoi file di supporto (preferenze, cache, dati), come fa AppCleaner: li vedrai elencati prima di confermare. Chiudi l'app prima di rimuoverla.")
                 HStack(spacing: 20) {
-                    Toggle("Solo app non aperte da più di 6 mesi", isOn: $onlyUnused)
+                    Toggle("Mostra anche le app usate negli ultimi 6 mesi", isOn: $showRecent)
                     Toggle("Nascondi app Apple", isOn: $hideApple)
                     Spacer()
                     Text("\(apps.count) app · \(Fmt.bytes(apps.reduce(0) { $0 + $1.totalSize }))").foregroundStyle(.secondary)
@@ -50,6 +50,10 @@ struct AppsView: View {
             }
             .padding([.horizontal, .top], 16)
             LazyList {
+                if apps.isEmpty {
+                    Text(showRecent ? "Nessuna app da mostrare." : "Nessuna app inutilizzata da più di 6 mesi. 👍")
+                        .foregroundStyle(.secondary).padding(.top, 12)
+                }
                 ForEach(apps) { app in
                     AppRow(app: app)
                     RowDivider()
@@ -70,7 +74,15 @@ struct AppRow: View {
             HStack(spacing: 8) {
                 FileIcon(url: app.url)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(app.name).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(app.name).lineLimit(1)
+                        if !app.unused(days: 30) {
+                            Text("In uso")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Capsule().fill(Color.green.opacity(0.25)))
+                        }
+                    }
                     Text(app.version.isEmpty ? app.bundleID : "versione \(app.version)")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }

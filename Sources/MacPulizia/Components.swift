@@ -104,6 +104,9 @@ struct InfoBox: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(0.08)))
+        // Larghezza minima: senza, macOS calcola l'altezza minima con il testo
+        // "a una lettera per riga" e la finestra diventa altissima.
+        .frame(minWidth: 480)
     }
 }
 
@@ -190,6 +193,9 @@ struct LazyList<Content: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        // Senza questo la finestra cresce fino all'altezza di tutto l'elenco
+        // e va oltre lo schermo (barra laterale e intestazioni spariscono).
+        .frame(minHeight: 150, idealHeight: 400, maxHeight: .infinity)
     }
 }
 
