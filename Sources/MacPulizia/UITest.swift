@@ -39,6 +39,14 @@ enum UITest {
                     kind: "Documenti", macro: ["Lavoro", "Casa", "Finanze", "Da smistare"][i % 4],
                     mini: "Argomento \(i % 7)")
         }
+        for i in model.organizer.files.indices {
+            model.organizer.files[i].rel = ["Download", "Scrivania", "Documenti"][i % 3] + "/documento\(i).pdf"
+        }
+        model.organizer.similar = (0..<12).map { g in
+            SimilarGroup(id: g, members: [g * 3, g * 3 + 1, g * 3 + 2], keep: g % 4 == 0 ? nil : g * 3,
+                         reason: g % 2 == 0 ? "Stesso nome, con numeri o parole di versione diverse" : "Due versioni del CV", byClaude: g % 2 == 1)
+        }
+        model.organizer.folder = .all
         model.organizer.phase = .ready
         model.organizer.hasKey = true
 

@@ -64,7 +64,7 @@ struct ClaudeClient {
     ]
 
     static func describe(_ f: OrgFile, withExcerpt: Bool) -> String {
-        var line = "id=\(f.id) | nome: \(f.name) | tipo: \(f.kind)"
+        var line = "id=\(f.id) | nome: \(f.display) | tipo: \(f.kind)"
         if let m = f.modified { line += " | modificato: \(m.formatted(.iso8601.year().month()))" }
         if withExcerpt, !f.excerpt.isEmpty { line += " | estratto: \(f.excerpt)" }
         return line

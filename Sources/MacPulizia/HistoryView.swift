@@ -45,7 +45,7 @@ struct HistoryView: View {
                     }
                 } header: {
                     HStack {
-                        Text("\(op.entries.first?.category == "Riordino" ? "Riordino" : "Pulizia") del \(op.date.formatted(date: .long, time: .shortened)) · \(op.entries.count) elementi · \(Fmt.bytes(op.entries.reduce(0) { $0 + $1.size }))")
+                        Text("\(op.entries.contains(where: { $0.category == "Riordino" }) ? "Riordino" : "Pulizia") del \(op.date.formatted(date: .long, time: .shortened)) · \(op.entries.count) elementi · \(Fmt.bytes(op.entries.reduce(0) { $0 + $1.size }))")
                         Spacer()
                         if op.entries.contains(where: { !$0.restored }) {
                             Button("Ripristina tutto") {

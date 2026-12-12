@@ -7,15 +7,22 @@ enum OrgFolder: String, CaseIterable, Identifiable {
     case downloads = "Download"
     case desktop = "Scrivania"
     case documents = "Documenti"
+    /// Archivio unico: Download, Scrivania e Documenti finiscono in Documenti/<macro>/<mini>.
+    case all = "Tutte"
 
     var id: String { rawValue }
+
+    /// Le tre cartelle reali (senza l'archivio unico).
+    static let sources: [OrgFolder] = [.downloads, .desktop, .documents]
+
+    var label: String { self == .all ? "Tutte → Documenti" : rawValue }
 
     var url: URL {
         let home = Safety.home
         switch self {
         case .downloads: return home.appendingPathComponent("Downloads")
         case .desktop: return home.appendingPathComponent("Desktop")
-        case .documents: return home.appendingPathComponent("Documents")
+        case .documents, .all: return home.appendingPathComponent("Documents")
         }
     }
 }
@@ -31,8 +38,11 @@ struct OrgFile: Identifiable {
     var mini: String
     var include = true
     var byClaude = false
+    /// Percorso relativo mostrato nell'archivio unico, es. "Download/Casa/Bollette/x.pdf".
+    var rel = ""
 
     var name: String { url.lastPathComponent }
+    var display: String { rel.isEmpty ? name : rel }
 }
 
 enum Organizer {
@@ -152,7 +162,7 @@ enum Organizer {
     // MARK: Spostamento (annullabile dalla Cronologia)
 
     static func refusalReason(_ file: OrgFile, root: URL) -> String? {
-        let allowedRoots = OrgFolder.allCases.map { $0.url.standardizedFileURL.path }
+        let allowedRoots = OrgFolder.sources.map { $0.url.standardizedFileURL.path }
         let rootPath = root.standardizedFileURL.path
         guard allowedRoots.contains(rootPath) else { return "Cartella non consentita" }
         guard file.url.deletingLastPathComponent().standardizedFileURL.path == rootPath else {

@@ -11,17 +11,19 @@ struct OrganizeView: View {
         LazyList {
             VStack(alignment: .leading, spacing: 12) {
                 InfoBox(icon: "folder.badge.gearshape",
-                        text: "Riordina i file sparsi di una cartella in sottocartelle per argomento: un macro-argomento (es. Lavoro) e uno più preciso (es. Clienti Rossi). Prima vedi l'anteprima, poi decidi tu. I file vengono solo spostati, mai eliminati, e ogni spostamento si annulla da «Cronologia e ripristino». Le cartelle già esistenti restano come sono.")
+                        text: org.unified
+                        ? "Archivio unico: i file sparsi di Download, Scrivania e Documenti, e quelli già messi per argomento nei riordini precedenti, finiscono tutti in Documenti, in sottocartelle per argomento (es. Casa › Bollette). Gli argomenti uguali si uniscono e nessun file viene sovrascritto. Dei file simili scegli tu quale tenere: gli altri vanno nel Cestino. Prima vedi l'anteprima, poi decidi tu, e tutto si annulla da «Cronologia e ripristino»."
+                        : "Riordina i file sparsi di una sola cartella in sottocartelle per argomento: un macro-argomento (es. Lavoro) e uno più preciso (es. Clienti Rossi). Prima vedi l'anteprima, poi decidi tu. I file vengono solo spostati, mai eliminati, e ogni spostamento si annulla da «Cronologia e ripristino». Le cartelle già esistenti restano come sono.")
 
                 HStack(spacing: 12) {
                     Picker("Cartella", selection: $org.folder) {
-                        ForEach(OrgFolder.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach([OrgFolder.all] + OrgFolder.sources) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 330)
+                    .frame(width: 470)
                     .disabled(busy)
                     Button {
-                        org.collect()
+                        org.collect(log: model.log)
                     } label: {
                         Label(org.phase == .idle ? "Prepara la proposta" : "Ricomincia", systemImage: "wand.and.stars")
                     }
@@ -38,7 +40,7 @@ struct OrganizeView: View {
                 }
                 if let r = org.lastResult {
                     InfoBox(icon: "checkmark.circle",
-                            text: "Spostati \(r.moved.count) file nelle nuove cartelle." + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano: \(r.failed.prefix(3).map { "\($0.item.url.lastPathComponent) (\($0.reason))" }.joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
+                            text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano: \(r.failed.prefix(3).map { "\($0.item.url.lastPathComponent) (\($0.reason))" }.joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
                             tint: .green)
                 }
 
@@ -53,14 +55,21 @@ struct OrganizeView: View {
             }
         }
         .onChange(of: org.folder) { _, _ in
-            if !busy { org.files = []; org.phase = .idle; org.lastResult = nil; org.message = nil }
+            if !busy { org.files = []; org.similar = []; org.phase = .idle; org.lastResult = nil; org.message = nil }
         }
-        .alert("Spostare \(org.included.count) file?", isPresented: $org.showApplyConfirm) {
+        .alert(confirmTitle, isPresented: $org.showApplyConfirm) {
             Button("Annulla", role: .cancel) {}
-            Button("Sposta") { org.apply(into: model) }
+            Button("Procedi") { org.apply(into: model) }
         } message: {
-            Text("Verranno create le sottocartelle dentro «\(org.folder.rawValue)». Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino».")
+            Text(org.unified
+                 ? "I file andranno in Documenti, nelle cartelle per argomento\(org.toTrash.isEmpty ? "" : ", e \(org.toTrash.count) file simili andranno nel Cestino"). Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino»."
+                 : "Verranno create le sottocartelle dentro «\(org.folder.rawValue)». Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino».")
         }
+    }
+
+    private var confirmTitle: String {
+        let t = org.unified ? org.toTrash.count : 0
+        return "Spostare \(org.included.count) file" + (t > 0 ? " e mettere \(t) simili nel Cestino?" : "?")
     }
 
     private var busy: Bool { [.collecting, .asking, .applying].contains(org.phase) }
@@ -161,15 +170,16 @@ struct OrganizeView: View {
         let tree = org.tree
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Anteprima: \(org.files.count) file in \(tree.count) argomenti").font(.title3.bold())
+                Text("Anteprima: \(org.files.count - org.toTrash.count) file in \(tree.count) argomenti").font(.title3.bold())
                 Spacer()
                 Button {
                     org.showApplyConfirm = true
                 } label: {
-                    Label("Sposta \(org.included.count) file", systemImage: "folder.badge.plus")
+                    Label("Sposta \(org.included.count) file" + (org.unified && !org.toTrash.isEmpty ? " · \(org.toTrash.count) nel Cestino" : ""),
+                          systemImage: "folder.badge.plus")
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(busy || org.included.isEmpty)
+                .disabled(busy || (org.included.isEmpty && (!org.unified || org.toTrash.isEmpty)))
             }
             Text(org.claudeUsed ? "Proposta di Claude. Togli la spunta ai file che vuoi lasciare dove sono."
                                 : "Proposta locale (tipo di file, parole nel nome, anno). Togli la spunta ai file che vuoi lasciare dove sono.")
@@ -178,11 +188,19 @@ struct OrganizeView: View {
                 Text("Saltati: \(org.skippedCloud) file solo in iCloud, \(org.skippedOther) file in uso, temporanei o di sistema.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if org.unified && Archive.documentsInICloud {
+                Text("Documenti è sincronizzata con iCloud Drive: i file spostati lì verranno caricati su iCloud e useranno spazio iCloud.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if org.files.isEmpty {
-                Text("Nessun file sparso da riordinare in questa cartella. 👍").foregroundStyle(.secondary).padding(.top, 8)
+                Text("Nessun file sparso da riordinare. 👍").foregroundStyle(.secondary).padding(.top, 8)
             }
         }
         .padding(.top, 16)
+
+        if org.unified && !org.similar.isEmpty {
+            similarSection
+        }
 
         ForEach(tree) { node in
             let count = node.minis.reduce(0) { $0 + $1.indices.count }
@@ -206,7 +224,7 @@ struct OrganizeView: View {
                                                  set: { if org.files.indices.contains(i) { org.files[i].include = $0 } }))
                             .labelsHidden().toggleStyle(.checkbox)
                         FileIcon(url: org.files[i].url)
-                        Text(org.files[i].name).lineLimit(1).truncationMode(.middle)
+                        Text(org.files[i].display).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Text(Fmt.bytes(org.files[i].size)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                         RevealButton(url: org.files[i].url)
@@ -216,5 +234,65 @@ struct OrganizeView: View {
                 }
             }
         }
+    }
+
+    // MARK: File simili
+
+    @ViewBuilder
+    private var similarSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("File simili: scegli quale tenere (\(org.similar.count) gruppi)").font(.title3.bold())
+            Text("Copie o versioni dello stesso documento. Quello scelto va nel suo argomento, gli altri vanno nel Cestino (si possono ripristinare). Se non sei sicuro, scegli «Tienili tutti».")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 16)
+        ForEach(org.similar) { g in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: g.byClaude ? "sparkles" : "doc.on.doc").foregroundStyle(Color.accentColor)
+                    Text(g.reason).font(.subheadline.bold()).lineLimit(2)
+                    Spacer()
+                    choice(group: g.id, keep: nil, selected: g.keep == nil, label: "Tienili tutti")
+                }
+                ForEach(g.members, id: \.self) { fid in
+                    if let f = org.file(id: fid) {
+                        HStack(spacing: 8) {
+                            choice(group: g.id, keep: fid, selected: g.keep == fid, label: nil)
+                            FileIcon(url: f.url)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(f.display).lineLimit(1).truncationMode(.middle)
+                                Text("\(Fmt.bytes(f.size)) · modificato \(Fmt.date(f.modified))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if g.keep != nil && g.keep != fid {
+                                Text("Cestino").font(.caption.bold()).foregroundStyle(.orange)
+                            } else if g.keep == fid {
+                                Text("Tieni").font(.caption.bold()).foregroundStyle(.green)
+                            }
+                            RevealButton(url: f.url)
+                        }
+                        .padding(.leading, 8)
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
+            .padding(.top, 6)
+        }
+    }
+
+    private func choice(group: Int, keep: Int?, selected: Bool, label: String?) -> some View {
+        Button {
+            if let gi = org.similar.firstIndex(where: { $0.id == group }) { org.similar[gi].keep = keep }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                if let label { Text(label).font(.caption) }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
     }
 }
