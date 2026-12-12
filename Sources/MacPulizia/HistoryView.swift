@@ -11,7 +11,7 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        List {
+        LazyList {
             Section {
                 InfoBox(icon: "arrow.uturn.backward.circle",
                         text: "Qui trovi tutto ciò che è stato spostato nel Cestino. «Ripristina» rimette l'elemento esattamente dov'era. Funziona finché non svuoti il Cestino.")

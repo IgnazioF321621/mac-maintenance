@@ -149,3 +149,60 @@ struct SelectAllButtons: View {
         .controlSize(.small)
     }
 }
+
+/// Intestazione di colonna cliccabile per ordinare (senza NSTableView,
+/// che su macOS 27 può chiudere l'app durante gli aggiornamenti).
+struct SortHeader<Key: Equatable>: View {
+    let title: String
+    let key: Key
+    @Binding var current: Key
+    @Binding var ascending: Bool
+    var width: CGFloat? = nil
+    var alignment: Alignment = .leading
+
+    var body: some View {
+        Button {
+            if current == key { ascending.toggle() } else { current = key; ascending = true }
+        } label: {
+            HStack(spacing: 3) {
+                Text(title).font(.caption.bold())
+                if current == key {
+                    Image(systemName: ascending ? "chevron.up" : "chevron.down").font(.caption2)
+                }
+            }
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: alignment)
+            .frame(width: width, alignment: alignment)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(current == key ? Color.primary : Color.secondary)
+    }
+}
+
+/// Contenitore scorrevole "pigro" usato al posto di List/Table.
+struct LazyList<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                content()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+    }
+}
+
+struct RowDivider: View {
+    var body: some View { Divider().padding(.leading, 30) }
+}
+
+struct ListSectionHeader: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .padding(.top, 18)
+            .padding(.bottom, 6)
+    }
+}

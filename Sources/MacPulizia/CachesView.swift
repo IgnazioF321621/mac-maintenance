@@ -6,13 +6,14 @@ struct CachesView: View {
 
     var body: some View {
         if let r = model.report {
-            List {
-                Section {
+            LazyList {
+                Group {
                     InfoBox(icon: "info.circle",
                             text: "Le cache sono file temporanei: le app li ricreano quando servono, quindi in futuro si potranno svuotare senza perdere dati. I «residui» sono cartelle che sembrano di app non più installate: il riconoscimento è prudente ma non perfetto, quindi andranno sempre controllati uno per uno.")
                 }
 
-                Section("Cache delle app · \(Fmt.bytes(r.caches.reduce(0) { $0 + $1.size }))") {
+                Group {
+                    ListSectionHeader(title: "Cache delle app · \(Fmt.bytes(r.caches.reduce(0) { $0 + $1.size }))")
                     Text("Le cache di macOS (com.apple…) non sono selezionabili, per prudenza. Prima di pulire chiudi le app: le cache di app aperte vengono saltate.")
                         .font(.caption).foregroundStyle(.secondary)
                     SelectAllButtons(urls: r.caches.map { $0.url })
@@ -24,11 +25,13 @@ struct CachesView: View {
                     }
                 }
 
-                Section("Registri di sistema delle app (log)") {
+                Group {
+                    ListSectionHeader(title: "Registri di sistema delle app (log)")
                     SizedItemRow(item: SizedItem(name: "Log", url: Safety.home.appendingPathComponent("Library/Logs"), size: r.logsSize))
                 }
 
-                Section("File di installazione (.dmg, .pkg) · \(Fmt.bytes(r.installersTotal))") {
+                Group {
+                    ListSectionHeader(title: "File di installazione (.dmg, .pkg) · \(Fmt.bytes(r.installersTotal))")
                     if r.installers.isEmpty {
                         Text("Nessuno trovato.").foregroundStyle(.secondary)
                     }
@@ -37,7 +40,8 @@ struct CachesView: View {
                     }
                 }
 
-                Section("Residui di app disinstallate · \(Fmt.bytes(r.leftoversTotal))") {
+                Group {
+                    ListSectionHeader(title: "Residui di app disinstallate · \(Fmt.bytes(r.leftoversTotal))")
                     if r.leftovers.isEmpty {
                         Text("Nessun residuo evidente.").foregroundStyle(.secondary)
                     }
@@ -51,7 +55,8 @@ struct CachesView: View {
                     }
                 }
 
-                Section("Backup di iPhone / iPad") {
+                Group {
+                    ListSectionHeader(title: "Backup di iPhone / iPad")
                     if !r.deviceBackupsReadable {
                         Text("Non leggibili: serve «Accesso completo al disco».").foregroundStyle(.secondary)
                     } else if r.deviceBackups.isEmpty {
@@ -64,7 +69,8 @@ struct CachesView: View {
                     }
                 }
 
-                Section("Cestino") {
+                Group {
+                    ListSectionHeader(title: "Cestino")
                     if let t = r.trashSize {
                         HStack {
                             Label("Cestino", systemImage: "trash")
