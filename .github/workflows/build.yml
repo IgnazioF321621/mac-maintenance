@@ -31,6 +31,11 @@ jobs:
           after=$(find ~/Documents/pulizia-test -type f | wc -l)
           test "$before" = "$after" && echo "Nessun file toccato"
 
+      - name: Autotest dell'interfaccia
+        run: |
+          "build/Pulizia Mac.app/Contents/MacOS/MacPulizia" --ui-test 2>&1 | tail -40
+          test "${PIPESTATUS[0]}" = 0
+
       - name: Carica l'app come file scaricabile
         uses: actions/upload-artifact@v4
         with:
