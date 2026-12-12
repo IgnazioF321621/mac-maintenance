@@ -45,12 +45,13 @@ Dalle volte successive si apre normalmente con un doppio clic.
 7. Lo spazio si libera quando svuoti il Cestino: aspetta qualche giorno di uso normale prima di farlo.
 
 ### 6. Riordinare per argomenti (sezione «Organizza»)
-1. Scegli la cartella (Download, Scrivania o Documenti) e clicca **Prepara la proposta**: l'app propone sottocartelle in base a tipo di file, parole nel nome e anno. Tutto resta sul Mac.
-2. Facoltativo, più intelligente: **Chiedi a Claude**. La prima volta serve una chiave API (istruzioni nell'app: console di Claude → Billing → API keys → Create key). Prima di partire vedi il costo stimato. A Claude arrivano solo nome, tipo, mese e, se lo scegli, le prime righe di PDF e file di testo.
-3. Controlla l'anteprima, togli la spunta ai file da lasciare dove sono, poi **Sposta**.
-4. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**.
+1. Lascia scelto **Tutte → Documenti** (archivio unico) e clicca **Prepara la proposta**. L'app raccoglie i file sparsi di Download, Scrivania e Documenti, più quelli già messi per argomento nei riordini precedenti, e propone dove metterli dentro Documenti. Tutto resta sul Mac.
+2. Più intelligente e gratis: **Esporta per Claude**, poi nella chat del progetto scrivi a Claude «Ho esportato l'elenco per l'archivio unico, preparami la proposta». Quando ha finito, clicca **Importa la proposta di Claude**. (In alternativa c'è Claude diretto dall'app, con una chiave API a pagamento.)
+3. Nella sezione **File simili** scegli quale file tenere per ogni gruppo (o «Tienili tutti»): gli altri vanno nel Cestino.
+4. Controlla l'anteprima, togli la spunta ai file da lasciare dove sono, poi **Sposta**. Gli argomenti uguali si uniscono e nessun file viene sovrascritto.
+5. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**.
 
-Si spostano solo i file sparsi al primo livello della cartella: le cartelle che hai già restano come sono.
+Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in quel caso le sottocartelle si creano dentro la cartella stessa.
 
 ### Aggiornare l'app
 Scarica di nuovo **PuliziaMac.zip** dalla stessa pagina Releases e sostituisci l'app in Applicazioni. Potrebbe servire ripetere «Apri comunque» e riattivare l'«Accesso completo al disco».

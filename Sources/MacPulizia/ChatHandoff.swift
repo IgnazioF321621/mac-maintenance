@@ -11,7 +11,7 @@ enum ChatHandoff {
     static var folder: URL { Safety.home.appendingPathComponent("PuliziaMac/organizza", isDirectory: true) }
 
     static func slug(_ f: OrgFolder) -> String {
-        switch f { case .downloads: return "download"; case .desktop: return "scrivania"; case .documents: return "documenti" }
+        switch f { case .downloads: return "download"; case .desktop: return "scrivania"; case .documents: return "documenti"; case .all: return "tutte" }
     }
     static func inventoryURL(_ f: OrgFolder) -> URL { folder.appendingPathComponent("inventario-\(slug(f)).json") }
     static func proposalURL(_ f: OrgFolder) -> URL { folder.appendingPathComponent("proposta-\(slug(f)).json") }
@@ -19,22 +19,34 @@ enum ChatHandoff {
     static let instructions = """
     ISTRUZIONI PER CLAUDE
     Questa cartella serve a Pulizia Mac per farsi aiutare da Claude a riordinare i file.
-    Per ogni file inventario-<cartella>.json scrivi accanto un file proposta-<cartella>.json
-    con questo formato (vedi anche docs/organizza-formato.md nel repository mac-maintenance):
+    Per ogni file inventario-<cartella>.json scrivi accanto un file proposta-<cartella>.json.
+    Il formato completo è in docs/organizza-formato.md nel repository mac-maintenance.
 
+    ARCHIVIO UNICO (inventario-tutte.json, "versione": 2)
+    Contiene i file di Download, Scrivania e Documenti. Tutti finiranno in Documenti/<macro>/<mini>.
+    Riusa gli "argomentiEsistenti" (le cartelle già presenti in Documenti) quando sono adatti.
     {
-      "versione": 1,
-      "cartella": "<uguale al campo cartella dell'inventario>",
+      "versione": 2,
+      "cartella": "Tutte",
       "assegnazioni": [
-        { "nome": "<nome esatto del file, come nell'inventario>", "macro": "Lavoro", "mini": "Clienti Rossi" }
+        { "percorso": "<percorso esatto dell'inventario, es. Download/Casa/x.pdf>", "macro": "Casa", "mini": "Bollette" }
+      ],
+      "simili": [
+        { "file": ["Download/CV_v2.pdf", "Scrivania/CV_finale.pdf"], "tieni": "Scrivania/CV_finale.pdf", "motivo": "Due versioni del CV" }
       ]
     }
+    "simili" è facoltativo: gruppi di file che sono copie o versioni dello stesso documento.
+    "tieni" è quello da conservare (null = tienili tutti). Parti da "similiLocali" dell'inventario.
+
+    UNA SOLA CARTELLA (inventario-download.json ecc., "versione": 1)
+    { "versione": 1, "cartella": "Download", "assegnazioni": [ { "nome": "<nome esatto>", "macro": "Lavoro", "mini": "Clienti Rossi" } ] }
 
     Regole: nomi di argomento brevi in italiano (max 3 parole, senza / e :), al massimo 10 macro in tutto,
-    file poco chiari in "Da smistare" / "Vari". Non spostare file: li sposta l'app dopo l'approvazione.
+    file poco chiari in "Da smistare" / "Vari". Non spostare né cancellare file: lo fa l'app dopo l'approvazione.
     """
 
     struct InventoryFile: Codable {
+        var percorso: String? = nil
         let nome: String
         let tipo: String
         let dimensione: Int64
@@ -42,34 +54,53 @@ enum ChatHandoff {
         let estratto: String?
         let propostaLocale: String
     }
+    struct SimilarEntry: Codable { let file: [String]; let tieni: String?; let motivo: String? }
     struct Inventory: Codable {
         let versione: Int
+        var modalita: String? = nil
         let cartella: String
         let percorso: String
+        var destinazione: String? = nil
         let creato: String
         let istruzioni: String
+        var argomentiEsistenti: [String: [String]]? = nil
         let file: [InventoryFile]
+        var similiLocali: [SimilarEntry]? = nil
     }
-    struct Assignment: Codable { let nome: String; let macro: String; let mini: String }
-    struct Proposal: Codable { let versione: Int?; let cartella: String?; let assegnazioni: [Assignment] }
+    struct Assignment: Codable { let nome: String?; let percorso: String?; let macro: String; let mini: String }
+    struct Proposal: Codable { let versione: Int?; let cartella: String?; let assegnazioni: [Assignment]; let simili: [SimilarEntry]? }
+
+    static func nfc(_ s: String) -> String { s.precomposedStringWithCanonicalMapping }
 
     /// Scrive l'inventario (e il file di istruzioni). Restituisce l'URL o un errore leggibile.
-    static func export(files: [OrgFile], folderChoice: OrgFolder, withExcerpt: Bool) -> Result<URL, HandoffError> {
+    static func export(files: [OrgFile], folderChoice: OrgFolder, withExcerpt: Bool,
+                       similar: [SimilarGroup] = []) -> Result<URL, HandoffError> {
         let fm = FileManager.default
+        let unified = folderChoice == .all
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             try instructions.write(to: folder.appendingPathComponent("LEGGIMI-per-Claude.txt"), atomically: true, encoding: .utf8)
             let iso = ISO8601DateFormatter()
-            let inv = Inventory(
-                versione: 1, cartella: folderChoice.rawValue, percorso: folderChoice.url.path,
+            let byID = Dictionary(uniqueKeysWithValues: files.map { ($0.id, $0) })
+            var inv = Inventory(
+                versione: unified ? 2 : 1, cartella: folderChoice.rawValue, percorso: folderChoice.url.path,
                 creato: iso.string(from: Date()),
                 istruzioni: "Scrivi \(proposalURL(folderChoice).lastPathComponent) in questa stessa cartella, nel formato descritto in LEGGIMI-per-Claude.txt.",
                 file: files.map { f in
-                    InventoryFile(nome: f.name, tipo: f.kind, dimensione: f.size,
+                    InventoryFile(percorso: unified ? f.display : nil, nome: f.name, tipo: f.kind, dimensione: f.size,
                                   modificato: f.modified.map { $0.formatted(.iso8601.year().month()) },
                                   estratto: withExcerpt ? Organizer.excerpt(for: f.url) : nil,
                                   propostaLocale: "\(f.macro) / \(f.mini)")
                 })
+            if unified {
+                inv.modalita = "archivio-unico"
+                inv.destinazione = Archive.destination.path
+                inv.argomentiEsistenti = Archive.existingTopics()
+                inv.similiLocali = similar.map { g in
+                    SimilarEntry(file: g.members.compactMap { byID[$0]?.display },
+                                 tieni: g.keep.flatMap { byID[$0]?.display }, motivo: g.reason)
+                }
+            }
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             let url = inventoryURL(folderChoice)
@@ -80,33 +111,71 @@ enum ChatHandoff {
         }
     }
 
-    struct ImportResult { var applied = 0; var unknown: [String] = []; var notCovered = 0 }
+    struct ImportResult { var applied = 0; var unknown: [String] = []; var notCovered = 0; var similarGroups = 0 }
 
-    /// Legge e controlla la proposta. Si accettano solo nomi di file presenti nell'elenco attuale;
+    /// Legge e controlla la proposta. Si accettano solo file presenti nell'elenco attuale
+    /// (per percorso nell'archivio unico, per nome nelle singole cartelle; confronto in Unicode NFC);
     /// gli argomenti vengono ripuliti (niente percorsi, niente "..").
-    static func importProposal(from url: URL, into files: inout [OrgFile], folderChoice: OrgFolder) -> Result<ImportResult, HandoffError> {
+    static func importProposal(from url: URL, into files: inout [OrgFile], similar: inout [SimilarGroup],
+                               folderChoice: OrgFolder) -> Result<ImportResult, HandoffError> {
         guard let data = try? Data(contentsOf: url) else {
             return .failure(HandoffError("Non trovo la proposta di Claude (\(url.lastPathComponent)). Chiedi a Claude di scriverla nella cartella PuliziaMac/organizza."))
         }
         guard let p = try? JSONDecoder().decode(Proposal.self, from: data) else {
             return .failure(HandoffError("La proposta non è nel formato giusto. Chiedi a Claude di rispettare docs/organizza-formato.md."))
         }
-        if let c = p.cartella, c.lowercased() != folderChoice.rawValue.lowercased() {
+        if let c = p.cartella, c.lowercased() != folderChoice.rawValue.lowercased(),
+           !(folderChoice == .all && c.lowercased() == "archivio-unico") {
             return .failure(HandoffError("La proposta è per la cartella «\(c)», non per «\(folderChoice.rawValue)»."))
         }
         var r = ImportResult()
-        var byName: [String: Int] = [:]
-        for (i, f) in files.enumerated() { byName[f.name] = i }
+        var byPath: [String: Int] = [:]
+        var byName: [String: [Int]] = [:]
+        for (i, f) in files.enumerated() {
+            byPath[nfc(f.display)] = i
+            byName[nfc(f.name), default: []].append(i)
+        }
+        func find(percorso: String?, nome: String?) -> Int? {
+            if let pth = percorso, let i = byPath[nfc(pth)] { return i }
+            if let n = nome, let list = byName[nfc(n)], list.count == 1 { return list[0] }
+            return nil
+        }
         var seen = Set<Int>()
         for a in p.assegnazioni {
-            guard let i = byName[a.nome] else { r.unknown.append(a.nome); continue }
-            files[i].macro = Organizer.cleanTopic(a.macro, fallback: "Da smistare")
-            files[i].mini = Organizer.cleanTopic(a.mini, fallback: "Vari")
+            guard let i = find(percorso: a.percorso, nome: a.nome) else { r.unknown.append(a.percorso ?? a.nome ?? "?"); continue }
+            var macro = Organizer.cleanTopic(a.macro, fallback: "Da smistare")
+            var mini = Organizer.cleanTopic(a.mini, fallback: "Vari")
+            if folderChoice == .all { (macro, mini) = Archive.matchExisting(macro, mini, Archive.existingTopics()) }
+            files[i].macro = macro
+            files[i].mini = mini
             files[i].byClaude = true
             seen.insert(i)
         }
         r.applied = seen.count
         r.notCovered = files.count - seen.count
+
+        // Gruppi di file simili proposti da Claude: sostituiscono quelli locali con gli stessi file.
+        if let groups = p.simili, !groups.isEmpty {
+            var claudeGroups: [SimilarGroup] = []
+            var used = Set<Int>()
+            for g in groups {
+                let ids = g.file.compactMap { find(percorso: $0, nome: $0) }.map { files[$0].id }.filter { !used.contains($0) }
+                let unique = Array(NSOrderedSet(array: ids)) as? [Int] ?? ids
+                guard unique.count > 1 else { continue }
+                used.formUnion(unique)
+                let keep = g.tieni.flatMap { find(percorso: $0, nome: $0) }.map { files[$0].id }
+                claudeGroups.append(SimilarGroup(id: 0, members: unique, keep: keep.flatMap { unique.contains($0) ? $0 : nil },
+                                                 reason: String(((g.motivo ?? "").isEmpty ? "File simili" : g.motivo!).prefix(120)),
+                                                 byClaude: true))
+            }
+            let kept = similar.filter { Set($0.members).isDisjoint(with: used) }
+            similar = claudeGroups + kept
+            for i in similar.indices {
+                similar[i] = SimilarGroup(id: i, members: similar[i].members, keep: similar[i].keep,
+                                          reason: similar[i].reason, byClaude: similar[i].byClaude)
+            }
+            r.similarGroups = claudeGroups.count
+        }
         return .success(r)
     }
 }

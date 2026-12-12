@@ -10,6 +10,7 @@ enum CleanupCategory: String, Codable, CaseIterable {
     case leftover = "Residui di app"
     case app = "App"
     case appData = "Dati delle app"
+    case similar = "File simili"
 }
 
 struct CleanupItem: Identifiable, Hashable {

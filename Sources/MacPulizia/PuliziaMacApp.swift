@@ -101,11 +101,14 @@ enum SelfTest {
               fm.fileExists(atPath: inv.path) else { print("ERRORE: esportazione inventario"); exit(1) }
         let proposal = #"{"versione":1,"cartella":"Download","assegnazioni":[{"nome":"a.pdf","macro":"Lavoro","mini":"../Clienti/Rossi"},{"nome":"sconosciuto.doc","macro":"X","mini":"Y"}]}"#
         try? proposal.write(to: ChatHandoff.proposalURL(.downloads), atomically: true, encoding: .utf8)
-        guard case .success(let imp) = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(.downloads), into: &chatFiles, folderChoice: .downloads),
+        var noGroups: [SimilarGroup] = []
+        guard case .success(let imp) = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(.downloads), into: &chatFiles, similar: &noGroups, folderChoice: .downloads),
               imp.applied == 1, imp.unknown == ["sconosciuto.doc"], chatFiles[0].macro == "Lavoro",
               !chatFiles[0].mini.contains("/"), !chatFiles[0].mini.contains("..") else { print("ERRORE: importazione proposta \(chatFiles[0].mini)"); exit(1) }
         try? fm.removeItem(at: Safety.home.appendingPathComponent("PuliziaMac"))
         print("Scambio con Claude in chat ok (mini ripulito: \(chatFiles[0].mini))")
+
+        archiveTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -131,5 +134,89 @@ enum SelfTest {
             print("Protetto: \(u.path) → \(why)")
         }
         print("OK")
+    }
+
+    /// Archivio unico: raccolta dalle tre cartelle, file simili, proposta v2, spostamento in Documenti e ripristino.
+    static func archiveTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE archivio unico: \(t)"); exit(1) }
+        guard Archive.similarityKey("Contratto (1).pdf") == Archive.similarityKey("Contratto.pdf"),
+              Archive.similarityKey("CV_v2.pdf") == Archive.similarityKey("CV_finale.pdf"),
+              Archive.similarityKey("Capitolo 1.pdf") != Archive.similarityKey("Capitolo 2.pdf") else { fail("chiave di somiglianza") }
+
+        let dl = OrgFolder.downloads.url, desk = OrgFolder.desktop.url, docs = OrgFolder.documents.url
+        for d in [dl, desk, docs] { try? fm.createDirectory(at: d, withIntermediateDirectories: true) }
+        let old = Date().addingTimeInterval(-86_400)
+        func make(_ u: URL, _ text: String) {
+            try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? text.write(to: u, atomically: true, encoding: .utf8)
+            try? fm.setAttributes([.modificationDate: old], ofItemAtPath: u.path)
+        }
+        let a = dl.appendingPathComponent("pt-bolletta.pdf")
+        let b = desk.appendingPathComponent("pt-bolletta (1).pdf")
+        let logged = dl.appendingPathComponent("PTCasa/PTBollette/pt-luce.txt")
+        let existingOld = docs.appendingPathComponent("PTCasa/PTBollette/pt-old.txt")
+        let conflict = docs.appendingPathComponent("PTCasa/PTBollette/pt-luce.txt")
+        make(a, "bolletta"); make(b, "bolletta copia"); make(logged, "luce"); make(existingOld, "vecchio"); make(conflict, "altra luce")
+        let entry = LogEntry(operationID: UUID(), date: old, originalPath: dl.appendingPathComponent("pt-luce.txt").path,
+                             trashPath: logged.path, size: 4, category: "Riordino")
+
+        let c = Archive.collect(log: [entry])
+        guard let fa = c.files.first(where: { $0.rel == "Download/pt-bolletta.pdf" }),
+              let fb = c.files.first(where: { $0.rel == "Scrivania/pt-bolletta (1).pdf" }),
+              let fl = c.files.first(where: { $0.rel == "Download/PTCasa/PTBollette/pt-luce.txt" }) else {
+            fail("raccolta: \(c.files.map { $0.rel })")
+        }
+        guard fl.macro == "PTCasa", fl.mini == "PTBollette" else { fail("argomento precedente \(fl.macro)/\(fl.mini)") }
+        guard Archive.existingTopics()["PTCasa"] == ["PTBollette"] else { fail("argomenti esistenti") }
+        var groups = Archive.localSimilar(c.files)
+        guard groups.contains(where: { Set($0.members) == [fa.id, fb.id] }) else { fail("simili locali") }
+        print("Archivio unico: raccolti \(c.files.count) file, \(groups.count) gruppi simili")
+
+        var files = c.files
+        guard case .success(let inv) = ChatHandoff.export(files: files, folderChoice: .all, withExcerpt: false, similar: groups),
+              let invText = try? String(contentsOf: inv, encoding: .utf8),
+              invText.contains("archivio-unico"), invText.contains("Scrivania/pt-bolletta (1).pdf") else { fail("inventario v2") }
+        let proposal = #"""
+        {"versione":2,"cartella":"Tutte","assegnazioni":[
+          {"percorso":"Download/pt-bolletta.pdf","macro":"ptcasa","mini":"ptbollette"},
+          {"percorso":"Scrivania/pt-bolletta (1).pdf","macro":"PTCasa","mini":"PTBollette"},
+          {"percorso":"Download/PTCasa/PTBollette/pt-luce.txt","macro":"PTCasa","mini":"PTBollette"}],
+         "simili":[{"file":["Download/pt-bolletta.pdf","Scrivania/pt-bolletta (1).pdf"],"tieni":"Download/pt-bolletta.pdf","motivo":"Stessa bolletta"}]}
+        """#
+        try? proposal.write(to: ChatHandoff.proposalURL(.all), atomically: true, encoding: .utf8)
+        guard case .success(let imp) = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(.all), into: &files, similar: &groups, folderChoice: .all),
+              imp.applied == 3, imp.similarGroups == 1 else { fail("importazione v2") }
+        guard let ia = files.first(where: { $0.id == fa.id }), ia.macro == "PTCasa", ia.mini == "PTBollette" else { fail("argomento non unito a quello esistente") }
+        guard let g = groups.first(where: { $0.byClaude }), g.keep == fa.id else { fail("gruppo di Claude") }
+
+        // Come fa l'app: prima nel Cestino i simili scartati, poi gli spostamenti.
+        let discard = Set(g.members.filter { $0 != g.keep })
+        let op = UUID()
+        let trashed = Cleaner.run(files.filter { discard.contains($0.id) }.map { CleanupItem(url: $0.url, size: $0.size, category: .similar, reason: "") },
+                                  operationID: op, progress: { _, _ in })
+        let toMove = files.filter { !discard.contains($0.id) && [fa.id, fl.id].contains($0.id) }
+        let moved = Archive.apply(toMove, operationID: op, progress: { _, _ in })
+        let dest = docs.appendingPathComponent("PTCasa/PTBollette")
+        guard trashed.moved.count == 1, !fm.fileExists(atPath: b.path) else { fail("simile nel Cestino") }
+        guard moved.moved.count == 2, moved.failed.isEmpty,
+              fm.fileExists(atPath: dest.appendingPathComponent("pt-bolletta.pdf").path),
+              fm.fileExists(atPath: dest.appendingPathComponent("pt-luce (2).txt").path),
+              (try? String(contentsOf: conflict, encoding: .utf8)) == "altra luce",
+              fm.fileExists(atPath: existingOld.path) else { fail("spostamento in Documenti \(moved.failed.map { $0.reason })") }
+        guard !fm.fileExists(atPath: dl.appendingPathComponent("PTCasa").path) else { fail("cartella vuota rimasta in Download") }
+        // Un file fuori dalle tre cartelle va rifiutato.
+        let outside = OrgFile(id: 99, url: Safety.home.appendingPathComponent("Library/Preferences/x.plist"), size: 1, modified: nil,
+                              kind: "Altro", macro: "X", mini: "Y")
+        guard Archive.refusalReason(outside) != nil else { fail("file fuori dalle cartelle accettato") }
+        print("Archivio unico: spostati \(moved.moved.count), nel Cestino \(trashed.moved.count), conflitto rinominato")
+
+        for e in (trashed.moved + moved.moved).reversed() {
+            if let err = Cleaner.restore(e) { fail("ripristino \(e.name): \(err)") }
+        }
+        guard fm.fileExists(atPath: a.path), fm.fileExists(atPath: b.path), fm.fileExists(atPath: logged.path) else { fail("ripristino incompleto") }
+        for u in [a, b, dl.appendingPathComponent("PTCasa"), docs.appendingPathComponent("PTCasa")] { try? fm.removeItem(at: u) }
+        try? fm.removeItem(at: ChatHandoff.folder)
+        print("Archivio unico e ripristino ok")
     }
 }

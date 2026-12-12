@@ -5,7 +5,7 @@ import SwiftUI
 final class OrganizerModel: ObservableObject {
     enum Phase { case idle, collecting, ready, asking, applying }
 
-    @Published var folder: OrgFolder = .downloads
+    @Published var folder: OrgFolder = .all
     @Published var files: [OrgFile] = []
     @Published var phase: Phase = .idle
     @Published var skippedCloud = 0
@@ -19,16 +19,28 @@ final class OrganizerModel: ObservableObject {
     @Published var claudeUsed = false
     @Published var showApplyConfirm = false
     @Published var exportedURL: URL?
+    /// Gruppi di file simili (solo archivio unico): si sceglie quale tenere, gli altri vanno nel Cestino.
+    @Published var similar: [SimilarGroup] = []
 
     var root: URL { folder.url }
-    var included: [OrgFile] { files.filter { $0.include } }
+    var unified: Bool { folder == .all }
+    /// File che andranno nel Cestino perché in un gruppo di simili è stato scelto un altro file.
+    var discardedIDs: Set<Int> {
+        var out = Set<Int>()
+        for g in similar { if let k = g.keep { out.formUnion(g.members.filter { $0 != k }) } }
+        return out
+    }
+    var included: [OrgFile] { let d = discardedIDs; return files.filter { $0.include && !d.contains($0.id) } }
+    var toTrash: [OrgFile] { let d = discardedIDs; return files.filter { d.contains($0.id) } }
+    func file(id: Int) -> OrgFile? { files.first { $0.id == id } }
 
     struct MiniNode: Identifiable { var id: String { mini }; let mini: String; let indices: [Int] }
     struct MacroNode: Identifiable { var id: String { macro }; let macro: String; let minis: [MiniNode] }
 
     /// macro → mini → indici dei file
     var tree: [MacroNode] {
-        let byMacro = Dictionary(grouping: files.indices, by: { files[$0].macro })
+        let d = discardedIDs
+        let byMacro = Dictionary(grouping: files.indices.filter { !d.contains(files[$0].id) }, by: { files[$0].macro })
         return byMacro.keys.sorted { a, b in
             if a == "Da smistare" { return false }
             if b == "Da smistare" { return true }
@@ -44,17 +56,21 @@ final class OrganizerModel: ObservableObject {
 
     // MARK: 1. Raccolta e regole locali
 
-    func collect() {
+    func collect(log: [LogEntry]) {
         phase = .collecting
         message = nil
         lastResult = nil
         claudeUsed = false
+        similar = []
         let folderURL = root
+        let all = unified
         Task.detached(priority: .userInitiated) {
-            let c = Organizer.collect(in: folderURL)
+            let c = all ? Archive.collect(log: log) : Organizer.collect(in: folderURL)
+            let groups = all ? Archive.localSimilar(c.files) : []
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.files = c.files
+                self.similar = groups
                 self.skippedCloud = c.skippedCloud
                 self.skippedOther = c.skippedOther
                 self.phase = .ready
@@ -82,7 +98,8 @@ final class OrganizerModel: ObservableObject {
         message = nil
         let snapshot = files
         let withExcerpt = includeExcerpt
-        let folderName = folder.rawValue
+        let folderName = unified ? "Download, Scrivania e Documenti (archivio unico: tutto andrà in Documenti)" : folder.rawValue
+        let startTopics: [String: Set<String>] = unified ? Archive.existingTopics().mapValues { Set($0) } : [:]
         Task.detached(priority: .userInitiated) { [weak self] in
             var working = snapshot
             if withExcerpt {
@@ -93,7 +110,7 @@ final class OrganizerModel: ObservableObject {
                 }
             }
             let client = ClaudeClient(apiKey: key)
-            var existing: [String: Set<String>] = [:]
+            var existing = startTopics
             var total = ClaudeClient.Usage()
             var errorText: String?
             let batches = stride(from: 0, to: working.count, by: ClaudeClient.batchSize).map {
@@ -139,16 +156,16 @@ final class OrganizerModel: ObservableObject {
     // MARK: 2b. Claude in chat (con l'abbonamento, senza chiave)
 
     func exportForChat() {
-        let snapshot = files, choice = folder, withExcerpt = includeExcerpt
+        let snapshot = files, choice = folder, withExcerpt = includeExcerpt, groups = similar
         progress = "Preparo l'elenco per Claude…"
         Task.detached(priority: .userInitiated) {
-            let r = ChatHandoff.export(files: snapshot, folderChoice: choice, withExcerpt: withExcerpt)
+            let r = ChatHandoff.export(files: snapshot, folderChoice: choice, withExcerpt: withExcerpt, similar: groups)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 switch r {
                 case .success(let url):
                     self.exportedURL = url
-                    self.message = "Elenco pronto: \(Fmt.shortPath(url)). Ora scrivi a Claude nella chat del progetto: «Ho esportato l'elenco della cartella \(choice.rawValue), preparami la proposta». Quando Claude ha finito, clicca «Importa la proposta di Claude»."
+                    self.message = "Elenco pronto: \(Fmt.shortPath(url)). Ora scrivi a Claude nella chat del progetto: «\(choice == .all ? "Ho esportato l'elenco per l'archivio unico" : "Ho esportato l'elenco della cartella \(choice.rawValue)"), preparami la proposta». Quando Claude ha finito, clicca «Importa la proposta di Claude»."
                 case .failure(let e):
                     self.message = "Non sono riuscito a scrivere l'elenco: \(e.text)"
                 }
@@ -157,12 +174,13 @@ final class OrganizerModel: ObservableObject {
     }
 
     func importFromChat() {
-        let r = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(folder), into: &files, folderChoice: folder)
+        let r = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(folder), into: &files, similar: &similar, folderChoice: folder)
         switch r {
         case .success(let res):
             claudeUsed = res.applied > 0
             var text = "Proposta di Claude importata: \(res.applied) file assegnati."
             if res.notCovered > 0 { text += " \(res.notCovered) file restano con la proposta locale." }
+            if res.similarGroups > 0 { text += " Claude ha trovato \(res.similarGroups) gruppi di file simili: scegli tu quale tenere." }
             if !res.unknown.isEmpty { text += " \(res.unknown.count) nomi ignorati perché non sono nella cartella." }
             message = text
         case .failure(let e):
@@ -174,25 +192,50 @@ final class OrganizerModel: ObservableObject {
 
     func apply(into app: AppModel) {
         let toMove = included
-        guard !toMove.isEmpty else { return }
+        let trash = unified ? toTrash : []
+        guard !toMove.isEmpty || !trash.isEmpty else { return }
         phase = .applying
         let rootURL = root
+        let all = unified
         let opID = UUID()
         Task.detached(priority: .userInitiated) { [weak self] in
-            let result = Organizer.apply(toMove, root: rootURL, operationID: opID) { i, name in
+            // 1. I file simili scartati vanno nel Cestino (annotati, si possono ripristinare).
+            let trashed = Cleaner.run(trash.map { CleanupItem(url: $0.url, size: $0.size, category: .similar, reason: "Simile a un altro file") },
+                                      operationID: opID) { i, name in
+                Task { @MainActor [weak self] in self?.progress = "Cestino \(i + 1) di \(trash.count) · \(name)" }
+            }
+            // 2. Gli altri vanno nel loro argomento.
+            let progress: (Int, String) -> Void = { i, name in
                 Task { @MainActor [weak self] in self?.progress = "Sposto \(i + 1) di \(toMove.count) · \(name)" }
             }
+            var result = all ? Archive.apply(toMove, operationID: opID, progress: progress)
+                             : Organizer.apply(toMove, root: rootURL, operationID: opID, progress: progress)
+            let trashedCount = trashed.moved.count
+            result.failed.append(contentsOf: trashed.failed)
+            let allMoved = trashed.moved + result.moved
             await MainActor.run { [weak self] in
-                app.log.append(contentsOf: result.moved)
+                app.log.append(contentsOf: allMoved)
                 CleanupLog.save(app.log)
                 guard let self else { return }
                 self.lastResult = result
-                let moved = Set(result.moved.map { $0.originalPath })
-                self.files.removeAll { moved.contains($0.url.path) }
+                self.lastTrashed = trashedCount
+                let gone = Set(allMoved.map { $0.originalPath })
+                let failedPaths = Set(result.failed.map { $0.item.url.path })
+                let movedIDs = Set(toMove.filter { !failedPaths.contains($0.url.path) }.map { $0.id })
+                // Tolgo dall'elenco i file spostati (e quelli che erano già al loro posto).
+                self.files.removeAll { gone.contains($0.url.path) || (all && movedIDs.contains($0.id)) }
+                let ids = Set(self.files.map { $0.id })
+                self.similar = self.similar.compactMap { g in
+                    var g = g
+                    g.members = g.members.filter { ids.contains($0) }
+                    if let k = g.keep, !ids.contains(k) { g.keep = nil }
+                    return g.members.count > 1 ? g : nil
+                }
                 self.phase = .ready
             }
         }
     }
+    @Published var lastTrashed = 0
 
     static func dollars(_ d: Double) -> String {
         d < 0.01 ? "meno di 1 centesimo di dollaro" : String(format: "circa %.2f $", d)
