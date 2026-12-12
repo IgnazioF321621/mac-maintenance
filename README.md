@@ -47,9 +47,10 @@ Dalle volte successive si apre normalmente con un doppio clic.
 ### 6. Riordinare per argomenti (sezione «Organizza»)
 1. Lascia scelto **Tutte → Documenti** (archivio unico) e clicca **Prepara la proposta**. L'app raccoglie i file sparsi di Download, Scrivania e Documenti, più quelli già messi per argomento nei riordini precedenti, e propone dove metterli dentro Documenti. Tutto resta sul Mac.
 2. Più intelligente e gratis: **Esporta per Claude**, poi nella chat del progetto scrivi a Claude «Ho esportato l'elenco per l'archivio unico, preparami la proposta». Quando ha finito, clicca **Importa la proposta di Claude**. (In alternativa c'è Claude diretto dall'app, con una chiave API a pagamento.)
-3. Nella sezione **File simili** scegli quale file tenere per ogni gruppo (o «Tienili tutti»): gli altri vanno nel Cestino.
-4. Controlla l'anteprima, togli la spunta ai file da lasciare dove sono, poi **Sposta**. Gli argomenti uguali si uniscono e nessun file viene sovrascritto.
-5. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**.
+3. Nella sezione **Cartelle che hai già** scegli per ogni cartella di Download e Scrivania se **smistarla** (ogni file nel suo argomento) o spostarla **intera** (progetti, corsi, esportazioni).
+4. Nella sezione **File simili** scegli quale file tenere per ogni gruppo (o «Tienili tutti»): gli altri vanno nel Cestino.
+5. Controlla l'anteprima, togli la spunta ai file da lasciare dove sono, poi **Sposta**. Gli argomenti uguali si uniscono e nessun file viene sovrascritto.
+6. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**.
 
 Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in quel caso le sottocartelle si creano dentro la cartella stessa.
 

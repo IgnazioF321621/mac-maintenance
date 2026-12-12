@@ -21,34 +21,62 @@ final class OrganizerModel: ObservableObject {
     @Published var exportedURL: URL?
     /// Gruppi di file simili (solo archivio unico): si sceglie quale tenere, gli altri vanno nel Cestino.
     @Published var similar: [SimilarGroup] = []
+    /// Cartelle già esistenti in Download e Scrivania (solo archivio unico).
+    @Published var dirs: [OrgDir] = []
 
     var root: URL { folder.url }
     var unified: Bool { folder == .all }
     /// File che andranno nel Cestino perché in un gruppo di simili è stato scelto un altro file.
     var discardedIDs: Set<Int> {
         var out = Set<Int>()
-        for g in similar { if let k = g.keep { out.formUnion(g.members.filter { $0 != k }) } }
+        let inWhole = Set(files.filter { wholeDir($0) != nil }.map { $0.id })
+        for g in similar { if let k = g.keep { out.formUnion(g.members.filter { $0 != k && !inWhole.contains($0) }) } }
         return out
     }
-    var included: [OrgFile] { let d = discardedIDs; return files.filter { $0.include && !d.contains($0.id) } }
+    func wholeDir(_ f: OrgFile) -> OrgDir? {
+        guard let id = f.dirID, let d = dirs.first(where: { $0.id == id }), d.mode == .whole else { return nil }
+        return d
+    }
+    /// Il file come verrà spostato: se la sua cartella si sposta intera prende argomento della cartella e sottocartelle.
+    func effective(_ f: OrgFile) -> OrgFile {
+        Archive.effective(f, dirs: dirs)
+    }
+    var included: [OrgFile] {
+        let d = discardedIDs
+        return files.filter { !d.contains($0.id) }.map(effective).filter { $0.include }
+    }
     var toTrash: [OrgFile] { let d = discardedIDs; return files.filter { d.contains($0.id) } }
     func file(id: Int) -> OrgFile? { files.first { $0.id == id } }
 
-    struct MiniNode: Identifiable { var id: String { mini }; let mini: String; let indices: [Int] }
+    struct MiniNode: Identifiable { var id: String { mini }; let mini: String; let indices: [Int]; var dirIndices: [Int] = [] }
     struct MacroNode: Identifiable { var id: String { macro }; let macro: String; let minis: [MiniNode] }
 
-    /// macro → mini → indici dei file
+    /// macro → mini → indici dei file (e delle cartelle spostate intere)
     var tree: [MacroNode] {
         let d = discardedIDs
-        let byMacro = Dictionary(grouping: files.indices.filter { !d.contains(files[$0].id) }, by: { files[$0].macro })
-        return byMacro.keys.sorted { a, b in
+        struct Key: Hashable { let macro: String; let mini: String }
+        var fileMap: [Key: [Int]] = [:]
+        var dirMap: [Key: [Int]] = [:]
+        for i in files.indices where !d.contains(files[i].id) && wholeDir(files[i]) == nil {
+            fileMap[Key(macro: files[i].macro, mini: files[i].mini), default: []].append(i)
+        }
+        for i in dirs.indices where dirs[i].mode == .whole && !dirs[i].tooBig {
+            dirMap[Key(macro: dirs[i].macro, mini: dirs[i].mini), default: []].append(i)
+        }
+        let keys = Set(fileMap.keys).union(dirMap.keys)
+        let macros = Set(keys.map { $0.macro }).sorted { a, b in
             if a == "Da smistare" { return false }
             if b == "Da smistare" { return true }
             return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
-        }.map { macro in
-            let byMini = Dictionary(grouping: byMacro[macro]!, by: { files[$0].mini })
-            return MacroNode(macro: macro, minis: byMini.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-                .map { MiniNode(mini: $0, indices: byMini[$0]!.sorted { files[$0].name < files[$1].name }) })
+        }
+        return macros.map { macro in
+            let minis = keys.filter { $0.macro == macro }.map { $0.mini }
+                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            return MacroNode(macro: macro, minis: minis.map { mini in
+                let k = Key(macro: macro, mini: mini)
+                return MiniNode(mini: mini, indices: (fileMap[k] ?? []).sorted { files[$0].display < files[$1].display },
+                                dirIndices: dirMap[k] ?? [])
+            })
         }
     }
 
@@ -62,15 +90,18 @@ final class OrganizerModel: ObservableObject {
         lastResult = nil
         claudeUsed = false
         similar = []
+        dirs = []
         let folderURL = root
         let all = unified
         Task.detached(priority: .userInitiated) {
             let c = all ? Archive.collect(log: log) : Organizer.collect(in: folderURL)
-            let groups = all ? Archive.localSimilar(c.files) : []
+            let groups = all ? Archive.localSimilar(c.files.filter { f in
+                f.dirID.map { c.dirs.indices.contains($0) && c.dirs[$0].mode == .split } ?? true }) : []
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.files = c.files
                 self.similar = groups
+                self.dirs = c.dirs
                 self.skippedCloud = c.skippedCloud
                 self.skippedOther = c.skippedOther
                 self.phase = .ready
@@ -156,10 +187,10 @@ final class OrganizerModel: ObservableObject {
     // MARK: 2b. Claude in chat (con l'abbonamento, senza chiave)
 
     func exportForChat() {
-        let snapshot = files, choice = folder, withExcerpt = includeExcerpt, groups = similar
+        let snapshot = files, choice = folder, withExcerpt = includeExcerpt, groups = similar, folders = dirs
         progress = "Preparo l'elenco per Claude…"
         Task.detached(priority: .userInitiated) {
-            let r = ChatHandoff.export(files: snapshot, folderChoice: choice, withExcerpt: withExcerpt, similar: groups)
+            let r = ChatHandoff.export(files: snapshot, folderChoice: choice, withExcerpt: withExcerpt, similar: groups, dirs: folders)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 switch r {
@@ -174,12 +205,13 @@ final class OrganizerModel: ObservableObject {
     }
 
     func importFromChat() {
-        let r = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(folder), into: &files, similar: &similar, folderChoice: folder)
+        let r = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(folder), into: &files, similar: &similar, dirs: &dirs, folderChoice: folder)
         switch r {
         case .success(let res):
             claudeUsed = res.applied > 0
             var text = "Proposta di Claude importata: \(res.applied) file assegnati."
             if res.notCovered > 0 { text += " \(res.notCovered) file restano con la proposta locale." }
+            if res.dirs > 0 { text += " \(res.dirs) cartelle esistenti sistemate." }
             if res.similarGroups > 0 { text += " Claude ha trovato \(res.similarGroups) gruppi di file simili: scegli tu quale tenere." }
             if !res.unknown.isEmpty { text += " \(res.unknown.count) nomi ignorati perché non sono nella cartella." }
             message = text
@@ -228,6 +260,8 @@ final class OrganizerModel: ObservableObject {
                 // Tolgo dall'elenco i file spostati (e quelli che erano già al loro posto).
                 self.files.removeAll { gone.contains($0.url.path) || (all && movedIDs.contains($0.id)) }
                 let ids = Set(self.files.map { $0.id })
+                let dirsLeft = Set(self.files.compactMap { $0.dirID })
+                self.dirs = self.dirs.filter { $0.tooBig || dirsLeft.contains($0.id) }
                 self.similar = self.similar.compactMap { g in
                     var g = g
                     g.members = g.members.filter { ids.contains($0) }

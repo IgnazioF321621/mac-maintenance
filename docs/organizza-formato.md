@@ -34,6 +34,15 @@ Ci sono due modalità:
       "propostaLocale": "Casa / Bollette"
     }
   ],
+  "cartelle": [
+    {
+      "percorso": "Download/Banca & Finanza",
+      "numeroFile": 23, "dimensione": 4500000,
+      "sottocartelle": ["2024"], "esempi": ["2024/estratto_marzo.pdf"],
+      "smistabile": true,
+      "propostaLocale": "smista (i file seguono le assegnazioni)"
+    }
+  ],
   "similiLocali": [
     { "file": ["Download/CV_v2.pdf", "Scrivania/CV_finale.pdf"], "tieni": "Scrivania/CV_finale.pdf", "motivo": "…" }
   ]
@@ -43,6 +52,10 @@ Ci sono due modalità:
 - `percorso` inizia sempre con `Download/`, `Scrivania/` o `Documenti/` ed è la chiave del file.
 - Contiene i file sparsi al primo livello delle tre cartelle **e** i file che i riordini precedenti
   hanno messo nelle cartelle per argomento dentro Download e Scrivania (presi dal registro dell'app).
+- `cartelle` (dalla 0.5.0): le cartelle che la persona ha già al primo livello di Download e Scrivania.
+  Se `smistabile` è vero (al massimo un livello di sottocartelle e ≤300 file) i suoi file sono anche in `file`
+  e si possono assegnare uno per uno; altrimenti la cartella si può solo spostare intera e i file non sono elencati
+  (solo `esempi`). Cartelle con più di 5000 file restano dove sono e non compaiono.
 - `argomentiEsistenti`: le sottocartelle (due livelli) già presenti in Documenti. Riusale quando sono adatte.
 - `similiLocali`: gruppi trovati dall'app confrontando i nomi (" (1)", "copia", "_v2", "finale"…).
 - I file solo in iCloud (non scaricati) non compaiono: l'app non li scarica e non li tocca.
@@ -58,9 +71,18 @@ Ci sono due modalità:
   ],
   "simili": [
     { "file": ["Download/CV_v2.pdf", "Scrivania/CV_finale.pdf"], "tieni": "Scrivania/CV_finale.pdf", "motivo": "Due versioni del CV" }
+  ],
+  "cartelle": [
+    { "percorso": "Download/Banca & Finanza", "modo": "smista", "macro": "Finanze", "mini": "Banca" },
+    { "percorso": "Download/Dati ChatGPT", "modo": "intera", "macro": "Tecnologia e AI", "mini": "Dati ChatGPT" }
   ]
 }
 ```
+
+- `cartelle` è facoltativo. `"intera"`: la cartella va tutta in `Documenti/<macro>/<mini>/`, con le sue sottocartelle
+  (per progetti, corsi, esportazioni). `"smista"` (solo se `smistabile`): i file seguono le `assegnazioni`;
+  `macro`/`mini` della cartella vengono ignorati. Unisci gli argomenti che si sovrappongono
+  (es. «Banca & Finanza» e «Finanze») in un solo albero.
 
 - `percorso` deve essere **identico** a un `percorso` dell'inventario (l'app confronta in Unicode NFC).
 - `simili` è facoltativo. Solo copie o versioni dello stesso documento, non file "dello stesso argomento".

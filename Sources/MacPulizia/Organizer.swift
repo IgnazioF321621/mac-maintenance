@@ -40,6 +40,10 @@ struct OrgFile: Identifiable {
     var byClaude = false
     /// Percorso relativo mostrato nell'archivio unico, es. "Download/Casa/Bollette/x.pdf".
     var rel = ""
+    /// Cartella esistente (di Download o Scrivania) a cui appartiene il file, se c'è.
+    var dirID: Int? = nil
+    /// Sottocartelle dentro quella cartella (es. "2024/Marzo"), conservate quando la cartella si sposta intera.
+    var sub = ""
 
     var name: String { url.lastPathComponent }
     var display: String { rel.isEmpty ? name : rel }
@@ -55,6 +59,7 @@ enum Organizer {
         var files: [OrgFile] = []
         var skippedCloud = 0
         var skippedOther = 0
+        var dirs: [OrgDir] = []
     }
 
     static func collect(in folder: URL) -> Collected {

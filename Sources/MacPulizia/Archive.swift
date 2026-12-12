@@ -12,6 +12,31 @@ struct SimilarGroup: Identifiable {
     var byClaude = false
 }
 
+/// Una cartella già esistente al primo livello di Download o Scrivania.
+/// - smista: i suoi file vanno ognuno nel proprio argomento (cartelle "per argomento" semplici);
+/// - intera: la cartella si sposta tutta in Documenti/<macro>/<mini>, con le sue sottocartelle.
+struct OrgDir: Identifiable {
+    enum Mode: String { case split = "smista", whole = "intera" }
+    let id: Int
+    let url: URL
+    let rel: String
+    var fileCount: Int
+    var size: Int64
+    var subdirs: [String]
+    var samples: [String]
+    /// Si può smistare file per file (al massimo un livello di sottocartelle e non troppi file).
+    var splittable: Bool
+    /// Troppi file: si lascia dov'è.
+    var tooBig: Bool
+    var mode: Mode
+    var macro: String
+    var mini: String
+    var include = true
+    var byClaude = false
+
+    var name: String { url.lastPathComponent }
+}
+
 /// Archivio unico: Documenti diventa l'unico archivio con un solo albero di argomenti;
 /// Download e Scrivania sono "caselle di arrivo" da svuotare.
 enum Archive {
@@ -50,6 +75,14 @@ enum Archive {
                 files.append(file)
             }
         }
+        // Cartelle già esistenti in Download e Scrivania.
+        var dirs: [OrgDir] = []
+        for inbox in [OrgFolder.downloads, OrgFolder.desktop] {
+            for d in topLevelDirs(inbox.url) {
+                scanDir(d, id: dirs.count, seen: &seen, files: &files, dirs: &dirs, out: &out)
+            }
+        }
+        out.dirs = dirs
         // Cartelle per argomento create dai riordini precedenti fuori da Documenti.
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey,
                                          .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
@@ -83,6 +116,85 @@ enum Archive {
         out.files = files
         return out
     }
+
+    static let maxDirFiles = 5000
+    static let maxSplitFiles = 300
+
+    static func topLevelDirs(_ root: URL) -> [URL] {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
+        return ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? [])
+            .filter {
+                let v = try? $0.resourceValues(forKeys: Set(keys))
+                return v?.isDirectory == true && v?.isPackage != true && v?.isSymbolicLink != true && !Safety.isProtected($0)
+            }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    /// Legge (senza aprire i file) il contenuto di una cartella esistente e prepara la proposta locale.
+    static func scanDir(_ d: URL, id: Int, seen: inout Set<String>, files: inout [OrgFile], dirs: inout [OrgDir],
+                        out: inout Organizer.Collected) {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isAliasFileKey,
+                                      .fileSizeKey, .contentModificationDateKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        guard let en = FileManager.default.enumerator(at: d, includingPropertiesForKeys: keys,
+                                                      options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return }
+        let base = d.standardizedFileURL.pathComponents.count
+        var found: [OrgFile] = []
+        var subdirs = Set<String>()
+        var maxDepth = 0, size: Int64 = 0, count = 0, tooBig = false
+        let recent = Date().addingTimeInterval(-10 * 60)
+        for case let u as URL in en {
+            let v = try? u.resourceValues(forKeys: Set(keys))
+            let comps = Array(u.standardizedFileURL.pathComponents.dropFirst(base))
+            if v?.isDirectory == true && v?.isPackage != true {
+                maxDepth = max(maxDepth, comps.count)
+                if comps.count == 1 { subdirs.insert(comps[0]) }
+                continue
+            }
+            count += 1
+            if count > maxDirFiles { tooBig = true; break }
+            guard v?.isRegularFile == true, v?.isSymbolicLink != true, v?.isAliasFile != true,
+                  !Organizer.skipNames.contains(u.lastPathComponent),
+                  !Organizer.skipExtensions.contains(u.pathExtension.lowercased()), !Safety.isProtected(u) else {
+                out.skippedOther += 1; continue
+            }
+            if Safety.isCloudOnly(u, values: v) { out.skippedCloud += 1; continue }
+            if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue }
+            let path = u.standardizedFileURL.path
+            guard !seen.contains(path) else { continue }
+            let kind = Organizer.kindName(u.pathExtension)
+            let sub = comps.dropLast().joined(separator: "/")
+            var f = OrgFile(id: 0, url: u, size: Int64(v?.fileSize ?? 0), modified: v?.contentModificationDate,
+                            kind: kind, macro: d.lastPathComponent, mini: comps.count > 1 ? comps[0] : "Vari", rel: rel(u))
+            f.dirID = id
+            f.sub = sub
+            size += f.size
+            found.append(f)
+        }
+        let splittable = !tooBig && maxDepth <= 1 && found.count <= maxSplitFiles
+        let samples = found.prefix(15).map { $0.sub.isEmpty ? $0.name : $0.sub + "/" + $0.name }
+        let dir = OrgDir(id: id, url: d, rel: rel(d), fileCount: found.count, size: size,
+                         subdirs: subdirs.sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+                         samples: Array(samples), splittable: splittable, tooBig: tooBig,
+                         mode: splittable ? .split : .whole, macro: "Da smistare", mini: cleanName(d.lastPathComponent),
+                         include: !tooBig)
+        dirs.append(dir)
+        if tooBig { return }     // si lascia tutta dov'è
+        for f in found { seen.insert(f.url.standardizedFileURL.path); files.append(f) }
+    }
+
+    /// Il file come verrà spostato: se la sua cartella si sposta intera prende l'argomento della cartella
+    /// e conserva le sottocartelle; altrimenti va direttamente in <macro>/<mini>.
+    static func effective(_ f: OrgFile, dirs: [OrgDir]) -> OrgFile {
+        var e = f
+        if let id = f.dirID, let d = dirs.first(where: { $0.id == id }), d.mode == .whole {
+            e.macro = d.macro; e.mini = d.mini; e.include = f.include && d.include
+        } else {
+            e.sub = ""
+        }
+        return e
+    }
+
+    static func cleanName(_ s: String) -> String { Organizer.cleanTopic(s, fallback: "Cartella") }
 
     /// Le sottocartelle (due livelli) già presenti in Documenti: macro → [mini].
     static func existingTopics() -> [String: [String]] {
@@ -180,8 +292,14 @@ enum Archive {
         return nil
     }
 
+    /// Documenti/<macro>/<mini>, più le sottocartelle originali se il file fa parte di una cartella spostata intera
+    /// (in quel caso `sub` è già impostato dal modello; per i file smistati è vuoto).
     static func destinationDir(_ f: OrgFile) -> URL {
-        destination.appendingPathComponent(f.macro, isDirectory: true).appendingPathComponent(f.mini, isDirectory: true)
+        var d = destination.appendingPathComponent(f.macro, isDirectory: true).appendingPathComponent(f.mini, isDirectory: true)
+        for c in f.sub.split(separator: "/") where c != ".." && c != "." && !c.isEmpty {
+            d.appendPathComponent(String(c), isDirectory: true)
+        }
+        return d
     }
 
     /// Sposta i file in Documenti/<macro>/<mini>. Unisce le cartelle con lo stesso nome,
@@ -212,7 +330,37 @@ enum Archive {
             }
         }
         removeEmptyDirs(touchedDirs)
+        // Le cartelle esistenti ora vuote (anche con sottocartelle vuote) vanno nel Cestino.
+        let inboxes = [OrgFolder.downloads.url, OrgFolder.desktop.url].map { $0.standardizedFileURL }
+        var tops = Set<URL>()
+        for d in touchedDirs {
+            for ib in inboxes where d.path.hasPrefix(ib.path + "/") {
+                let first = d.path.dropFirst(ib.path.count + 1).split(separator: "/").first.map(String.init) ?? ""
+                if !first.isEmpty { tops.insert(ib.appendingPathComponent(first, isDirectory: true)) }
+            }
+        }
+        for t in tops { trashIfEmptyTree(t) }
         return result
+    }
+
+    /// Vero se nella cartella (e sotto) non c'è nessun file, a parte .DS_Store / .localized.
+    static func isEmptyTree(_ d: URL) -> Bool {
+        guard let en = FileManager.default.enumerator(at: d, includingPropertiesForKeys: [.isDirectoryKey], options: []) else { return false }
+        for case let u as URL in en {
+            if (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { continue }
+            if u.lastPathComponent == ".DS_Store" || u.lastPathComponent == ".localized" { continue }
+            return false
+        }
+        return true
+    }
+
+    /// Mette nel Cestino una cartella di Download/Scrivania (mai la cartella principale) se non contiene più file.
+    @discardableResult
+    static func trashIfEmptyTree(_ d: URL) -> Bool {
+        let path = d.standardizedFileURL.path
+        let inboxes = [OrgFolder.downloads.url, OrgFolder.desktop.url].map { $0.standardizedFileURL.path }
+        guard inboxes.contains(where: { path.hasPrefix($0 + "/") }), isEmptyTree(d) else { return false }
+        return (try? FileManager.default.trashItem(at: d, resultingItemURL: nil)) != nil
     }
 
     /// Mette nel Cestino le sottocartelle di Download/Scrivania rimaste vuote (mai le cartelle principali).
@@ -245,6 +393,8 @@ extension OrgFile {
         var f = OrgFile(id: newID, url: url, size: size, modified: modified, kind: kind, excerpt: excerpt,
                         macro: macro, mini: mini, include: include, byClaude: byClaude)
         f.rel = rel
+        f.dirID = dirID
+        f.sub = sub
         return f
     }
 }

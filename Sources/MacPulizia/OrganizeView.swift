@@ -205,12 +205,15 @@ struct OrganizeView: View {
         }
         .padding(.top, 16)
 
+        if org.unified && !org.dirs.isEmpty {
+            dirsSection
+        }
         if org.unified && !org.similar.isEmpty {
             similarSection
         }
 
         ForEach(tree) { node in
-            let count = node.minis.reduce(0) { $0 + $1.indices.count }
+            let count = macroCount(node)
             HStack(spacing: 8) {
                 Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
                 Text(node.macro).font(.headline)
@@ -221,10 +224,27 @@ struct OrganizeView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "folder").foregroundStyle(.secondary)
                     Text(sub.mini).font(.subheadline.bold())
-                    Text("\(sub.indices.count)").font(.caption).foregroundStyle(.secondary)
+                    Text("\(sub.indices.count + sub.dirIndices.count)").font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.leading, 22)
                 .padding(.top, 6)
+                ForEach(sub.dirIndices, id: \.self) { di in
+                    if org.dirs.indices.contains(di) {
+                        HStack(spacing: 8) {
+                            Toggle("", isOn: Binding(get: { org.dirs.indices.contains(di) && org.dirs[di].include },
+                                                     set: { if org.dirs.indices.contains(di) { org.dirs[di].include = $0 } }))
+                                .labelsHidden().toggleStyle(.checkbox)
+                            Image(systemName: "folder.fill").foregroundStyle(.orange)
+                            Text(org.dirs[di].rel).lineLimit(1).truncationMode(.middle)
+                            Text("cartella intera").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(org.dirs[di].fileCount) file · \(Fmt.bytes(org.dirs[di].size))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            RevealButton(url: org.dirs[di].url)
+                        }
+                        .padding(.leading, 44)
+                        .padding(.vertical, 2)
+                    }
+                }
                 ForEach(sub.indices, id: \.self) { i in
                     HStack(spacing: 8) {
                         Toggle("", isOn: Binding(get: { org.files.indices.contains(i) && org.files[i].include },
@@ -240,6 +260,53 @@ struct OrganizeView: View {
                     .padding(.vertical, 2)
                 }
             }
+        }
+    }
+
+    private func macroCount(_ node: OrganizerModel.MacroNode) -> Int {
+        var n = 0
+        for m in node.minis {
+            n += m.indices.count
+            for di in m.dirIndices where org.dirs.indices.contains(di) { n += org.dirs[di].fileCount }
+        }
+        return n
+    }
+
+    // MARK: Cartelle esistenti
+
+    @ViewBuilder
+    private var dirsSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Cartelle che hai già in Download e Scrivania (\(org.dirs.count))").font(.title3.bold())
+            Text("«Smista» manda ogni file nel suo argomento (adatto a cartelle come «Banca & Finanza»). «Intera» sposta la cartella così com'è, con le sue sottocartelle (adatto a progetti, corsi, esportazioni). Le cartelle rimaste vuote vanno nel Cestino.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 16)
+        ForEach(org.dirs.indices, id: \.self) { di in
+            let d = org.dirs[di]
+            HStack(spacing: 8) {
+                Image(systemName: d.byClaude ? "sparkles" : "folder").foregroundStyle(d.tooBig ? Color.secondary : Color.accentColor)
+                Text(d.rel).lineLimit(1).truncationMode(.middle)
+                Text("\(d.fileCount) file").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if d.tooBig {
+                    Text("Troppi file: resta dov'è").font(.caption).foregroundStyle(.orange)
+                } else {
+                    if d.mode == .whole {
+                        Text("→ \(d.macro) › \(d.mini)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Picker("", selection: Binding(get: { org.dirs.indices.contains(di) ? org.dirs[di].mode : .whole },
+                                                  set: { if org.dirs.indices.contains(di) { org.dirs[di].mode = $0 } })) {
+                        Text("Smista").tag(OrgDir.Mode.split)
+                        Text("Intera").tag(OrgDir.Mode.whole)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                    .disabled(busy || !d.splittable)
+                    .help(d.splittable ? "" : "Ha sottocartelle o molti file: si sposta solo intera")
+                }
+                RevealButton(url: d.url)
+            }
+            .padding(.vertical, 2)
         }
     }
 
