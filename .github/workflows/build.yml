@@ -40,6 +40,16 @@ jobs:
             exit 1
           fi
 
+      - name: Schermate in modalità scura
+        run: '"build/Pulizia Mac.app/Contents/MacOS/MacPulizia" --ui-test --dark > /dev/null 2>&1 || true'
+
+      - name: Carica le schermate di prova
+        uses: actions/upload-artifact@v4
+        with:
+          name: Schermate
+          path: build/screens
+          retention-days: 7
+
       - name: Carica l'app come file scaricabile
         uses: actions/upload-artifact@v4
         with:

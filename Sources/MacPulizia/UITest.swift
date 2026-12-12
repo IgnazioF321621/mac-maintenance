@@ -8,6 +8,7 @@ enum UITest {
     static func run() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        if CommandLine.arguments.contains("--dark") { app.appearance = NSAppearance(named: .darkAqua) }
 
         let model = AppModel()
         var report = ScanReport()
@@ -55,7 +56,7 @@ enum UITest {
                     if let a = model.report?.apps.first(where: { !$0.isApple }) { model.setSelected(a.url, true) }
                 case 2: model.selected.removeAll()
                 case 3: model.selectAllCopies()
-                case 4: window.setContentSize(NSSize(width: 800, height: 600))
+                case 4: window.setContentSize(NSSize(width: 1000, height: 700))
                 case 5: model.selected.removeAll()
                 default: break
                 }
@@ -63,6 +64,7 @@ enum UITest {
                 window.displayIfNeeded()
                 RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             }
+            snapshot(window, name: name)
             print("UI ok: \(name)")
             window.orderOut(nil)
         }
@@ -80,5 +82,17 @@ enum UITest {
         }
         print("UI ok: Revisione (\(model.selected.count) elementi)")
         print("UI OK")
+    }
+
+    /// Salva un'immagine della finestra (per controllare l'aspetto).
+    static func snapshot(_ window: NSWindow, name: String) {
+        guard let view = window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/screens")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let suffix = CommandLine.arguments.contains("--dark") ? "_scuro" : ""
+        let file = dir.appendingPathComponent(name.replacingOccurrences(of: " ", with: "_") + suffix + ".png")
+        try? rep.representation(using: .png, properties: [:])?.write(to: file)
     }
 }
