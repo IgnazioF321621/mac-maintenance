@@ -30,6 +30,8 @@ final class AppModel: ObservableObject {
     @Published var lastBackup: Date?
     @Published var backupChecked = false
 
+    let organizer = OrganizerModel()
+
     private(set) var candidates: [URL: CleanupItem] = [:]
     private let flag = CancelFlag()
 

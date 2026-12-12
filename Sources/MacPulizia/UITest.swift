@@ -33,7 +33,17 @@ enum UITest {
         print("App trovate: \(real.apps.count), con file collegati: \(real.apps.filter { !$0.related.isEmpty }.count)")
         model.report = report
 
+        // Riordino: proposta finta con molti file.
+        model.organizer.files = (0..<300).map { i in
+            OrgFile(id: i, url: base.appendingPathComponent("documento\(i).pdf"), size: 120_000, modified: Date(),
+                    kind: "Documenti", macro: ["Lavoro", "Casa", "Finanze", "Da smistare"][i % 4],
+                    mini: "Argomento \(i % 7)")
+        }
+        model.organizer.phase = .ready
+        model.organizer.hasKey = true
+
         let views: [(String, AnyView)] = [
+            ("Organizza", AnyView(OrganizeView(org: model.organizer))),
             ("Doppioni", AnyView(DuplicatesView())),
             ("File grandi", AnyView(LargeFilesView())),
             ("Panoramica", AnyView(OverviewView())),
