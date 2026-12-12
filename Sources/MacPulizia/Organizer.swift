@@ -143,6 +143,7 @@ enum Organizer {
 
     static func cleanTopic(_ s: String, fallback: String) -> String {
         var t = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: "\\", with: "-").replacingOccurrences(of: "..", with: ".")
         t = t.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
         if t.count > 40 { t = String(t.prefix(40)).trimmingCharacters(in: .whitespaces) }
         return t.isEmpty ? fallback : t

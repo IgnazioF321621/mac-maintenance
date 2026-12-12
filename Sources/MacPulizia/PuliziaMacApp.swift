@@ -94,6 +94,19 @@ enum SelfTest {
         try? fm.removeItem(at: downloads.appendingPathComponent("Prova"))
         print("Riordino e ripristino ok")
 
+        // Scambio con Claude in chat: esporta, proposta d'esempio, importa.
+        var chatFiles = [OrgFile(id: 0, url: downloads.appendingPathComponent("a.pdf"), size: 1, modified: nil, kind: "Documenti", macro: "Documenti", mini: "2024"),
+                         OrgFile(id: 1, url: downloads.appendingPathComponent("b.txt"), size: 1, modified: nil, kind: "Documenti", macro: "Documenti", mini: "2024")]
+        guard case .success(let inv) = ChatHandoff.export(files: chatFiles, folderChoice: .downloads, withExcerpt: false),
+              fm.fileExists(atPath: inv.path) else { print("ERRORE: esportazione inventario"); exit(1) }
+        let proposal = #"{"versione":1,"cartella":"Download","assegnazioni":[{"nome":"a.pdf","macro":"Lavoro","mini":"../Clienti/Rossi"},{"nome":"sconosciuto.doc","macro":"X","mini":"Y"}]}"#
+        try? proposal.write(to: ChatHandoff.proposalURL(.downloads), atomically: true, encoding: .utf8)
+        guard case .success(let imp) = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(.downloads), into: &chatFiles, folderChoice: .downloads),
+              imp.applied == 1, imp.unknown == ["sconosciuto.doc"], chatFiles[0].macro == "Lavoro",
+              !chatFiles[0].mini.contains("/"), !chatFiles[0].mini.contains("..") else { print("ERRORE: importazione proposta \(chatFiles[0].mini)"); exit(1) }
+        try? fm.removeItem(at: Safety.home.appendingPathComponent("PuliziaMac"))
+        print("Scambio con Claude in chat ok (mini ripulito: \(chatFiles[0].mini))")
+
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
         guard let parsed = try? ClaudeClient.parse(Data(sampleResponse.utf8)), parsed.0[0]?.0 == "Lavoro",

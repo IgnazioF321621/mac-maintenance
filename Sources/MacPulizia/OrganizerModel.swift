@@ -18,6 +18,7 @@ final class OrganizerModel: ObservableObject {
     @Published var spent: Double = 0
     @Published var claudeUsed = false
     @Published var showApplyConfirm = false
+    @Published var exportedURL: URL?
 
     var root: URL { folder.url }
     var included: [OrgFile] { files.filter { $0.include } }
@@ -132,6 +133,40 @@ final class OrganizerModel: ObservableObject {
                     ?? "Proposta di Claude pronta. Costo effettivo: \(Self.dollars(cost))."
                 self.phase = .ready
             }
+        }
+    }
+
+    // MARK: 2b. Claude in chat (con l'abbonamento, senza chiave)
+
+    func exportForChat() {
+        let snapshot = files, choice = folder, withExcerpt = includeExcerpt
+        progress = "Preparo l'elenco per Claude…"
+        Task.detached(priority: .userInitiated) {
+            let r = ChatHandoff.export(files: snapshot, folderChoice: choice, withExcerpt: withExcerpt)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                switch r {
+                case .success(let url):
+                    self.exportedURL = url
+                    self.message = "Elenco pronto: \(Fmt.shortPath(url)). Ora scrivi a Claude nella chat del progetto: «Ho esportato l'elenco della cartella \(choice.rawValue), preparami la proposta». Quando Claude ha finito, clicca «Importa la proposta di Claude»."
+                case .failure(let e):
+                    self.message = "Non sono riuscito a scrivere l'elenco: \(e)"
+                }
+            }
+        }
+    }
+
+    func importFromChat() {
+        let r = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(folder), into: &files, folderChoice: folder)
+        switch r {
+        case .success(let res):
+            claudeUsed = res.applied > 0
+            var text = "Proposta di Claude importata: \(res.applied) file assegnati."
+            if res.notCovered > 0 { text += " \(res.notCovered) file restano con la proposta locale." }
+            if !res.unknown.isEmpty { text += " \(res.unknown.count) nomi ignorati perché non sono nella cartella." }
+            message = text
+        case .failure(let e):
+            message = e
         }
     }
 

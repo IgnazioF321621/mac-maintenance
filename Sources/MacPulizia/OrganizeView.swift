@@ -43,6 +43,7 @@ struct OrganizeView: View {
                 }
 
                 if org.phase != .idle && org.phase != .collecting {
+                    chatBox
                     claudeBox
                 }
             }
@@ -64,11 +65,44 @@ struct OrganizeView: View {
 
     private var busy: Bool { [.collecting, .asking, .applying].contains(org.phase) }
 
-    // MARK: Claude
+    // MARK: Claude in chat (abbonamento)
+
+    private var chatBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Proposta di Claude in chat (con il tuo abbonamento, gratis)", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
+            Text("1. Clicca «Esporta per Claude»: l'app scrive l'elenco dei file in PuliziaMac/organizza, nella tua cartella Inizio.\n2. Nella chat del progetto chiedi a Claude di preparare la proposta (la prima volta ti chiederà di collegare il Mac).\n3. Quando Claude ha finito, clicca «Importa la proposta di Claude» e controlla l'anteprima.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Toggle("Includi le prime righe dei PDF e dei file di testo (più preciso)", isOn: $org.includeExcerpt)
+            HStack {
+                Button {
+                    org.exportForChat()
+                } label: {
+                    Label("Esporta per Claude", systemImage: "square.and.arrow.up")
+                }
+                .disabled(busy || org.files.isEmpty)
+                Button {
+                    org.importFromChat()
+                } label: {
+                    Label("Importa la proposta di Claude", systemImage: "square.and.arrow.down")
+                }
+                .disabled(busy || org.files.isEmpty)
+                Spacer()
+                Button("Apri la cartella") {
+                    try? FileManager.default.createDirectory(at: ChatHandoff.folder, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(ChatHandoff.folder)
+                }
+                .buttonStyle(.link)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor.opacity(0.5)))
+    }
+
+    // MARK: Claude (chiave API)
 
     private var claudeBox: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Proposta più intelligente con Claude (facoltativa)", systemImage: "sparkles").font(.headline)
+            Label("In alternativa: Claude diretto dall'app (chiave API a pagamento)", systemImage: "sparkles").font(.headline)
             if !org.hasKey {
                 Text("Per usare Claude serve una chiave API personale (si paga a consumo, pochi centesimi per centinaia di file). Si inserisce una volta sola e resta nel Portachiavi del Mac.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -83,7 +117,6 @@ struct OrganizeView: View {
                 }
                 if showKeyHelp { keyHelp }
             } else {
-                Toggle("Manda anche le prime righe dei PDF e dei file di testo (più preciso)", isOn: $org.includeExcerpt)
                 Text("A Claude arrivano solo nome, tipo, mese di modifica\(org.includeExcerpt ? " e le prime righe (circa 300 caratteri)" : "") di \(org.files.count) file. Mai il file intero.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
