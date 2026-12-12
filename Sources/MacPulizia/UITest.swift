@@ -65,6 +65,10 @@ enum UITest {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             }
             snapshot(window, name: name)
+            if window.frame.height > 1200 || window.frame.width > 1600 {
+                print("ERRORE: la finestra \(name) è cresciuta a \(Int(window.frame.width))×\(Int(window.frame.height))")
+                exit(1)
+            }
             print("UI ok: \(name)")
             window.orderOut(nil)
         }

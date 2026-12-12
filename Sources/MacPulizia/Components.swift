@@ -190,6 +190,9 @@ struct LazyList<Content: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        // Senza questo la finestra cresce fino all'altezza di tutto l'elenco
+        // e va oltre lo schermo (barra laterale e intestazioni spariscono).
+        .frame(minHeight: 150, idealHeight: 400, maxHeight: .infinity)
     }
 }
 
