@@ -1,0 +1,21 @@
+#!/bin/bash
+# Compila l'app e la impacchetta come "Pulizia Mac.app" (eseguito da GitHub Actions su un Mac).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+swift build -c release --arch arm64
+BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
+
+APP="build/Pulizia Mac.app"
+rm -rf build
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN_DIR/MacPulizia" "$APP/Contents/MacOS/MacPulizia"
+cp Support/Info.plist "$APP/Contents/Info.plist"
+if [ -f Support/AppIcon.icns ]; then cp Support/AppIcon.icns "$APP/Contents/Resources/"; fi
+
+# Firma "ad-hoc" (gratuita): necessaria sui Mac con chip Apple.
+codesign --force --deep --sign - "$APP"
+codesign --verify --verbose "$APP"
+
+(cd build && ditto -c -k --keepParent "Pulizia Mac.app" "PuliziaMac.zip")
+echo "Creato build/PuliziaMac.zip"
