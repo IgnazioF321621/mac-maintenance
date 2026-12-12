@@ -150,7 +150,7 @@ final class OrganizerModel: ObservableObject {
                     self.exportedURL = url
                     self.message = "Elenco pronto: \(Fmt.shortPath(url)). Ora scrivi a Claude nella chat del progetto: «Ho esportato l'elenco della cartella \(choice.rawValue), preparami la proposta». Quando Claude ha finito, clicca «Importa la proposta di Claude»."
                 case .failure(let e):
-                    self.message = "Non sono riuscito a scrivere l'elenco: \(e)"
+                    self.message = "Non sono riuscito a scrivere l'elenco: \(e.text)"
                 }
             }
         }
@@ -166,7 +166,7 @@ final class OrganizerModel: ObservableObject {
             if !res.unknown.isEmpty { text += " \(res.unknown.count) nomi ignorati perché non sono nella cartella." }
             message = text
         case .failure(let e):
-            message = e
+            message = e.text
         }
     }
 

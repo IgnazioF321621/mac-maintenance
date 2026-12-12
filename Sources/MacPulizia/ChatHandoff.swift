@@ -5,6 +5,8 @@ import Foundation
 /// 2. Claude legge l'inventario e scrive  ~/PuliziaMac/organizza/proposta-<cartella>.json
 /// 3. L'app importa la proposta, la controlla e la mostra in anteprima.
 /// Il formato è descritto in docs/organizza-formato.md.
+struct HandoffError: Error { let text: String; init(_ t: String) { text = t } }
+
 enum ChatHandoff {
     static var folder: URL { Safety.home.appendingPathComponent("PuliziaMac/organizza", isDirectory: true) }
 
@@ -52,7 +54,7 @@ enum ChatHandoff {
     struct Proposal: Codable { let versione: Int?; let cartella: String?; let assegnazioni: [Assignment] }
 
     /// Scrive l'inventario (e il file di istruzioni). Restituisce l'URL o un errore leggibile.
-    static func export(files: [OrgFile], folderChoice: OrgFolder, withExcerpt: Bool) -> Result<URL, String> {
+    static func export(files: [OrgFile], folderChoice: OrgFolder, withExcerpt: Bool) -> Result<URL, HandoffError> {
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -74,7 +76,7 @@ enum ChatHandoff {
             try enc.encode(inv).write(to: url, options: .atomic)
             return .success(url)
         } catch {
-            return .failure(error.localizedDescription)
+            return .failure(HandoffError(error.localizedDescription))
         }
     }
 
@@ -82,15 +84,15 @@ enum ChatHandoff {
 
     /// Legge e controlla la proposta. Si accettano solo nomi di file presenti nell'elenco attuale;
     /// gli argomenti vengono ripuliti (niente percorsi, niente "..").
-    static func importProposal(from url: URL, into files: inout [OrgFile], folderChoice: OrgFolder) -> Result<ImportResult, String> {
+    static func importProposal(from url: URL, into files: inout [OrgFile], folderChoice: OrgFolder) -> Result<ImportResult, HandoffError> {
         guard let data = try? Data(contentsOf: url) else {
-            return .failure("Non trovo la proposta di Claude (\(url.lastPathComponent)). Chiedi a Claude di scriverla nella cartella PuliziaMac/organizza.")
+            return .failure(HandoffError("Non trovo la proposta di Claude (\(url.lastPathComponent)). Chiedi a Claude di scriverla nella cartella PuliziaMac/organizza."))
         }
         guard let p = try? JSONDecoder().decode(Proposal.self, from: data) else {
-            return .failure("La proposta non è nel formato giusto. Chiedi a Claude di rispettare docs/organizza-formato.md.")
+            return .failure(HandoffError("La proposta non è nel formato giusto. Chiedi a Claude di rispettare docs/organizza-formato.md."))
         }
         if let c = p.cartella, c.lowercased() != folderChoice.rawValue.lowercased() {
-            return .failure("La proposta è per la cartella «\(c)», non per «\(folderChoice.rawValue)».")
+            return .failure(HandoffError("La proposta è per la cartella «\(c)», non per «\(folderChoice.rawValue)»."))
         }
         var r = ImportResult()
         var byName: [String: Int] = [:]
