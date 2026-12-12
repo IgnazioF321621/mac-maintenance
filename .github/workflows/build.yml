@@ -21,6 +21,16 @@ jobs:
       - name: Compila e crea l'app
         run: ./scripts/make-app.sh
 
+      - name: Autotest dell'analisi (sola lettura)
+        run: |
+          mkdir -p ~/Documents/pulizia-test
+          head -c 2000000 /dev/urandom > ~/Documents/pulizia-test/pulizia-test-dup-a.bin
+          cp ~/Documents/pulizia-test/pulizia-test-dup-a.bin ~/Documents/pulizia-test/pulizia-test-dup-b.bin
+          before=$(find ~/Documents/pulizia-test -type f | wc -l)
+          "build/Pulizia Mac.app/Contents/MacOS/MacPulizia" --self-test
+          after=$(find ~/Documents/pulizia-test -type f | wc -l)
+          test "$before" = "$after" && echo "Nessun file toccato"
+
       - name: Carica l'app come file scaricabile
         uses: actions/upload-artifact@v4
         with:
