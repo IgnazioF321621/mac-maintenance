@@ -46,6 +46,11 @@ enum UITest {
             SimilarGroup(id: g, members: [g * 3, g * 3 + 1, g * 3 + 2], keep: g % 4 == 0 ? nil : g * 3,
                          reason: g % 2 == 0 ? "Stesso nome, con numeri o parole di versione diverse" : "Due versioni del CV", byClaude: g % 2 == 1)
         }
+        model.organizer.dirs = ["Banca & Finanza", "Dati ChatGPT", "eSpring - Lab21", "Spese & Fatture", "Archivio enorme"].enumerated().map { i, n in
+            OrgDir(id: i, url: base.appendingPathComponent(n), rel: "Download/" + n, fileCount: 10 + i * 40, size: Int64(i + 1) * 3_000_000,
+                   subdirs: [], samples: [], splittable: i % 3 == 0, tooBig: i == 4, mode: i % 3 == 0 ? .split : .whole,
+                   macro: "Tecnologia e AI", mini: n, include: i != 4, byClaude: i == 1)
+        }
         model.organizer.folder = .all
         model.organizer.phase = .ready
         model.organizer.hasKey = true
