@@ -44,6 +44,14 @@ Dalle volte successive si apre normalmente con un doppio clic.
 6. Per tornare indietro: sezione **Cronologia e ripristino** → **Ripristina**.
 7. Lo spazio si libera quando svuoti il Cestino: aspetta qualche giorno di uso normale prima di farlo.
 
+### 6. Riordinare per argomenti (sezione «Organizza»)
+1. Scegli la cartella (Download, Scrivania o Documenti) e clicca **Prepara la proposta**: l'app propone sottocartelle in base a tipo di file, parole nel nome e anno. Tutto resta sul Mac.
+2. Facoltativo, più intelligente: **Chiedi a Claude**. La prima volta serve una chiave API (istruzioni nell'app: console di Claude → Billing → API keys → Create key). Prima di partire vedi il costo stimato. A Claude arrivano solo nome, tipo, mese e, se lo scegli, le prime righe di PDF e file di testo.
+3. Controlla l'anteprima, togli la spunta ai file da lasciare dove sono, poi **Sposta**.
+4. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**.
+
+Si spostano solo i file sparsi al primo livello della cartella: le cartelle che hai già restano come sono.
+
 ### Aggiornare l'app
 Scarica di nuovo **PuliziaMac.zip** dalla stessa pagina Releases e sostituisci l'app in Applicazioni. Potrebbe servire ripetere «Apri comunque» e riattivare l'«Accesso completo al disco».
 
