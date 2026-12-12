@@ -40,7 +40,7 @@ struct OrganizeView: View {
                 }
                 if let r = org.lastResult {
                     InfoBox(icon: "checkmark.circle",
-                            text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano: \(r.failed.prefix(3).map { "\($0.item.url.lastPathComponent) (\($0.reason))" }.joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
+                            text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano. Motivi: \(Dictionary(grouping: r.failed, by: { $0.reason }).map { "\($0.key) (\($0.value.count), es. \($0.value[0].item.url.lastPathComponent))" }.sorted().joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
                             tint: .green)
                 }
 

@@ -39,9 +39,11 @@ enum Safety {
             if (st.st_flags & SF_DATALESS) != 0 { return true }
         }
         let v = values ?? (try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]))
+        // Solo "non scaricato" è davvero solo nel cloud. ".downloaded" significa che una copia
+        // è già sul Mac (magari non l'ultimissima): si può leggere e spostare senza scaricare nulla.
         if v?.isUbiquitousItem == true,
            let status = v?.ubiquitousItemDownloadingStatus,
-           status != .current {
+           status == .notDownloaded {
             return true
         }
         return false
