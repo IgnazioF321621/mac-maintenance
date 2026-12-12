@@ -217,7 +217,9 @@ enum Archive {
 
     /// Mette nel Cestino le sottocartelle di Download/Scrivania rimaste vuote (mai le cartelle principali).
     /// Il ripristino le ricrea da solo.
-    static func removeEmptyDirs(_ dirs: Set<URL>) {
+    @discardableResult
+    static func removeEmptyDirs(_ dirs: Set<URL>) -> Int {
+        var removed = 0
         let fm = FileManager.default
         let inboxes = [OrgFolder.downloads.url, OrgFolder.desktop.url].map { $0.standardizedFileURL.path }
         var queue = Array(dirs)
@@ -230,9 +232,11 @@ enum Archive {
             let all = (try? fm.contentsOfDirectory(atPath: path)) ?? ["?"]
             guard visible.isEmpty, all.allSatisfy({ $0 == ".DS_Store" || $0 == ".localized" }) else { continue }
             if (try? fm.trashItem(at: d, resultingItemURL: nil)) != nil {
+                removed += 1
                 queue.append(d.deletingLastPathComponent())
             }
         }
+        return removed
     }
 }
 

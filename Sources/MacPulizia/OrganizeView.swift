@@ -195,6 +195,13 @@ struct OrganizeView: View {
             if org.files.isEmpty {
                 Text("Nessun file sparso da riordinare. 👍").foregroundStyle(.secondary).padding(.top, 8)
             }
+            if org.unified {
+                HStack(spacing: 6) {
+                    Text("Cartelle per argomento rimaste vuote in Download o Scrivania?").font(.caption).foregroundStyle(.secondary)
+                    Button("Mettile nel Cestino") { org.removeEmptyFolders(log: model.log) }
+                        .controlSize(.small).disabled(busy)
+                }
+            }
         }
         .padding(.top, 16)
 

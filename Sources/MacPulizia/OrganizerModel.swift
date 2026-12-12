@@ -198,6 +198,8 @@ final class OrganizerModel: ObservableObject {
         let rootURL = root
         let all = unified
         let opID = UUID()
+        // Cartelle per argomento create dai riordini precedenti (dal registro): se restano vuote, vanno nel Cestino.
+        let earlierDirs: Set<URL> = all ? Self.riordinoDirs(app.log) : []
         Task.detached(priority: .userInitiated) { [weak self] in
             // 1. I file simili scartati vanno nel Cestino (annotati, si possono ripristinare).
             let trashed = Cleaner.run(trash.map { CleanupItem(url: $0.url, size: $0.size, category: .similar, reason: "Simile a un altro file") },
@@ -210,6 +212,7 @@ final class OrganizerModel: ObservableObject {
             }
             var result = all ? Archive.apply(toMove, operationID: opID, progress: progress)
                              : Organizer.apply(toMove, root: rootURL, operationID: opID, progress: progress)
+            if all { Archive.removeEmptyDirs(earlierDirs) }
             let trashedCount = trashed.moved.count
             result.failed.append(contentsOf: trashed.failed)
             let allMoved = trashed.moved + result.moved
@@ -236,6 +239,25 @@ final class OrganizerModel: ObservableObject {
         }
     }
     @Published var lastTrashed = 0
+
+    /// Le cartelle in cui i riordini (non annullati) hanno messo dei file.
+    static func riordinoDirs(_ log: [LogEntry]) -> Set<URL> {
+        Set(log.filter { $0.category == "Riordino" && !$0.restored }
+            .map { URL(fileURLWithPath: $0.trashPath).deletingLastPathComponent().standardizedFileURL })
+    }
+
+    /// Mette nel Cestino le cartelle per argomento create dall'app in Download e Scrivania
+    /// che ora sono vuote. Solo quelle, solo se vuote.
+    func removeEmptyFolders(log: [LogEntry]) {
+        let dirs = Self.riordinoDirs(log)
+        Task.detached(priority: .userInitiated) {
+            let n = Archive.removeEmptyDirs(dirs)
+            await MainActor.run { [weak self] in
+                self?.message = n > 0 ? "Messe nel Cestino \(n) cartelle vuote create dai riordini precedenti in Download e Scrivania."
+                                      : "Nessuna cartella vuota creata dall'app in Download e Scrivania."
+            }
+        }
+    }
 
     static func dollars(_ d: Double) -> String {
         d < 0.01 ? "meno di 1 centesimo di dollaro" : String(format: "circa %.2f $", d)
