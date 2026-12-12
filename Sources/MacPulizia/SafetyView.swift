@@ -9,12 +9,13 @@ struct SafetyView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Le regole di sicurezza di Pulizia Mac").font(.title3.bold())
                 VStack(alignment: .leading, spacing: 8) {
-                    rule("eye", "Questa versione legge soltanto: non cancella, non sposta e non modifica nessun file.")
+                    rule("eye", "L'analisi legge soltanto. Si sposta qualcosa solo dopo che l'hai selezionato e confermato nella finestra di revisione.")
                     rule("xmark.shield", "Non analizza mai le cartelle di sistema di macOS né il Portachiavi (password).")
                     rule("photo", "Non entra mai nella libreria di Foto: per le foto doppie si usa l'album Duplicati di Foto.")
                     rule("icloud", "Salta i file di iCloud che non sono scaricati sul Mac, così l'analisi non scarica nulla e non consuma spazio.")
-                    rule("arrow.uturn.backward", "Nelle prossime versioni ogni pulizia sarà reversibile: i file andranno nel Cestino o in una cartella di quarantena, con un registro per ripristinarli.")
-                    rule("externaldrive.badge.timemachine", "Prima di qualsiasi pulizia ti verrà chiesto di fare un backup con Time Machine.")
+                    rule("arrow.uturn.backward", "Niente viene eliminato definitivamente: tutto va nel Cestino e un registro permette di rimetterlo al suo posto (sezione «Cronologia e ripristino»).")
+                    rule("square.stack", "Nei doppioni resta sempre almeno una copia. Le app Apple, le app aperte e i dati di macOS non si possono rimuovere.")
+                    rule("externaldrive.badge.timemachine", "Prima di ogni pulizia l'app controlla quando hai fatto l'ultimo backup con Time Machine e ti avvisa se è vecchio.")
                 }
 
                 Divider()

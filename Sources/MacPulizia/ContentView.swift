@@ -7,6 +7,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     case caches = "Cache e residui"
     case apps = "App"
     case photos = "Foto"
+    case history = "Cronologia e ripristino"
     case safety = "Sicurezza e permessi"
 
     var id: String { rawValue }
@@ -19,6 +20,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .caches: return "tray.full"
         case .apps: return "square.grid.2x2"
         case .photos: return "photo.on.rectangle"
+        case .history: return "clock.arrow.circlepath"
         case .safety: return "lock.shield"
         }
     }
@@ -36,12 +38,18 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 210, ideal: 230)
         } detail: {
             VStack(spacing: 0) {
-                ReadOnlyBanner()
+                SafetyBanner()
                 if model.isScanning {
                     ScanProgressBar()
                 }
                 detailView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !model.selected.isEmpty {
+                    SelectionBar()
+                }
+            }
+            .sheet(isPresented: $model.showReview) {
+                ReviewSheet().environmentObject(model)
             }
             .navigationTitle((selection ?? .overview).rawValue)
             .toolbar {
@@ -74,16 +82,17 @@ struct ContentView: View {
         case .caches: CachesView()
         case .apps: AppsView()
         case .photos: PhotosView()
+        case .history: HistoryView()
         case .safety: SafetyView()
         }
     }
 }
 
-struct ReadOnlyBanner: View {
+struct SafetyBanner: View {
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "eye")
-            Text("Modalità sola lettura: questa versione analizza e basta, non cancella né sposta nulla.")
+            Image(systemName: "checkmark.shield")
+            Text("Nulla viene toccato senza la tua conferma. Ciò che scegli va nel Cestino e si può ripristinare da «Cronologia e ripristino».")
                 .font(.callout)
             Spacer()
         }
@@ -107,5 +116,27 @@ struct ScanProgressBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color.accentColor.opacity(0.08))
+    }
+}
+
+struct SelectionBar: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+            Text("\(model.selected.count) elementi selezionati · \(Fmt.bytes(model.selectedSize))").font(.headline)
+            Spacer()
+            Button("Deseleziona tutto") { model.selected.removeAll() }
+            Button {
+                model.openReview()
+            } label: {
+                Label("Rivedi e sposta nel Cestino…", systemImage: "trash")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.isScanning || model.isCleaning)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 }

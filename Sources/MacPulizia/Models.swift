@@ -45,6 +45,11 @@ struct AppEntry: Identifiable {
     let lastUsed: Date?
     let isApple: Bool
     let fromAppStore: Bool
+    /// File di supporto dell'app trovati nella Libreria (preferenze, cache, dati).
+    var related: [SizedItem] = []
+
+    var relatedSize: Int64 { related.reduce(0) { $0 + $1.size } }
+    var totalSize: Int64 { size + relatedSize }
 
     var sortLastUsed: Date { lastUsed ?? .distantPast }
     var kind: String { isApple ? "Apple" : (fromAppStore ? "App Store" : "Scaricata dal web") }
@@ -83,5 +88,20 @@ struct ScanReport {
     var oldLargeFiles: [FileEntry] { largeFiles.filter { $0.sortActivity < ScanReport.oneYearAgo } }
     var oldLargeTotal: Int64 { oldLargeFiles.reduce(0) { $0 + $1.size } }
     var unusedApps: [AppEntry] { apps.filter { !$0.isApple && $0.unused(days: 180) } }
-    var unusedAppsTotal: Int64 { unusedApps.reduce(0) { $0 + $1.size } }
+    var unusedAppsTotal: Int64 { unusedApps.reduce(0) { $0 + $1.totalSize } }
+
+    /// Toglie dal resoconto gli elementi già spostati nel Cestino.
+    mutating func remove(_ urls: Set<URL>) {
+        guard !urls.isEmpty else { return }
+        largeFiles.removeAll { urls.contains($0.url) }
+        installers.removeAll { urls.contains($0.url) }
+        caches.removeAll { urls.contains($0.url) }
+        leftovers.removeAll { urls.contains($0.url) }
+        apps.removeAll { urls.contains($0.url) }
+        for i in apps.indices { apps[i].related.removeAll { urls.contains($0.url) } }
+        duplicates = duplicates.compactMap { g in
+            let left = g.files.filter { !urls.contains($0.url) }
+            return left.count > 1 ? DuplicateGroup(size: g.size, files: left) : nil
+        }
+    }
 }

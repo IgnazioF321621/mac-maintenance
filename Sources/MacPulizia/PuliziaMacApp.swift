@@ -45,6 +45,42 @@ enum SelfTest {
             print("ERRORE: i doppioni di prova non sono stati trovati")
             exit(1)
         }
+        // Prova di pulizia e ripristino su una copia di prova.
+        let fm = FileManager.default
+        guard let group = r.duplicates.first(where: { g in g.files.contains { $0.name.hasPrefix("pulizia-test-dup") } }),
+              let copy = group.files.first(where: { $0.url != group.suggestedKeep }) else { exit(1) }
+        let item = CleanupItem(url: copy.url, size: copy.size, category: .duplicate, reason: "autotest")
+        let res = Cleaner.run([item], operationID: UUID(), progress: { _, _ in })
+        guard res.moved.count == 1, !fm.fileExists(atPath: copy.url.path),
+              fm.fileExists(atPath: res.moved[0].trashPath) else {
+            print("ERRORE: spostamento nel Cestino fallito: \(res.failed.map { $0.reason })")
+            exit(1)
+        }
+        print("Spostato nel Cestino: \(res.moved[0].trashPath)")
+        if let err = Cleaner.restore(res.moved[0]) {
+            print("ERRORE: ripristino fallito: \(err)")
+            exit(1)
+        }
+        guard fm.fileExists(atPath: copy.url.path) else { print("ERRORE: file non ripristinato"); exit(1) }
+        print("Ripristinato al suo posto")
+
+        // Le regole di sicurezza devono rifiutare questi percorsi.
+        let home = Safety.home
+        let mustRefuse: [URL] = [
+            home, home.appendingPathComponent("Documents"), home.appendingPathComponent("Library"),
+            home.appendingPathComponent("Library/Caches"), home.appendingPathComponent("Library/Keychains/login.keychain-db"),
+            home.appendingPathComponent("Library/Caches/com.apple.Safari"),
+            home.appendingPathComponent("Pictures/Photos Library.photoslibrary"),
+            URL(fileURLWithPath: "/System/Library"), URL(fileURLWithPath: "/Applications"),
+            URL(fileURLWithPath: "/Applications/Safari.app"), URL(fileURLWithPath: "/usr/bin/tmutil")
+        ]
+        for u in mustRefuse {
+            guard let why = Cleaner.refusalReason(for: u) else {
+                print("ERRORE: le regole non proteggono \(u.path)")
+                exit(1)
+            }
+            print("Protetto: \(u.path) → \(why)")
+        }
         print("OK")
     }
 }

@@ -13,7 +13,12 @@ struct CachesView: View {
                 }
 
                 Section("Cache delle app · \(Fmt.bytes(r.caches.reduce(0) { $0 + $1.size }))") {
-                    ForEach(showAllCaches ? r.caches : Array(r.caches.prefix(15))) { SizedItemRow(item: $0) }
+                    Text("Le cache di macOS (com.apple…) non sono selezionabili, per prudenza. Prima di pulire chiudi le app: le cache di app aperte vengono saltate.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    SelectAllButtons(urls: r.caches.map { $0.url })
+                    ForEach(showAllCaches ? r.caches : Array(r.caches.prefix(15))) { item in
+                        HStack { SelectBox(url: item.url); SizedItemRow(item: item) }
+                    }
                     if r.caches.count > 15 {
                         Button(showAllCaches ? "Mostra meno" : "Mostra tutte (\(r.caches.count))") { showAllCaches.toggle() }
                     }
@@ -27,14 +32,23 @@ struct CachesView: View {
                     if r.installers.isEmpty {
                         Text("Nessuno trovato.").foregroundStyle(.secondary)
                     }
-                    ForEach(r.installers) { FileRow(file: $0) }
+                    ForEach(r.installers) { f in
+                        HStack { SelectBox(url: f.url); FileRow(file: f) }
+                    }
                 }
 
                 Section("Residui di app disinstallate · \(Fmt.bytes(r.leftoversTotal))") {
                     if r.leftovers.isEmpty {
                         Text("Nessun residuo evidente.").foregroundStyle(.secondary)
                     }
-                    ForEach(r.leftovers) { SizedItemRow(item: $0) }
+                    if !r.leftovers.isEmpty {
+                        InfoBox(icon: "questionmark.circle",
+                                text: "Questi sono indizi, non certezze: l'app li segnala perché nessuna app installata ha un nome simile. Seleziona solo quelli che riconosci come appartenenti ad app che hai tolto. Se hai dubbi, lasciali: nel peggiore dei casi li ripristini dalla Cronologia.",
+                                tint: .orange)
+                    }
+                    ForEach(r.leftovers) { item in
+                        HStack { SelectBox(url: item.url); SizedItemRow(item: item) }
+                    }
                 }
 
                 Section("Backup di iPhone / iPad") {

@@ -8,7 +8,7 @@ struct NeedsScanView: View {
         VStack(spacing: 14) {
             Image(systemName: "magnifyingglass.circle").font(.system(size: 56)).foregroundStyle(.secondary)
             Text(model.isScanning ? "Analisi in corso…" : "Nessuna analisi ancora").font(.title2.bold())
-            Text("Premi «Avvia analisi» in alto a destra. L'app legge soltanto: non tocca nessun file.")
+            Text("Premi «Avvia analisi» in alto a destra. L'analisi legge soltanto: non tocca nessun file.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if !model.isScanning {
@@ -122,5 +122,30 @@ struct SummaryCard: View {
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.2)))
+    }
+}
+
+/// Casella di selezione per un elemento da pulire.
+struct SelectBox: View {
+    @EnvironmentObject var model: AppModel
+    let url: URL
+    var enabled: Bool = true
+    var body: some View {
+        Toggle("", isOn: model.binding(for: url))
+            .labelsHidden()
+            .toggleStyle(.checkbox)
+            .disabled(!enabled || !model.isSelectable(url) || model.isCleaning)
+    }
+}
+
+struct SelectAllButtons: View {
+    @EnvironmentObject var model: AppModel
+    let urls: [URL]
+    var body: some View {
+        HStack {
+            Button("Seleziona tutti") { model.select(urls) }
+            Button("Nessuno") { model.deselect(urls) }
+        }
+        .controlSize(.small)
     }
 }
