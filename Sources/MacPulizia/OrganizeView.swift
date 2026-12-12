@@ -12,7 +12,7 @@ struct OrganizeView: View {
             VStack(alignment: .leading, spacing: 12) {
                 InfoBox(icon: "folder.badge.gearshape",
                         text: org.unified
-                        ? "Archivio unico: i file sparsi di Download, Scrivania e Documenti, e quelli già messi per argomento nei riordini precedenti, finiscono tutti in Documenti, in sottocartelle per argomento (es. Casa › Bollette). Gli argomenti uguali si uniscono e nessun file viene sovrascritto. Dei file simili scegli tu quale tenere: gli altri vanno nel Cestino. Prima vedi l'anteprima, poi decidi tu, e tutto si annulla da «Cronologia e ripristino»."
+                        ? "Archivio unico: i file sparsi di Download, Scrivania e Documenti, e le cartelle che hai già in Download e Scrivania, finiscono tutti in Documenti, in sottocartelle per argomento (es. Casa › Bollette). Gli argomenti uguali si uniscono e nessun file viene sovrascritto. Dei file simili scegli tu quale tenere: gli altri vanno nel Cestino. Prima vedi l'anteprima, poi decidi tu, e tutto si annulla da «Cronologia e ripristino»."
                         : "Riordina i file sparsi di una sola cartella in sottocartelle per argomento: un macro-argomento (es. Lavoro) e uno più preciso (es. Clienti Rossi). Prima vedi l'anteprima, poi decidi tu. I file vengono solo spostati, mai eliminati, e ogni spostamento si annulla da «Cronologia e ripristino». Le cartelle già esistenti restano come sono.")
 
                 HStack(spacing: 12) {
