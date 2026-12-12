@@ -153,7 +153,7 @@ enum Cleaner {
         let src = URL(fileURLWithPath: entry.trashPath)
         let dst = URL(fileURLWithPath: entry.originalPath)
         guard !entry.trashPath.isEmpty, fm.fileExists(atPath: src.path) else {
-            return "Non è più nel Cestino (forse è stato svuotato)."
+            return "Non si trova più dove era stato messo (forse il Cestino è stato svuotato o il file è stato spostato)."
         }
         if fm.fileExists(atPath: dst.path) {
             return "Nella posizione originale c'è già un elemento con lo stesso nome."

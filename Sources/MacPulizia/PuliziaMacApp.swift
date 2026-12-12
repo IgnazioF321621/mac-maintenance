@@ -68,6 +68,38 @@ enum SelfTest {
         guard fm.fileExists(atPath: copy.url.path) else { print("ERRORE: file non ripristinato"); exit(1) }
         print("Ripristinato al suo posto")
 
+        // Riordino: regole locali, spostamento e ripristino.
+        let t = Organizer.localTopic(name: "Fattura_Enel_marzo", kind: "Documenti", modified: nil)
+        guard t.macro == "Amministrazione", t.mini == "Fatture" else { print("ERRORE: regola fatture"); exit(1) }
+        let cvTopic = Organizer.localTopic(name: "CV Mario 2024", kind: "Documenti", modified: nil)
+        let notCV = Organizer.localTopic(name: "cvbanca", kind: "Documenti", modified: nil)
+        guard cvTopic.mini == "Curriculum", notCV.mini != "Curriculum" else { print("ERRORE: regola CV"); exit(1) }
+        let downloads = OrgFolder.downloads.url
+        try? fm.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let sample = downloads.appendingPathComponent("pulizia-test-ricevuta.txt")
+        try? "ricevuta di prova".write(to: sample, atomically: true, encoding: .utf8)
+        try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400)], ofItemAtPath: sample.path)
+        let collected = Organizer.collect(in: downloads)
+        guard var of = collected.files.first(where: { $0.name == sample.lastPathComponent }) else {
+            print("ERRORE: file di prova non raccolto"); exit(1)
+        }
+        print("Proposta locale: \(of.macro) / \(of.mini)")
+        of.macro = "Prova"; of.mini = "Sotto prova"
+        let moved = Organizer.apply([of], root: downloads, operationID: UUID(), progress: { _, _ in })
+        guard moved.moved.count == 1, fm.fileExists(atPath: downloads.appendingPathComponent("Prova/Sotto prova/pulizia-test-ricevuta.txt").path) else {
+            print("ERRORE: riordino fallito \(moved.failed.map { $0.reason })"); exit(1)
+        }
+        guard Cleaner.restore(moved.moved[0]) == nil, fm.fileExists(atPath: sample.path) else { print("ERRORE: ripristino riordino"); exit(1) }
+        try? fm.removeItem(at: sample)
+        try? fm.removeItem(at: downloads.appendingPathComponent("Prova"))
+        print("Riordino e ripristino ok")
+
+        // Lettura di una risposta di Claude d'esempio.
+        let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
+        guard let parsed = try? ClaudeClient.parse(Data(sampleResponse.utf8)), parsed.0[0]?.0 == "Lavoro",
+              parsed.0[0]?.1 == "Clienti-Rossi" else { print("ERRORE: lettura risposta Claude"); exit(1) }
+        print("Risposta Claude d'esempio letta, costo \(parsed.1.cost)")
+
         // Le regole di sicurezza devono rifiutare questi percorsi.
         let home = Safety.home
         let mustRefuse: [URL] = [

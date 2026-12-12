@@ -14,7 +14,7 @@ struct HistoryView: View {
         LazyList {
             Section {
                 InfoBox(icon: "arrow.uturn.backward.circle",
-                        text: "Qui trovi tutto ciò che è stato spostato nel Cestino. «Ripristina» rimette l'elemento esattamente dov'era. Funziona finché non svuoti il Cestino.")
+                        text: "Qui trovi tutto ciò che è stato spostato nel Cestino o riordinato in nuove cartelle. «Ripristina» rimette l'elemento esattamente dov'era. Per le pulizie funziona finché non svuoti il Cestino.")
                 if let message {
                     InfoBox(icon: "exclamationmark.triangle", text: message, tint: .orange)
                 }
@@ -45,7 +45,7 @@ struct HistoryView: View {
                     }
                 } header: {
                     HStack {
-                        Text("Pulizia del \(op.date.formatted(date: .long, time: .shortened)) · \(op.entries.count) elementi · \(Fmt.bytes(op.entries.reduce(0) { $0 + $1.size }))")
+                        Text("\(op.entries.first?.category == "Riordino" ? "Riordino" : "Pulizia") del \(op.date.formatted(date: .long, time: .shortened)) · \(op.entries.count) elementi · \(Fmt.bytes(op.entries.reduce(0) { $0 + $1.size }))")
                         Spacer()
                         if op.entries.contains(where: { !$0.restored }) {
                             Button("Ripristina tutto") {
