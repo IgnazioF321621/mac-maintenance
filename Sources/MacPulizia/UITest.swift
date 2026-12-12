@@ -22,12 +22,25 @@ enum UITest {
         }
         report.duplicates = groups
         report.largeFiles = (0..<500).map { FileEntry(url: base.appendingPathComponent("grande\($0).mov"), size: 200_000_000, modified: nil) }
+        // App vere del Mac di prova, con i loro file collegati.
+        let scanner = Scanner(isCancelled: { false }, progress: { _, _ in })
+        let real = scanner.run()
+        report.apps = real.apps
+        report.caches = real.caches
+        report.leftovers = real.leftovers
+        report.homeFolders = real.homeFolders
+        print("App trovate: \(real.apps.count), con file collegati: \(real.apps.filter { !$0.related.isEmpty }.count)")
         model.report = report
 
         let views: [(String, AnyView)] = [
             ("Doppioni", AnyView(DuplicatesView())),
             ("File grandi", AnyView(LargeFilesView())),
             ("Panoramica", AnyView(OverviewView())),
+            ("App", AnyView(AppsView())),
+            ("Cache e residui", AnyView(CachesView())),
+            ("Cronologia", AnyView(HistoryView())),
+            ("Sicurezza", AnyView(SafetyView())),
+            ("Foto", AnyView(PhotosView())),
             ("Finestra principale", AnyView(ContentView())),
         ]
         for (name, view) in views {
@@ -37,7 +50,9 @@ enum UITest {
             window.orderFront(nil)
             for step in 0..<6 {
                 switch step {
-                case 1: model.selectAllCopies()
+                case 1:
+                    model.selectAllCopies()
+                    if let a = model.report?.apps.first(where: { !$0.isApple }) { model.setSelected(a.url, true) }
                 case 2: model.selected.removeAll()
                 case 3: model.selectAllCopies()
                 case 4: window.setContentSize(NSSize(width: 800, height: 600))
