@@ -1,0 +1,62 @@
+import SwiftUI
+
+struct HistoryView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var message: String?
+
+    private var operations: [(id: UUID, date: Date, entries: [LogEntry])] {
+        Dictionary(grouping: model.log, by: { $0.operationID })
+            .map { (id: $0.key, date: $0.value.first?.date ?? .distantPast, entries: $0.value) }
+            .sorted { $0.date > $1.date }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                InfoBox(icon: "arrow.uturn.backward.circle",
+                        text: "Qui trovi tutto ciò che è stato spostato nel Cestino. «Ripristina» rimette l'elemento esattamente dov'era. Funziona finché non svuoti il Cestino.")
+                if let message {
+                    InfoBox(icon: "exclamationmark.triangle", text: message, tint: .orange)
+                }
+            }
+            if model.log.isEmpty {
+                Text("Nessuna pulizia ancora.").foregroundStyle(.secondary)
+            }
+            ForEach(operations, id: \.id) { op in
+                Section {
+                    ForEach(op.entries) { entry in
+                        HStack(spacing: 10) {
+                            Image(systemName: entry.restored ? "arrow.uturn.backward.circle.fill" : "trash")
+                                .foregroundStyle(entry.restored ? Color.green : Color.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.name).lineLimit(1).truncationMode(.middle)
+                                Text("\(entry.category) · era in \(Fmt.shortPath(URL(fileURLWithPath: entry.originalPath).deletingLastPathComponent()))")
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            }
+                            Spacer()
+                            Text(Fmt.bytes(entry.size)).monospacedDigit()
+                            if entry.restored {
+                                Text("Ripristinato").font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                Button("Ripristina") { message = model.restore(entry.id) }
+                                    .controlSize(.small)
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Pulizia del \(op.date.formatted(date: .long, time: .shortened)) · \(op.entries.count) elementi · \(Fmt.bytes(op.entries.reduce(0) { $0 + $1.size }))")
+                        Spacer()
+                        if op.entries.contains(where: { !$0.restored }) {
+                            Button("Ripristina tutto") {
+                                let errors = model.restoreOperation(op.id)
+                                message = errors.isEmpty ? nil : errors.joined(separator: "\n")
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

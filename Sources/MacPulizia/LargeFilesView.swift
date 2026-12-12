@@ -12,8 +12,19 @@ struct LargeFilesView: View {
             VStack(alignment: .leading, spacing: 10) {
                 InfoBox(icon: "info.circle",
                         text: "File più grandi di 100 MB nella tua cartella Inizio e in iCloud Drive (solo quelli già scaricati). «Ultimo uso» è la data in cui macOS ha visto aprire il file; se manca si usa la data di modifica. Clicca sulle intestazioni per ordinare.")
-                Toggle("Mostra solo quelli non usati da più di un anno", isOn: $onlyOld)
+                HStack {
+                    Toggle("Mostra solo quelli non usati da più di un anno", isOn: $onlyOld)
+                    Spacer()
+                    SelectAllButtons(urls: files.map { $0.url })
+                }
+                InfoBox(icon: "icloud",
+                        text: "Attenzione: un file in iCloud Drive spostato nel Cestino sparisce anche dagli altri tuoi dispositivi. Controlla ogni file prima di selezionarlo.",
+                        tint: .orange)
                 Table(files, sortOrder: $sortOrder) {
+                    TableColumn("") { f in
+                        SelectBox(url: f.url)
+                    }
+                    .width(24)
                     TableColumn("Nome", value: \FileEntry.name) { f in
                         HStack(spacing: 8) {
                             FileIcon(url: f.url)

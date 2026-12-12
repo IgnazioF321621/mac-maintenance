@@ -297,6 +297,9 @@ final class Scanner {
                                  isApple: bid.hasPrefix("com.apple."),
                                  fromAppStore: fm.fileExists(atPath: receipt)))
         }
+        // File collegati a ogni app (come fa AppCleaner), con regole strette.
+        attachRelatedFiles(to: &apps)
+
         // App di sistema: servono solo per non scambiare i loro dati per "residui".
         var systemIDs = Set<String>()
         for dir in ["/System/Applications", "/System/Applications/Utilities", "/System/Library/CoreServices"] {
@@ -305,6 +308,52 @@ final class Scanner {
             }
         }
         return (apps.sorted { $0.sortLastUsed < $1.sortLastUsed }, systemIDs)
+    }
+
+    /// Cerca nella Libreria i file che portano ESATTAMENTE l'identificativo
+    /// dell'app (es. com.spotify.client) o il suo nome esatto.
+    private func attachRelatedFiles(to apps: inout [AppEntry]) {
+        let lib = Safety.home.appendingPathComponent("Library")
+        let folders = ["Application Support", "Caches", "Preferences", "Containers", "Saved Application State",
+                       "HTTPStorages", "WebKit", "Logs", "LaunchAgents", "Application Scripts", "Cookies"]
+        let nameMatchFolders: Set<String> = ["Application Support", "Caches", "Logs"]
+        var listing: [(folder: String, url: URL, lower: String)] = []
+        for folder in folders {
+            let dir = lib.appendingPathComponent(folder)
+            for item in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [])) ?? [] {
+                listing.append((folder, item, item.lastPathComponent.lowercased()))
+            }
+        }
+        for i in apps.indices {
+            if isCancelled() { return }
+            let app = apps[i]
+            let bid = app.bundleID.lowercased()
+            guard !bid.isEmpty, !app.isApple, bid != "com.ignazio.puliziamac" else { continue }
+            let name = app.name.lowercased()
+            report("App installate", "File collegati a \(app.name)")
+            var related: [SizedItem] = []
+            for entry in listing {
+                let n = entry.lower
+                var match = n == bid || n == bid + ".plist" || n == bid + ".savedstate" || n == bid + ".binarycookies"
+                if !match && (entry.folder == "Preferences" || entry.folder == "LaunchAgents") {
+                    match = n.hasPrefix(bid + ".") && n.hasSuffix(".plist")
+                }
+                if !match && nameMatchFolders.contains(entry.folder) && name.count >= 4 {
+                    match = n == name
+                }
+                if match {
+                    related.append(SizedItem(name: "\(entry.folder)/\(entry.url.lastPathComponent)", url: entry.url,
+                                             size: itemSize(entry.url), note: "Dati di \(app.name)"))
+                }
+            }
+            apps[i].related = related.sorted { $0.size > $1.size }
+        }
+    }
+
+    func itemSize(_ url: URL) -> Int64 {
+        let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey])
+        if v?.isDirectory == true { return directorySize(url) }
+        return Int64(v?.totalFileAllocatedSize ?? v?.fileAllocatedSize ?? 0)
     }
 
     // MARK: - Libreria: cache, log, cestino, backup, residui

@@ -2,7 +2,7 @@
 
 Un'app per macOS che analizza il Mac e mostra cosa occupa spazio: doppioni, file grandi e vecchi, cache, residui di app disinstallate e app poco usate.
 
-**Questa prima versione legge soltanto.** Non cancella, non sposta e non modifica nessun file. Le funzioni di pulizia arriveranno dopo, e saranno sempre reversibili (Cestino o cartella di quarantena, con registro per ripristinare).
+**Niente si tocca senza la tua conferma, e tutto è reversibile.** L'analisi legge soltanto. Poi scegli con le caselle cosa togliere, controlli l'elenco in una finestra di revisione, e gli elementi vanno nel **Cestino** (mai eliminati definitivamente). La sezione **Cronologia e ripristino** li rimette al loro posto con un clic, finché non svuoti il Cestino.
 
 Requisiti: Mac con chip Apple (M1 o successivi), macOS 14 o più recente.
 
@@ -35,12 +35,25 @@ Dalle volte successive si apre normalmente con un doppio clic.
 3. Aspetta la fine (da qualche minuto a una decina, dipende da quanti file hai). Puoi interrompere quando vuoi.
 4. Guarda le sezioni a sinistra. Con l'icona 🔍 accanto a ogni elemento lo vedi nel Finder.
 
+### 5. Pulire (quando vuoi)
+1. Nelle sezioni, spunta la casella accanto a ciò che vuoi togliere. Nei Doppioni c'è il pulsante «Seleziona le copie», che lascia sempre l'originale.
+2. In basso compare una barra: clicca **Rivedi e sposta nel Cestino…**.
+3. Leggi l'elenco: per ogni elemento c'è il motivo per cui è segnalato. Togli la spunta a ciò che vuoi tenere.
+4. Se l'app ti avvisa che non hai un backup Time Machine recente, fallo prima.
+5. Spunta «Ho controllato l'elenco…» e clicca **Sposta nel Cestino**.
+6. Per tornare indietro: sezione **Cronologia e ripristino** → **Ripristina**.
+7. Lo spazio si libera quando svuoti il Cestino: aspetta qualche giorno di uso normale prima di farlo.
+
+### Aggiornare l'app
+Scarica di nuovo **PuliziaMac.zip** dalla stessa pagina Releases e sostituisci l'app in Applicazioni. Potrebbe servire ripetere «Apri comunque» e riattivare l'«Accesso completo al disco».
+
 **Facoltativo:** per vedere anche Cestino e backup di iPhone, attiva l'"Accesso completo al disco" seguendo la sezione **Sicurezza e permessi** dell'app.
 
 ---
 
 ## Regole di sicurezza
-- Nessuna cancellazione o modifica di file in questa versione.
+- Mai eliminazioni definitive: solo spostamento nel Cestino, con registro per il ripristino.
+- Nei doppioni resta sempre almeno una copia; app Apple, app aperte e dati di macOS non si possono rimuovere.
 - Mai cartelle di sistema di macOS, mai il Portachiavi.
 - Mai la libreria di Foto: per le foto doppie si usa l'album **Duplicati** dell'app Foto.
 - I file di iCloud non scaricati sul Mac vengono saltati: l'analisi non scarica nulla.
