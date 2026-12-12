@@ -1,0 +1,39 @@
+name: Compila l'app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versione di Swift
+        run: swift --version
+
+      - name: Compila e crea l'app
+        run: ./scripts/make-app.sh
+
+      - name: Carica l'app come file scaricabile
+        uses: actions/upload-artifact@v4
+        with:
+          name: PuliziaMac
+          path: build/PuliziaMac.zip
+          retention-days: 30
+
+      - name: Pubblica come "ultima versione"
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ultima-versione --yes --cleanup-tag || true
+          gh release create ultima-versione build/PuliziaMac.zip \
+            --title "Pulizia Mac – ultima versione" \
+            --notes "Versione compilata automaticamente dal commit ${GITHUB_SHA::7}. Scarica PuliziaMac.zip qui sotto e segui la guida nel README."
