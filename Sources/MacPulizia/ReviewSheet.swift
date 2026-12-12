@@ -56,11 +56,12 @@ struct ReviewSheet: View {
                         tint: .red)
             }
 
-            List {
+            LazyList {
                 ForEach(CleanupCategory.allCases, id: \.self) { cat in
                     let rows = items.filter { $0.category == cat }
                     if !rows.isEmpty {
-                        Section("\(cat.rawValue) · \(rows.count) · \(Fmt.bytes(rows.reduce(0) { $0 + $1.size }))") {
+                        Group {
+                            ListSectionHeader(title: "\(cat.rawValue) · \(rows.count) · \(Fmt.bytes(rows.reduce(0) { $0 + $1.size }))")
                             ForEach(rows) { item in
                                 HStack(alignment: .top, spacing: 8) {
                                     SelectBox(url: item.url)
@@ -75,6 +76,7 @@ struct ReviewSheet: View {
                                     Text(Fmt.bytes(item.size)).monospacedDigit()
                                     RevealButton(url: item.url)
                                 }
+                                .padding(.vertical, 4)
                             }
                         }
                     }
@@ -128,10 +130,13 @@ struct ReviewSheet: View {
                     text: "Lo spazio si libera davvero quando svuoti il Cestino. Ti consiglio di aspettare qualche giorno di uso normale: se tutto funziona, svuotalo dal Finder. Fino ad allora puoi ripristinare tutto da «Cronologia e ripristino».")
             if !result.failed.isEmpty {
                 Text("\(result.failed.count) elementi non spostati, per sicurezza:").font(.headline)
-                List(result.failed) { f in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(f.item.url.lastPathComponent)
-                        Text(f.reason).font(.caption).foregroundStyle(.secondary)
+                LazyList {
+                    ForEach(result.failed) { f in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.item.url.lastPathComponent)
+                            Text(f.reason).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 3)
                     }
                 }
             } else {

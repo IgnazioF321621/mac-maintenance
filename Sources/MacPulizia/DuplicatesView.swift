@@ -2,12 +2,13 @@ import SwiftUI
 
 struct DuplicatesView: View {
     @EnvironmentObject var model: AppModel
-    @State private var shown = 100
+    @State private var shown = 50
+    @State private var expanded: Set<UUID> = []
 
     var body: some View {
         if let r = model.report {
-            List {
-                Section {
+            LazyList {
+                VStack(alignment: .leading, spacing: 8) {
                     InfoBox(icon: "info.circle",
                             text: "Due file sono considerati doppioni solo se hanno lo stesso identico contenuto (non basta lo stesso nome). L'etichetta «Da tenere» indica la copia più vecchia, cioè il probabile originale: è solo un suggerimento. Le foto della libreria Foto non vengono toccate: per quelle usa la sezione Foto.")
                     Text("\(r.duplicates.count) gruppi · \(Fmt.bytes(r.duplicatesReclaimable)) recuperabili tenendo una sola copia per gruppo")
@@ -20,31 +21,54 @@ struct DuplicatesView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if r.duplicates.isEmpty {
-                    Text("Nessun doppione trovato (file da 512 KB in su).").foregroundStyle(.secondary)
+                    Text("Nessun doppione trovato (file da 512 KB in su).").foregroundStyle(.secondary).padding(.top, 12)
                 }
                 ForEach(r.duplicates.prefix(shown)) { group in
-                    Section {
-                        ForEach(group.files) { file in
-                            HStack {
-                                SelectBox(url: file.url, enabled: model.canSelect(file.url, in: group))
-                                FileRow(file: file, badge: file.url == group.suggestedKeep ? "Da tenere" : nil)
-                            }
-                        }
-                    } header: {
-                        HStack {
-                            Text("\(group.files.count) copie da \(Fmt.bytes(group.size)) · si recuperano \(Fmt.bytes(group.reclaimable))")
-                            Spacer()
-                            Button("Seleziona le copie") { model.selectCopies(of: group) }
-                                .controlSize(.small)
-                        }
+                    DuplicateGroupView(group: group, isExpanded: expanded.contains(group.id)) {
+                        expanded.insert(group.id)
                     }
                 }
                 if r.duplicates.count > shown {
-                    Button("Mostra altri 100 gruppi") { shown += 100 }
+                    Button("Mostra altri 50 gruppi") { shown += 50 }.padding(.top, 12)
                 }
             }
         } else {
             NeedsScanView()
+        }
+    }
+}
+
+struct DuplicateGroupView: View {
+    @EnvironmentObject var model: AppModel
+    let group: DuplicateGroup
+    let isExpanded: Bool
+    let expand: () -> Void
+    static let previewCount = 8
+
+    var body: some View {
+        let files = isExpanded ? group.files : Array(group.files.prefix(Self.previewCount))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("\(group.files.count) copie da \(Fmt.bytes(group.size)) · si recuperano \(Fmt.bytes(group.reclaimable))")
+                    .font(.headline)
+                Spacer()
+                Button("Seleziona le copie") { model.selectCopies(of: group) }
+                    .controlSize(.small)
+            }
+            .padding(.top, 18)
+            .padding(.bottom, 4)
+            ForEach(files) { file in
+                HStack {
+                    SelectBox(url: file.url, enabled: model.canSelect(file.url, in: group))
+                    FileRow(file: file, badge: file.url == group.suggestedKeep ? "Da tenere" : nil)
+                }
+                RowDivider()
+            }
+            if !isExpanded && group.files.count > Self.previewCount {
+                Button("Mostra tutte le \(group.files.count) copie") { expand() }
+                    .buttonStyle(.link)
+                    .padding(.top, 4)
+            }
         }
     }
 }

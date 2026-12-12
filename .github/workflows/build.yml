@@ -31,6 +31,15 @@ jobs:
           after=$(find ~/Documents/pulizia-test -type f | wc -l)
           test "$before" = "$after" && echo "Nessun file toccato"
 
+      - name: Autotest dell'interfaccia
+        run: |
+          "build/Pulizia Mac.app/Contents/MacOS/MacPulizia" --ui-test > ui-test.log 2>&1 || { cat ui-test.log; exit 1; }
+          cat ui-test.log
+          if grep -q "reentrant" ui-test.log; then
+            echo "ERRORE: operazione rientrante nelle tabelle (su macOS 27 chiude l'app)"
+            exit 1
+          fi
+
       - name: Carica l'app come file scaricabile
         uses: actions/upload-artifact@v4
         with:
@@ -43,7 +52,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Support/Info.plist)
           gh release delete ultima-versione --yes --cleanup-tag || true
           gh release create ultima-versione build/PuliziaMac.zip \
-            --title "Pulizia Mac – ultima versione" \
-            --notes "Versione compilata automaticamente dal commit ${GITHUB_SHA::7}. Scarica PuliziaMac.zip qui sotto e segui la guida nel README."
+            --title "Pulizia Mac $VERSION – ultima versione" \
+            --notes "Versione $VERSION, compilata automaticamente dal commit ${GITHUB_SHA::7}. Scarica PuliziaMac.zip qui sotto e segui la guida nel README."

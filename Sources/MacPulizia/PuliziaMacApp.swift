@@ -16,7 +16,9 @@ struct PuliziaMacApp: App {
 @main
 enum Launcher {
     static func main() {
-        if CommandLine.arguments.contains("--self-test") {
+        if CommandLine.arguments.contains("--ui-test") {
+            MainActor.assumeIsolated { UITest.run() }
+        } else if CommandLine.arguments.contains("--self-test") {
             SelfTest.run()
         } else {
             PuliziaMacApp.main()

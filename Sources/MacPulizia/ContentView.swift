@@ -36,6 +36,13 @@ struct ContentView: View {
                 Label(item.rawValue, systemImage: item.icon).tag(item)
             }
             .navigationSplitViewColumnWidth(min: 210, ideal: 230)
+            .safeAreaInset(edge: .bottom) {
+                Text("Pulizia Mac · versione \(AppInfo.version)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
         } detail: {
             VStack(spacing: 0) {
                 SafetyBanner()
@@ -138,5 +145,13 @@ struct SelectionBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+    }
+}
+
+enum AppInfo {
+    static var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
     }
 }
