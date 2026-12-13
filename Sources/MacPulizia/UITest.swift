@@ -123,6 +123,28 @@ enum UITest {
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         }
         print("UI ok: Revisione (\(model.selected.count) elementi)")
+
+        // Anteprima della compressione con due video veri (su macOS 27 il VideoPlayer di SwiftUI chiudeva l'app).
+        let clip = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("anteprima-prova.mov")
+        try? FileManager.default.removeItem(at: clip)
+        SelfTest.waitFor { await SelfTest.makeVideo(clip) }
+        let cand = CompCandidate(url: clip, kind: .video, size: 10_000_000, estimated: 5_000_000, detail: "H.264", modified: nil)
+        var state = CompressModel.PreviewState(candidate: cand)
+        state.output = clip
+        state.outputSize = 5_000_000
+        let previewWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 620),
+                                     styleMask: [.titled], backing: .buffered, defer: false)
+        previewWindow.contentView = NSHostingView(rootView: CompressPreviewSheet(state: state, close: {}))
+        previewWindow.orderFront(nil)
+        for _ in 0..<4 {
+            previewWindow.contentView?.layoutSubtreeIfNeeded()
+            previewWindow.displayIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
+        snapshot(previewWindow, name: "Anteprima compressione")
+        previewWindow.orderOut(nil)
+        try? FileManager.default.removeItem(at: clip)
+        print("UI ok: Anteprima compressione")
         print("UI OK")
     }
 
