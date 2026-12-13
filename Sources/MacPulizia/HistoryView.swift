@@ -10,11 +10,17 @@ struct HistoryView: View {
             .sorted { $0.date > $1.date }
     }
 
+    static func label(_ entries: [LogEntry]) -> String {
+        if entries.contains(where: { $0.category == "Riordino" }) { return "Riordino" }
+        if entries.contains(where: { $0.category == CleanupCategory.compressed.rawValue }) { return "Compressione" }
+        return "Pulizia"
+    }
+
     var body: some View {
         LazyList {
             Section {
                 InfoBox(icon: "arrow.uturn.backward.circle",
-                        text: "Qui trovi tutto ciò che è stato spostato nel Cestino o riordinato in nuove cartelle. «Ripristina» rimette l'elemento esattamente dov'era. Per le pulizie funziona finché non svuoti il Cestino.")
+                        text: "Qui trovi tutto ciò che è stato spostato nel Cestino o riordinato in nuove cartelle, e gli originali dei file compressi. «Ripristina» rimette l'elemento esattamente dov'era (per i file compressi, la versione compressa va nel Cestino). Per le pulizie funziona finché non svuoti il Cestino.")
                 if let message {
                     InfoBox(icon: "exclamationmark.triangle", text: message, tint: .orange)
                 }
@@ -30,7 +36,7 @@ struct HistoryView: View {
                                 .foregroundStyle(entry.restored ? Color.green : Color.secondary)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(entry.name).lineLimit(1).truncationMode(.middle)
-                                Text("\(entry.category) · era in \(Fmt.shortPath(URL(fileURLWithPath: entry.originalPath).deletingLastPathComponent()))")
+                                Text("\(entry.category)\(entry.newSize.map { " · ora pesa \(Fmt.bytes($0))" } ?? "") · era in \(Fmt.shortPath(URL(fileURLWithPath: entry.originalPath).deletingLastPathComponent()))")
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }
                             Spacer()
@@ -45,7 +51,7 @@ struct HistoryView: View {
                     }
                 } header: {
                     HStack {
-                        Text("\(op.entries.contains(where: { $0.category == "Riordino" }) ? "Riordino" : "Pulizia") del \(op.date.formatted(date: .long, time: .shortened)) · \(op.entries.count) elementi · \(Fmt.bytes(op.entries.reduce(0) { $0 + $1.size }))")
+                        Text("\(Self.label(op.entries)) del \(op.date.formatted(date: .long, time: .shortened)) · \(op.entries.count) elementi · \(Fmt.bytes(op.entries.reduce(0) { $0 + $1.size }))")
                         Spacer()
                         if op.entries.contains(where: { !$0.restored }) {
                             Button("Ripristina tutto") {

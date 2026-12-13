@@ -11,6 +11,7 @@ enum CleanupCategory: String, Codable, CaseIterable {
     case app = "App"
     case appData = "Dati delle app"
     case similar = "File simili"
+    case compressed = "Compressione"
 }
 
 struct CleanupItem: Identifiable, Hashable {
@@ -33,6 +34,10 @@ struct LogEntry: Codable, Identifiable {
     let size: Int64
     let category: String
     var restored = false
+    /// Solo per le compressioni: dove sta la versione compressa e quanto pesa.
+    /// Ripristinando, la versione compressa va nel Cestino e torna l'originale.
+    var replacementPath: String? = nil
+    var newSize: Int64? = nil
 
     var name: String { (originalPath as NSString).lastPathComponent }
 }
@@ -155,6 +160,14 @@ enum Cleaner {
         let dst = URL(fileURLWithPath: entry.originalPath)
         guard !entry.trashPath.isEmpty, fm.fileExists(atPath: src.path) else {
             return "Non si trova più dove era stato messo (forse il Cestino è stato svuotato o il file è stato spostato)."
+        }
+        // Compressione: prima la versione compressa va nel Cestino, così l'originale può tornare al suo posto.
+        if let rep = entry.replacementPath, fm.fileExists(atPath: rep) {
+            do {
+                try fm.trashItem(at: URL(fileURLWithPath: rep), resultingItemURL: nil)
+            } catch {
+                return "Non riesco a mettere nel Cestino la versione compressa: \(error.localizedDescription)"
+            }
         }
         if fm.fileExists(atPath: dst.path) {
             return "Nella posizione originale c'è già un elemento con lo stesso nome."

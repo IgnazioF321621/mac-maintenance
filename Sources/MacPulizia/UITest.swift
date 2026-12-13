@@ -55,8 +55,23 @@ enum UITest {
         model.organizer.phase = .ready
         model.organizer.hasKey = true
 
+        // Comprimi: molti file finti di ogni tipo.
+        let comp = model.compressor
+        comp.candidates = (0..<400).map { i in
+            let kind = CompKind.allCases[i % 4]
+            let ext = ["mov", "jpg", "tiff", "wav"][i % 4]
+            return CompCandidate(url: base.appendingPathComponent("Filmati/file \(i).\(ext)"), kind: kind,
+                                 size: Int64(50_000_000 + i * 1_000), estimated: 22_000_000,
+                                 detail: "H.264 · 1920×1080 · 12 min · 18,0 → 9,0 Mbit/s", modified: Date())
+        }
+        comp.skipped = (0..<60).map { CompSkipped(url: base.appendingPathComponent("iphone\($0).mov"), size: 80_000_000, reason: "È già in HEVC: non c'è nulla da guadagnare") }
+        comp.selected = Set(comp.candidates.prefix(30).map { $0.url })
+        comp.summary = CompressModel.Summary(done: 3, saved: 1_200_000_000, failed: [("vecchio.mov", "Il file è cambiato dopo la ricerca")])
+        comp.phase = .ready
+
         let views: [(String, AnyView)] = [
             ("Organizza", AnyView(OrganizeView(org: model.organizer))),
+            ("Comprimi", AnyView(CompressView(comp: model.compressor))),
             ("Doppioni", AnyView(DuplicatesView())),
             ("File grandi", AnyView(LargeFilesView())),
             ("Panoramica", AnyView(OverviewView())),
