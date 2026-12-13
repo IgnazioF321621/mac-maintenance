@@ -54,6 +54,15 @@ Dalle volte successive si apre normalmente con un doppio clic.
 
 Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in quel caso le sottocartelle si creano dentro la cartella stessa.
 
+### 7. Ridurre le dimensioni dei file (sezione «Comprimi»)
+1. Clicca **Cerca file da comprimere**: l'app cerca video, foto JPEG, immagini TIFF/BMP e audio WAV/AIFF pesanti nella cartella Inizio e in iCloud Drive (solo i file già scaricati). Legge soltanto.
+2. Ogni gruppo ha un'etichetta: **Senza perdita** (il file resta identico, l'app lo controlla bit per bit) oppure **Perdita invisibile** (video in HEVC e foto in HEIC: il file cambia ma a occhio non si nota). Accanto a ogni file vedi il peso attuale e quello stimato.
+3. Per video e foto clicca **Anteprima** per confrontare originale e versione compressa.
+4. Spunta i file e clicca **Comprimi i selezionati…**. Per ogni file l'app crea la versione nuova, la controlla e solo dopo mette l'originale nel Cestino.
+5. Per annullare: **Cronologia e ripristino** → **Ripristina** (torna l'originale, la versione compressa va nel Cestino).
+
+La libreria Foto non viene mai toccata. I video dell'iPhone sono già in HEVC e vengono lasciati da parte.
+
 ### Aggiornare l'app
 Scarica di nuovo **PuliziaMac.zip** dalla stessa pagina Releases e sostituisci l'app in Applicazioni. Potrebbe servire ripetere «Apri comunque» e riattivare l'«Accesso completo al disco».
 

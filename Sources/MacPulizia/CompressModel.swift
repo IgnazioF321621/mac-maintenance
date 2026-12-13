@@ -1,0 +1,149 @@
+import Foundation
+import SwiftUI
+
+@MainActor
+final class CompressModel: ObservableObject {
+    enum Phase { case idle, scanning, ready, compressing }
+
+    struct Summary {
+        var done = 0
+        var saved: Int64 = 0
+        var failed: [(name: String, reason: String)] = []
+        var interrupted = false
+    }
+
+    struct PreviewState: Identifiable {
+        var id: URL { candidate.url }
+        let candidate: CompCandidate
+        var output: URL?
+        var outputSize: Int64 = 0
+        var error: String?
+    }
+
+    @Published var phase: Phase = .idle
+    @Published var candidates: [CompCandidate] = []
+    @Published var skipped: [CompSkipped] = []
+    @Published var selected: Set<URL> = []
+    @Published var progressText = ""
+    @Published var fraction: Double = 0
+    @Published var filesExamined = 0
+    @Published var cloudOnly = 0
+    @Published var summary: Summary?
+    @Published var showConfirm = false
+    @Published var preview: PreviewState?
+
+    private let flag = CancelFlag()
+
+    var busy: Bool { phase == .scanning || phase == .compressing }
+
+    func items(_ kind: CompKind) -> [CompCandidate] { candidates.filter { $0.kind == kind } }
+    var selectedItems: [CompCandidate] { candidates.filter { selected.contains($0.url) } }
+    var selectedSize: Int64 { selectedItems.reduce(0) { $0 + $1.size } }
+    var selectedSaving: Int64 { selectedItems.reduce(0) { $0 + $1.saving } }
+    var totalSaving: Int64 { candidates.reduce(0) { $0 + $1.saving } }
+
+    func binding(_ url: URL) -> Binding<Bool> {
+        Binding(get: { self.selected.contains(url) },
+                set: { on in if on { self.selected.insert(url) } else { self.selected.remove(url) } })
+    }
+
+    // MARK: Ricerca
+
+    func scan(roots: [URL]? = nil) {
+        guard !busy else { return }
+        phase = .scanning
+        summary = nil
+        progressText = "Cerco i file…"
+        flag.reset()
+        let flag = self.flag
+        let roots = roots ?? CompressScanner.defaultRoots()
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let r = await CompressScanner.scan(roots: roots, isCancelled: { flag.isCancelled }) { text in
+                Task { @MainActor [weak self] in self?.progressText = text }
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.candidates = r.candidates
+                self.skipped = r.skipped
+                self.filesExamined = r.filesExamined
+                self.cloudOnly = r.cloudOnly
+                self.selected = []
+                self.phase = .ready
+            }
+        }
+    }
+
+    func cancel() { flag.cancel() }
+
+    // MARK: Anteprima
+
+    func makePreview(_ c: CompCandidate) {
+        preview = PreviewState(candidate: c)
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var state = PreviewState(candidate: c)
+            do {
+                let url = try await Compressor.preview(c)
+                state.output = url
+                state.outputSize = Int64((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0)
+            } catch {
+                state.error = error.localizedDescription
+            }
+            let result = state
+            await MainActor.run { [weak self] in
+                if self?.preview?.candidate.url == c.url { self?.preview = result }
+            }
+        }
+    }
+
+    func closePreview() {
+        if let out = preview?.output { try? FileManager.default.removeItem(at: out) }
+        preview = nil
+    }
+
+    // MARK: Compressione
+
+    func compress(into app: AppModel) {
+        let items = selectedItems
+        guard !items.isEmpty, !busy else { return }
+        phase = .compressing
+        summary = nil
+        fraction = 0
+        flag.reset()
+        let flag = self.flag
+        let opID = UUID()
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var summary = Summary()
+            for (i, c) in items.enumerated() {
+                if flag.isCancelled { summary.interrupted = true; break }
+                let label = "\(i + 1) di \(items.count) · \(c.name)"
+                await MainActor.run { [weak self] in
+                    self?.progressText = label
+                    self?.fraction = 0
+                }
+                let out = await Compressor.process(c, operationID: opID, isCancelled: { flag.isCancelled }) { f in
+                    Task { @MainActor [weak self] in self?.fraction = f }
+                }
+                if let entry = out.entry {
+                    summary.done += 1
+                    summary.saved += max(c.size - out.newSize, 0)
+                    await MainActor.run { [weak self] in
+                        app.log.append(entry)
+                        CleanupLog.save(app.log)
+                        self?.candidates.removeAll { $0.url == c.url }
+                        self?.selected.remove(c.url)
+                    }
+                } else {
+                    if out.error == "Interrotto" { summary.interrupted = true; break }
+                    summary.failed.append((c.name, out.error ?? "motivo sconosciuto"))
+                }
+            }
+            Compressor.clearWorkDir()
+            let done = summary
+            await MainActor.run { [weak self] in
+                self?.summary = done
+                self?.phase = .ready
+                app.disk = DiskInfo.current()
+            }
+        }
+    }
+}

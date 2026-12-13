@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published var backupChecked = false
 
     let organizer = OrganizerModel()
+    let compressor = CompressModel()
 
     private(set) var candidates: [URL: CleanupItem] = [:]
     private let flag = CancelFlag()

@@ -110,6 +110,7 @@ enum SelfTest {
         print("Scambio con Claude in chat ok (mini ripulito: \(chatFiles[0].mini))")
 
         archiveTest()
+        compressTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
