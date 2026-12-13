@@ -277,11 +277,23 @@ struct CompressPreviewSheet: View {
     }
 }
 
-struct PlayerPane: View {
-    @State private var player: AVPlayer
-    init(url: URL) { _player = State(initialValue: AVPlayer(url: url)) }
-    var body: some View {
-        VideoPlayer(player: player)
-            .onDisappear { player.pause() }
+/// Lettore video classico di macOS (AVPlayerView). Il VideoPlayer di SwiftUI
+/// su macOS 27 chiude l'app appena viene creato, quindi non si usa.
+struct PlayerPane: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .inline
+        view.showsFullScreenToggleButton = true
+        view.player = AVPlayer(url: url)
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {}
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        view.player?.pause()
+        view.player = nil
     }
 }
