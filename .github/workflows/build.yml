@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   build:
+    # Mac M1 di GitHub: sui Mac Intel (macchine virtuali senza grafica) la prova dell'interfaccia si blocca.
+    # L'app è comunque universale (M1 e Intel).
     runs-on: macos-15
     timeout-minutes: 40
     steps:
