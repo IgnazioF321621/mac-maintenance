@@ -1,6 +1,6 @@
 # Organizza: scambio di file con Claude in chat
 
-Pulizia Mac può farsi proporre il riordino da Claude **in chat** (con l'abbonamento, senza chiave API).
+Neatnik può farsi proporre il riordino da Claude **in chat** (con l'abbonamento, senza chiave API).
 Lo scambio avviene con due file JSON nella cartella `~/PuliziaMac/organizza/` del Mac.
 
 Ci sono due modalità:
@@ -144,3 +144,23 @@ Contiene solo i file sparsi al primo livello della cartella (non le sottocartell
 - I file non citati restano con la proposta locale.
 - **Non spostare né modificare i file**: li sposta l'app, dopo che la persona ha approvato l'anteprima.
   Ogni spostamento è registrato e si annulla da «Cronologia e ripristino».
+
+## Rinomina (inventario-rinomina.json → proposta-rinomina.json)
+
+L'app scrive `~/PuliziaMac/organizza/inventario-rinomina.json` con `"tipo": "rinomina"` e, per ogni file,
+`percorso` (relativo alla cartella scelta), `nome`, `tipo`, `data` (AAAA-MM-GG), `fonteData`, `estratto`,
+`propostaLocale` (descrizione) ed `enteLocale`.
+
+Claude risponde con `proposta-rinomina.json`:
+
+```json
+{ "versione": 1, "tipo": "rinomina",
+  "nomi": [ { "percorso": "scan0003 (1).pdf", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15" } ] }
+```
+
+- `descrizione`: prima il tipo di documento, poi il dettaglio (2-6 parole), senza l'ente.
+- `ente`: azienda, ufficio o persona (`""` se non c'è).
+- `data`: data del documento, oppure `null`.
+
+L'app compone il nome «[Ente] Descrizione AAAA-MM.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
+aggiungendo « 2», « 3» e rinomina solo dopo l'approvazione. Ogni cambio si annulla da «Cronologia e ripristino».

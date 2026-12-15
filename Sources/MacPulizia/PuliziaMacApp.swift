@@ -1,10 +1,11 @@
 import SwiftUI
+import AppKit
 
 struct PuliziaMacApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup("Pulizia Mac") {
+        WindowGroup("Neatnik") {
             ContentView()
                 .environmentObject(model)
                 .frame(minWidth: 960, idealWidth: 1150, minHeight: 640, idealHeight: 780)
@@ -34,7 +35,7 @@ enum SelfTest {
     static func run() {
         let scanner = Scanner(isCancelled: { false }, progress: { _, _ in })
         let r = scanner.run()
-        print("Autotest Pulizia Mac")
+        print("Autotest Neatnik")
         print("File esaminati: \(r.filesExamined), solo-cloud saltati: \(r.cloudOnlySkipped), protetti saltati: \(r.protectedSkipped)")
         print("Cartelle Inizio: \(r.homeFolders.map { "\($0.name)=\(Fmt.bytes($0.size))" }.joined(separator: ", "))")
         print("File grandi: \(r.largeFiles.count), doppioni: \(r.duplicates.count) gruppi (\(Fmt.bytes(r.duplicatesReclaimable)))")
@@ -111,6 +112,8 @@ enum SelfTest {
 
         archiveTest()
         compressTest()
+        renameTest()
+        extrasTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -136,6 +139,90 @@ enum SelfTest {
             print("Protetto: \(u.path) → \(why)")
         }
         print("OK")
+    }
+
+    /// Salute del Mac, app all'avvio e icone delle cartelle.
+    static func extrasTest() {
+        let fm = FileManager.default
+        let b = Health.battery()
+        print("Salute: macOS \(Health.macOSVersion), batteria \(b.map { "\($0.percent)%" } ?? "assente"), riavvio \(Health.uptimeDays) giorni fa, aggiornamenti in memoria \(Health.cachedUpdates().items.count)")
+        let items = Startup.scan()
+        print("App all'avvio: \(items.count) (\(items.prefix(5).map { "\($0.owner): \($0.impact.text)" }.joined(separator: ", ")))")
+        if items.contains(where: { $0.label.hasPrefix("com.apple.") }) { print("ERRORE: elementi Apple nell'elenco di avvio"); exit(1) }
+        let fake = StartupItem(plist: URL(fileURLWithPath: "/Library/LaunchDaemons/x.plist"), label: "x", program: "", owner: "x", appURL: nil,
+                               keepAlive: false, runAtLoad: true, interval: nil, missing: false, userLevel: false, daemon: true)
+        if case .success = Startup.disable(fake, operationID: UUID()) { print("ERRORE: disattivato un servizio di sistema"); exit(1) }
+
+        let dir = Safety.home.appendingPathComponent("Documents/icone-test", isDirectory: true)
+        try? fm.removeItem(at: dir)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var d = FolderIcons.Design()
+        for o in FolderIcons.Overlay.allCases {
+            d.overlay = o
+            if o == .image { d.image = NSWorkspace.shared.icon(forFile: "/System/Applications/Calculator.app") }
+            let img = FolderIcons.render(d, size: 256)
+            guard img.size.width == 256, img.tiffRepresentation != nil else { print("ERRORE: icona \(o.rawValue)"); exit(1) }
+        }
+        if let e = FolderIcons.apply(FolderIcons.render(d, size: 1024), to: dir) { print("ERRORE: icona non applicata: \(e)"); exit(1) }
+        let iconFile = dir.appendingPathComponent("Icon\r").path
+        guard fm.fileExists(atPath: iconFile) else { print("ERRORE: icona personalizzata non trovata"); exit(1) }
+        if let e = FolderIcons.apply(nil, to: dir) { print("ERRORE: ripristino icona: \(e)"); exit(1) }
+        if fm.fileExists(atPath: iconFile) { print("ERRORE: icona non rimossa"); exit(1) }
+        for bad in [Safety.home, URL(fileURLWithPath: "/System"), URL(fileURLWithPath: "/Applications"),
+                    Safety.home.appendingPathComponent("Library/Preferences")] where FolderIcons.refusal(bad) == nil {
+            print("ERRORE: icone, cartella non protetta \(bad.path)"); exit(1)
+        }
+        try? fm.removeItem(at: dir)
+        print("Icone cartelle ok: 4 stili disegnati, applicata e tolta")
+    }
+
+    /// Rinomina: date dal nome, pulizia, nomi unici, cartelle di progetti saltate, rinomina e ripristino.
+    static func renameTest() {
+        let fm = FileManager.default
+        func fail(_ s: String) -> Never { print("ERRORE rinomina: \(s)"); exit(1) }
+        for (stem, exp) in [("Istantanea 2024-03-15 alle 10.32.15", "Schermata"), ("IMG_20240315_103215", "Foto"),
+                            ("Copia di fattura_enel 15.03.24 (1)", "Fattura enel"), ("scan0003 referto", "Documento referto")] {
+            let p = Renamer.parse(stem: stem)
+            let d = Renamer.describe(p.rest, ext: "pdf")
+            print("Rinomina: «\(stem)» → data \(p.date.map { Renamer.dayFormat.string(from: $0) } ?? "-"), «\(d)»")
+            if exp != "Documento referto" && p.date.map({ Renamer.dayFormat.string(from: $0) }) != "2024-03-15" { fail("data di \(stem)") }
+            if d != exp && !(exp == "Foto" && d == "Documento") { fail("descrizione di \(stem): \(d)") }
+        }
+        let root = Safety.home.appendingPathComponent("Documents/rinomina-test", isDirectory: true)
+        try? fm.removeItem(at: root)
+        let proj = root.appendingPathComponent("progetto", isDirectory: true)
+        try? fm.createDirectory(at: proj.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        let old = Date(timeIntervalSince1970: 1_673_308_800) // 2023-01-10
+        let names = ["IMG_20240315_103215.jpg", "Copia di fattura_enel 15.03.24 (1).PDF", "CONTRATTO AFFITTO.docx",
+                     "Contratto affitto 2023-01.pdf", "Screenshot 2024-03-15 at 10.32.15.png", "uno.md", "Uno (1).MD"]
+        for n in names {
+            let u = root.appendingPathComponent(n)
+            fm.createFile(atPath: u.path, contents: Data(n.utf8))
+            try? fm.setAttributes([.modificationDate: old, .creationDate: old], ofItemAtPath: u.path)
+        }
+        fm.createFile(atPath: proj.appendingPathComponent("IMG_1.jpg").path, contents: Data("x".utf8))
+        try? fm.setAttributes([.modificationDate: old], ofItemAtPath: proj.appendingPathComponent("IMG_1.jpg").path)
+        var c = Renamer.collect(root: root, recursive: true)
+        if c.files.contains(where: { $0.url.path.contains("/progetto/") }) { fail("cartella di progetto non saltata") }
+        Renamer.assignNames(&c.files, style: .enteFirst)
+        let got = Dictionary(uniqueKeysWithValues: c.files.map { ($0.name, $0.newName) })
+        print("Nuovi nomi: \(got.sorted { $0.key < $1.key }.map { "\($0.key) → \($0.value)" }.joined(separator: " | "))")
+        let expected = ["Copia di fattura_enel 15.03.24 (1).PDF": "[Enel] Fattura 2024-03.pdf",
+                        "CONTRATTO AFFITTO.docx": "Contratto affitto 2023-01.docx",
+                        "Screenshot 2024-03-15 at 10.32.15.png": "Schermata 2024-03.png",
+                        "IMG_20240315_103215.jpg": "Foto 2024-03.jpg",
+                        "Contratto affitto 2023-01.pdf": "Contratto affitto 2023-01.pdf"]
+        for (k, v) in expected where got[k] != v { fail("\(k) → \(got[k] ?? "nil"), atteso \(v)") }
+        if got["uno.md"] == got["Uno (1).MD"] { fail("due file con lo stesso nome nuovo") }
+        let r = Renamer.apply(c.files.filter { !$0.unchanged }, operationID: UUID()) { _, _ in }
+        if !r.failed.isEmpty { fail("non rinominati: \(r.failed.map { $0.reason })") }
+        for e in r.moved where !fm.fileExists(atPath: e.trashPath) { fail("manca \(e.trashPath)") }
+        for e in r.moved { if let err = Cleaner.restore(e) { fail("ripristino: \(err)") } }
+        for n in names where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("non ripristinato \(n)") }
+        if Renamer.refusal(forRoot: Safety.home) == nil || Renamer.refusal(forRoot: URL(fileURLWithPath: "/Applications")) == nil
+            || Renamer.refusal(forRoot: Safety.home.appendingPathComponent("Library/Mobile Documents")) == nil { fail("cartelle protette") }
+        try? fm.removeItem(at: root)
+        print("Rinomina ok: \(r.moved.count) file rinominati e ripristinati")
     }
 
     /// Archivio unico: raccolta dalle tre cartelle, file simili, proposta v2, spostamento in Documenti e ripristino.

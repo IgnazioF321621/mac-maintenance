@@ -32,6 +32,7 @@ final class AppModel: ObservableObject {
 
     let organizer = OrganizerModel()
     let compressor = CompressModel()
+    let renamer = RenameModel()
 
     private(set) var candidates: [URL: CleanupItem] = [:]
     private let flag = CancelFlag()
@@ -182,6 +183,17 @@ final class AppModel: ObservableObject {
         lastResult = nil
         showReview = true
         backupChecked = false
+        Task.detached {
+            let date = TimeMachine.latestBackupDate()
+            await MainActor.run { [weak self] in
+                self?.lastBackup = date
+                self?.backupChecked = true
+            }
+        }
+    }
+
+    /// Controlla l'ultimo backup di Time Machine (per la pagina Salute del Mac).
+    func checkBackup() {
         Task.detached {
             let date = TimeMachine.latestBackupDate()
             await MainActor.run { [weak self] in

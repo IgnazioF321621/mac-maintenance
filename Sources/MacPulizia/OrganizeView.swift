@@ -47,7 +47,9 @@ struct OrganizeView: View {
 
                 if org.phase != .idle && org.phase != .collecting {
                     chatBox
-                    claudeBox
+                    // Claude diretto dall'app (chiave API a pagamento): sospeso su richiesta di Ignazio.
+                    // Il codice resta: per riattivarlo basta mettere `showAPIKeyOption = true`.
+                    if Self.showAPIKeyOption { claudeBox }
                 }
             }
 
@@ -171,6 +173,8 @@ struct OrganizeView: View {
     }
 
     // MARK: Claude (chiave API)
+
+    static let showAPIKeyOption = false
 
     private var claudeBox: some View {
         VStack(alignment: .leading, spacing: 8) {

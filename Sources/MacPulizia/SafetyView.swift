@@ -7,7 +7,7 @@ struct SafetyView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Le regole di sicurezza di Pulizia Mac").font(.title3.bold())
+                Text("Le regole di sicurezza di Neatnik").font(.title3.bold())
                 VStack(alignment: .leading, spacing: 8) {
                     rule("eye", "L'analisi legge soltanto. Si sposta qualcosa solo dopo che l'hai selezionato e confermato nella finestra di revisione.")
                     rule("xmark.shield", "Non analizza mai le cartelle di sistema di macOS né il Portachiavi (password).")
@@ -30,7 +30,7 @@ struct SafetyView: View {
                 Text("È facoltativo. Serve solo a leggere alcune cartelle che macOS protegge. Per attivarlo:")
                 VStack(alignment: .leading, spacing: 6) {
                     Text("1. Clicca «Apri Impostazioni» qui sotto.")
-                    Text("2. Nell'elenco «Accesso completo al disco» attiva l'interruttore accanto a «Pulizia Mac» (se non c'è, clicca «+» e scegli Pulizia Mac dalla cartella Applicazioni).")
+                    Text("2. Nell'elenco «Accesso completo al disco» attiva l'interruttore accanto a «Neatnik» (se non c'è, clicca «+» e scegli Neatnik dalla cartella Applicazioni).")
                     Text("3. macOS ti chiederà di chiudere e riaprire l'app: fallo, poi torna qui e clicca «Ricontrolla».")
                 }
                 .font(.callout)
@@ -42,7 +42,7 @@ struct SafetyView: View {
 
                 Divider()
 
-                Text("Le finestre «Pulizia Mac vuole accedere a…»").font(.title3.bold())
+                Text("Le finestre «Neatnik vuole accedere a…»").font(.title3.bold())
                 Text("Durante la prima analisi macOS potrebbe chiederti il permesso per Scrivania, Documenti e Download. Puoi rispondere «Consenti»: l'app li legge solo per misurare lo spazio e trovare doppioni.")
                     .fixedSize(horizontal: false, vertical: true)
             }

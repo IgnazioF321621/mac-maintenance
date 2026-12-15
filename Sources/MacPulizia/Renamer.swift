@@ -1,0 +1,379 @@
+import Foundation
+import PDFKit
+import ImageIO
+
+/// Stile dei nuovi nomi.
+/// Stile dei nuovi nomi, scelto da Ignazio: «[Ente] Descrizione AAAA-MM».
+/// Senza ente, niente parentesi: «Bolletta luce 2026-03.pdf».
+enum RenameStyle: String, CaseIterable, Identifiable {
+    case enteFirst = "[Ente] Descrizione AAAA-MM"
+    var id: String { rawValue }
+    var example: String { "[Enel] Bolletta luce 2026-03.pdf" }
+}
+
+/// Un file da rinominare.
+struct RenFile: Identifiable {
+    let id: Int
+    let url: URL
+    /// Percorso relativo alla cartella scelta (es. "Fatture/scan 001.pdf").
+    let rel: String
+    let size: Int64
+    let kind: String
+    /// Data del documento: dal nome, dai dati della foto o del PDF, altrimenti dalla creazione.
+    var date: Date?
+    var dateSource: String
+    var desc: String
+    /// Azienda, ente o persona (es. Enel, Agenzia delle Entrate, Mamma): va tra parentesi quadre.
+    var ente: String = ""
+    var byClaude = false
+    var include = true
+    var newName = ""
+    var excerpt = ""
+
+    var name: String { url.lastPathComponent }
+    var unchanged: Bool { newName.isEmpty || newName == name }
+}
+
+enum Renamer {
+    static let maxFiles = 3000
+
+    // MARK: Raccolta (sola lettura)
+
+    struct Collected { var files: [RenFile] = []; var skipped = 0; var skippedCloud = 0; var tooMany = false }
+
+    /// Le cartelle che non si possono scegliere: troppo ampie o gestite da macOS e dalle app.
+    static func refusal(forRoot root: URL) -> String? {
+        let p = root.standardizedFileURL.path
+        let home = Safety.home.path
+        if p == "/" || p == home { return "Scegli una cartella più precisa (per esempio Download o una sua sottocartella)." }
+        if Safety.isProtected(root) { return "Questa cartella è di sistema o di un'app (Foto, Musica…): non si tocca." }
+        for bad in ["/Applications", home + "/Applications", home + "/Library", home + "/.Trash"] where p == bad || p.hasPrefix(bad + "/") {
+            return "Questa cartella contiene app o dati di macOS: non si tocca."
+        }
+        return nil
+    }
+
+    /// Segni che una cartella è un progetto (programmi, siti…): rinominare i file lo romperebbe.
+    static let projectMarkers = [".git", "package.json", "Package.swift", ".xcodeproj", "node_modules", "venv", ".venv", "Makefile", "pom.xml"]
+
+    static func isProject(_ dir: URL) -> Bool {
+        let fm = FileManager.default
+        if projectMarkers.contains(where: { fm.fileExists(atPath: dir.appendingPathComponent($0).path) }) { return true }
+        let items = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        return items.contains { $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") }
+    }
+
+    static func collect(root: URL, recursive: Bool, only: [URL]? = nil) -> Collected {
+        var out = Collected()
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isAliasFileKey,
+                                      .fileSizeKey, .contentModificationDateKey, .creationDateKey,
+                                      .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .isHiddenKey]
+        let recent = Date().addingTimeInterval(-10 * 60)
+        var urls: [URL] = []
+        if let only {
+            urls = only
+        } else {
+            var queue = [root]
+            while let dir = queue.first {
+                queue.removeFirst()
+                if dir != root && isProject(dir) { out.skipped += 1; continue }
+                let items = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+                for u in items.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
+                    let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])
+                    if v?.isDirectory == true && v?.isPackage != true && v?.isSymbolicLink != true {
+                        if recursive { queue.append(u) }
+                    } else {
+                        urls.append(u)
+                    }
+                }
+                if urls.count > maxFiles { out.tooMany = true; break }
+            }
+        }
+        var nextID = 0
+        for url in urls {
+            if out.files.count >= maxFiles { out.tooMany = true; break }
+            let v = try? url.resourceValues(forKeys: Set(keys))
+            guard v?.isRegularFile == true, v?.isPackage != true, v?.isSymbolicLink != true, v?.isAliasFile != true,
+                  v?.isHidden != true else { out.skipped += 1; continue }
+            let name = url.lastPathComponent
+            if name.hasPrefix(".") || Organizer.skipNames.contains(name) || Organizer.skipExtensions.contains(url.pathExtension.lowercased()) {
+                out.skipped += 1; continue
+            }
+            if Safety.isProtected(url) || refusal(forRoot: url.deletingLastPathComponent()) != nil { out.skipped += 1; continue }
+            if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
+            if let m = v?.contentModificationDate, m > recent { out.skipped += 1; continue }
+            // Codice, font, installer e file senza estensione: rinominarli può rompere qualcosa.
+            let kindCheck = Organizer.kindName(url.pathExtension)
+            if url.pathExtension.isEmpty || ["Codice", "Font", "Installer"].contains(kindCheck) { out.skipped += 1; continue }
+            let stem = url.deletingPathExtension().lastPathComponent
+            let parsed = parse(stem: stem)
+            var date = parsed.date
+            var source = "dal nome"
+            if date == nil, let d = embeddedDate(url) { date = d; source = url.pathExtension.lowercased() == "pdf" ? "dal PDF" : "dalla foto" }
+            if date == nil {
+                date = [v?.creationDate, v?.contentModificationDate].compactMap { $0 }.min()
+                source = "dalla creazione del file"
+            }
+            let kind = Organizer.kindName(url.pathExtension)
+            let rel = url.path.hasPrefix(root.path + "/") ? String(url.path.dropFirst(root.path.count + 1)) : name
+            var desc = describe(parsed.rest, ext: url.pathExtension)
+            var ente = findEnte(in: stem)
+            if ente == nil && url.pathExtension.lowercased() == "pdf" { ente = findEnte(in: Organizer.excerpt(for: url, maxChars: 1200)) }
+            if let e = ente { desc = removeEnte(e, from: desc, ext: url.pathExtension) }
+            out.files.append(RenFile(id: nextID, url: url, rel: rel, size: Int64(v?.fileSize ?? 0), kind: kind,
+                                     date: date, dateSource: source, desc: desc, ente: ente ?? ""))
+            nextID += 1
+        }
+        return out
+    }
+
+    // MARK: Data
+
+    private static let datePatterns: [(String, [Int])] = [
+        // 2024-03-15, 20240315, IMG_20240315_103215, 2024.03.15 → anno, mese, giorno
+        (#"(?<!\d)((?:19|20)\d{2})[-_. ]?(0[1-9]|1[0-2])[-_. ]?(0[1-9]|[12]\d|3[01])(?!\d)"#, [1, 2, 3]),
+        // 15-03-2024, 15.03.2024, 15_3_2024 → giorno, mese, anno
+        (#"(?<!\d)(0?[1-9]|[12]\d|3[01])[-_. ](0?[1-9]|1[0-2])[-_. ]((?:19|20)\d{2})(?!\d)"#, [3, 2, 1]),
+        // 15.03.24, 15-03-24 → giorno, mese, anno a due cifre
+        (#"(?<!\d)(0?[1-9]|[12]\d|3[01])[-_.](0?[1-9]|1[0-2])[-_.](\d{2})(?!\d)"#, [3, 2, 1]),
+        // 2026-03 (solo anno e mese, come nei nomi già sistemati) → giorno 1
+        (#"(?<!\d)((?:19|20)\d{2})[-_.](0[1-9]|1[0-2])()(?![\d-])"#, [1, 2, 3]),
+    ]
+
+    /// Trova una data nel nome e la toglie. Toglie anche l'ora che spesso la segue (es. «alle 10.32.15»).
+    static func parse(stem: String) -> (date: Date?, rest: String) {
+        let ns = stem as NSString
+        for (pattern, order) in datePatterns {
+            guard let re = try? NSRegularExpression(pattern: pattern),
+                  let m = re.firstMatch(in: stem, range: NSRange(location: 0, length: ns.length)) else { continue }
+            var y = Int(ns.substring(with: m.range(at: order[0]))) ?? 0
+            let mo = Int(ns.substring(with: m.range(at: order[1]))) ?? 0
+            let d = Int(ns.substring(with: m.range(at: order[2]))) ?? 1
+            if y < 100 { y += 2000 }
+            let thisYear = Calendar.current.component(.year, from: Date())
+            guard (1990...(thisYear + 1)).contains(y),
+                  let date = Calendar.current.date(from: DateComponents(year: y, month: mo, day: d)),
+                  Calendar.current.component(.day, from: date) == d else { continue }
+            var rest = ns.replacingCharacters(in: m.range, with: " ")
+            // Ora subito dopo la data: «at 10.32.15», «alle 10:32», «_103215»
+            rest = rest.replacingOccurrences(of: #"\s(at|alle|ore)\s+\d{1,2}[.:]\d{2}([.:]\d{2})?"#, with: " ", options: [.regularExpression, .caseInsensitive])
+            rest = rest.replacingOccurrences(of: #"(?<=[\s_-])\d{6}(?!\d)"#, with: " ", options: .regularExpression)
+            return (date, rest)
+        }
+        return (nil, stem)
+    }
+
+    /// Data di scatto delle foto o di creazione dei PDF (letta senza modificare il file).
+    static func embeddedDate(_ url: URL) -> Date? {
+        let ext = url.pathExtension.lowercased()
+        if ["jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "dng", "cr2", "nef", "arw"].contains(ext) {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+                  let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+                  let s = exif[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            return f.date(from: s)
+        }
+        if ext == "pdf", let doc = PDFDocument(url: url),
+           let d = doc.documentAttributes?[PDFDocumentAttribute.creationDateAttribute] as? Date,
+           Calendar.current.component(.year, from: d) >= 1990 {
+            return d
+        }
+        return nil
+    }
+
+    // MARK: Descrizione
+
+    /// Nomi generici di fotocamere, scanner e schermate, sostituiti da una parola chiara.
+    private static let genericNames: [(String, String)] = [
+        (#"^(img|dsc|dscn|dscf|pxl|mvimg|photo|foto|image|immagine|whatsapp image|p(?=\d{6,}))(?=[\s\d-]|$)"#, "Foto"),
+        (#"^(vid|mov|video|whatsapp video)(?=[\s\d-]|$)"#, "Video"),
+        (#"^(screenshot|schermata|istantanea|screen shot|cleanshot)(?=[\s\d-]|$)"#, "Schermata"),
+        (#"^(scan|scansione|scanned|doc|document|documento|untitled|senza titolo|file)(?=[\s\d-]|$)"#, ""),
+        (#"^(audio|registrazione|nuova registrazione|new recording|voice)(?=[\s\d-]|$)"#, "Registrazione"),
+    ]
+
+    static func kindWord(_ ext: String) -> String {
+        switch Organizer.kindName(ext) {
+        case "Immagini": return "Foto"
+        case "Video": return "Video"
+        case "Audio": return "Registrazione"
+        case "Fogli di calcolo": return "Foglio di calcolo"
+        case "Presentazioni": return "Presentazione"
+        case "Archivi": return "Archivio"
+        default: return "Documento"
+        }
+    }
+
+    /// Ripulisce la parte descrittiva del nome: via «Copia di», «(1)», trattini bassi, numeri di fotocamera.
+    static func describe(_ raw: String, ext: String) -> String {
+        var s = raw.precomposedStringWithCanonicalMapping
+        s = s.replacingOccurrences(of: "%20", with: " ")
+        s = s.replacingOccurrences(of: #"[_+]+"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"^\s*(copia di|copy of|kopie von)\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"\s*[-–]?\s*(copia|copy)(\s*\d+)?\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"(\s*\(\d{1,3}\))+\s*$"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: " -–.,;_"))
+        for (pattern, word) in genericNames {
+            if s.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
+                let rest = s.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
+                    .replacingOccurrences(of: #"^[\d\s\-–.]+"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+                let base = word.isEmpty ? kindWord(ext) : word
+                s = rest.isEmpty ? base : base + " " + rest
+                break
+            }
+        }
+        // Solo numeri o lettere a caso (es. «8F3A21C0»): meglio una parola chiara.
+        if s.isEmpty || s.range(of: #"^[\d\s\-–.]+$"#, options: .regularExpression) != nil
+            || s.range(of: #"^[0-9A-Fa-f-]{12,}$"#, options: .regularExpression) != nil {
+            s = kindWord(ext)
+        }
+        // TUTTO MAIUSCOLO o tutto minuscolo → solo la prima lettera maiuscola.
+        if s.count > 4 && (s == s.uppercased() || s == s.lowercased()) {
+            s = s.lowercased()
+        }
+        s = s.prefix(1).uppercased() + s.dropFirst()
+        return clean(s)
+    }
+
+    // MARK: Ente (azienda, ufficio, persona)
+
+    /// Aziende ed enti riconosciuti dal nome del file o dalla prima pagina del PDF (nome scritto come va mostrato).
+    static let knownEntities: [String] = [
+        "Enel", "A2A", "Hera", "Iren", "Edison", "Plenitude", "Eni", "Acea", "Sorgenia", "Italgas", "Illumia",
+        "TIM", "Vodafone", "WindTre", "Iliad", "Fastweb", "Sky", "Netflix", "Spotify", "Disney+",
+        "Amazon", "Apple", "Google", "Microsoft", "PayPal", "Satispay", "eBay", "Zalando", "IKEA",
+        "Poste Italiane", "Intesa Sanpaolo", "UniCredit", "BPER", "Banco BPM", "Fineco", "Mediolanum", "Credem",
+        "Monte dei Paschi", "BNL", "N26", "Revolut", "Hype", "American Express", "Nexi",
+        "Agenzia delle Entrate", "INPS", "INAIL", "ACI", "Motorizzazione", "Comune", "ASL", "ASP",
+        "Generali", "Allianz", "UnipolSai", "AXA", "Zurich", "Reale Mutua", "Prima Assicurazioni",
+        "Trenitalia", "Italo", "Ryanair", "easyJet", "ITA Airways", "Booking", "Airbnb", "Telepass", "Autostrade",
+        "Amway", "N21", "Aruba", "Register", "Fiscozen",
+    ]
+
+    static func findEnte(in text: String) -> String? {
+        guard !text.isEmpty else { return nil }
+        let t = text.replacingOccurrences(of: "_", with: " ")
+        for e in knownEntities {
+            let pattern = "(?<![\\p{L}\\d])" + NSRegularExpression.escapedPattern(for: e) + "(?![\\p{L}\\d])"
+            // Le sigle corte (TIM, ACI, ASL…) solo se scritte in maiuscolo, per non confonderle con parole comuni.
+            let opts: String.CompareOptions = e.count <= 3 && e == e.uppercased() ? [.regularExpression] : [.regularExpression, .caseInsensitive]
+            if t.range(of: pattern, options: opts) != nil { return e }
+        }
+        return nil
+    }
+
+    static func removeEnte(_ e: String, from desc: String, ext: String) -> String {
+        let pattern = "(?<![\\p{L}\\d])" + NSRegularExpression.escapedPattern(for: e) + "(?![\\p{L}\\d])"
+        var d = desc.replacingOccurrences(of: pattern, with: " ", options: [.regularExpression, .caseInsensitive])
+        d = d.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " -–.,;"))
+        if d.isEmpty { return kindWord(ext) }
+        return d.prefix(1).uppercased() + d.dropFirst()
+    }
+
+    /// Toglie i caratteri che il Finder non accetta e accorcia i nomi troppo lunghi.
+    static func clean(_ s: String) -> String {
+        var t = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
+        t = t.components(separatedBy: .controlCharacters).joined()
+        t = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " .-"))
+        if t.count > 80 { t = String(t.prefix(80)).trimmingCharacters(in: .whitespaces) }
+        return t
+    }
+
+    static let dayFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static let monthFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM"
+        return f
+    }()
+
+    static func compose(_ f: RenFile, style: RenameStyle) -> String {
+        let ext = f.url.pathExtension.lowercased()
+        let desc = clean(f.desc).isEmpty ? kindWord(ext) : clean(f.desc)
+        let ente = clean(f.ente)
+        let stem = (ente.isEmpty ? "" : "[\(ente)] ") + desc + (f.date.map { " " + monthFormat.string(from: $0) } ?? "")
+        return ext.isEmpty ? stem : "\(stem).\(ext)"
+    }
+
+    /// Calcola i nuovi nomi, evitando doppioni nella stessa cartella (aggiunge « 2», « 3»…).
+    static func assignNames(_ files: inout [RenFile], style: RenameStyle) {
+        let fm = FileManager.default
+        var taken: [String: Set<String>] = [:]   // cartella → nomi occupati (minuscolo)
+        let renaming = Set(files.filter { $0.include }.map { $0.url.path.lowercased() })
+        func key(_ n: String) -> String { n.precomposedStringWithCanonicalMapping.lowercased() }
+        for i in files.indices {
+            let dir = files[i].url.deletingLastPathComponent()
+            if taken[dir.path] == nil {
+                let existing = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+                taken[dir.path] = Set(existing.filter { !renaming.contains(dir.appendingPathComponent($0).path.lowercased()) }.map(key))
+            }
+            guard files[i].include else {
+                taken[dir.path]?.insert(key(files[i].name)); files[i].newName = files[i].name; continue
+            }
+            let wanted = compose(files[i], style: style)
+            var candidate = wanted
+            var n = 2
+            let ext = (wanted as NSString).pathExtension
+            let base = (wanted as NSString).deletingPathExtension
+            while taken[dir.path]?.contains(key(candidate)) == true {
+                candidate = ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)"
+                n += 1
+            }
+            taken[dir.path]?.insert(key(candidate))
+            files[i].newName = candidate
+        }
+    }
+
+    // MARK: Rinomina (con registro, si annulla da Cronologia)
+
+    static func apply(_ files: [RenFile], operationID: UUID, progress: (Int, String) -> Void) -> CleanupResult {
+        let fm = FileManager.default
+        var result = CleanupResult()
+        let date = Date()
+        for (i, f) in files.enumerated() {
+            progress(i, f.name)
+            let item = CleanupItem(url: f.url, size: f.size, category: .largeFile, reason: f.newName)
+            guard !f.unchanged else { continue }
+            if Safety.isProtected(f.url) || refusal(forRoot: f.url.deletingLastPathComponent()) != nil {
+                result.failed.append(FailedItem(item: item, reason: "Cartella protetta")); continue
+            }
+            guard fm.fileExists(atPath: f.url.path) else {
+                result.failed.append(FailedItem(item: item, reason: "Il file non c'è più")); continue
+            }
+            let dir = f.url.deletingLastPathComponent()
+            var dest = dir.appendingPathComponent(f.newName)
+            let caseOnly = dest.path.lowercased() == f.url.path.lowercased()
+            if !caseOnly && fm.fileExists(atPath: dest.path) { dest = Organizer.uniqueDestination(dir, name: f.newName) }
+            do {
+                if caseOnly {
+                    // Solo maiuscole/minuscole: passo da un nome temporaneo, altrimenti macOS non lo cambia.
+                    let tmp = dir.appendingPathComponent(".neatnik-\(UUID().uuidString)")
+                    try fm.moveItem(at: f.url, to: tmp)
+                    do { try fm.moveItem(at: tmp, to: dest) } catch { try? fm.moveItem(at: tmp, to: f.url); throw error }
+                } else {
+                    try fm.moveItem(at: f.url, to: dest)
+                }
+                result.moved.append(LogEntry(operationID: operationID, date: date, originalPath: f.url.path,
+                                             trashPath: dest.path, size: f.size, category: "Rinomina"))
+            } catch {
+                result.failed.append(FailedItem(item: item, reason: error.localizedDescription))
+            }
+        }
+        return result
+    }
+}

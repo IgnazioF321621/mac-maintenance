@@ -11,15 +11,15 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Pulizia Mac</string>
+    <string>Neatnik</string>
     <key>CFBundleDisplayName</key>
-    <string>Pulizia Mac</string>
+    <string>Neatnik</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.7.0</string>
+    <string>1.0.0</string>
     <key>CFBundleVersion</key>
-    <string>12</string>
+    <string>15</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
@@ -31,12 +31,12 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSDesktopFolderUsageDescription</key>
-    <string>Pulizia Mac legge la Scrivania solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
+    <string>Neatnik legge la Scrivania solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>Pulizia Mac legge la cartella Documenti solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
+    <string>Neatnik legge la cartella Documenti solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>Pulizia Mac legge la cartella Download solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
+    <string>Neatnik legge la cartella Download solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
     <key>NSRemovableVolumesUsageDescription</key>
-    <string>Pulizia Mac non analizza i dischi esterni.</string>
+    <string>Neatnik non analizza i dischi esterni.</string>
 </dict>
 </plist>

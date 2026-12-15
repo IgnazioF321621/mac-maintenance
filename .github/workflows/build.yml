@@ -28,13 +28,13 @@ jobs:
           head -c 2000000 /dev/urandom > ~/Documents/pulizia-test/pulizia-test-dup-a.bin
           cp ~/Documents/pulizia-test/pulizia-test-dup-a.bin ~/Documents/pulizia-test/pulizia-test-dup-b.bin
           before=$(find ~/Documents/pulizia-test -type f | wc -l)
-          "build/Pulizia Mac.app/Contents/MacOS/MacPulizia" --self-test
+          "build/Neatnik.app/Contents/MacOS/MacPulizia" --self-test
           after=$(find ~/Documents/pulizia-test -type f | wc -l)
           test "$before" = "$after" && echo "Nessun file toccato"
 
       - name: Autotest dell'interfaccia
         run: |
-          "build/Pulizia Mac.app/Contents/MacOS/MacPulizia" --ui-test > ui-test.log 2>&1 || { cat ui-test.log; exit 1; }
+          "build/Neatnik.app/Contents/MacOS/MacPulizia" --ui-test > ui-test.log 2>&1 || { cat ui-test.log; exit 1; }
           cat ui-test.log
           if grep -q "reentrant" ui-test.log; then
             echo "ERRORE: operazione rientrante nelle tabelle (su macOS 27 chiude l'app)"
@@ -42,7 +42,7 @@ jobs:
           fi
 
       - name: Schermate in modalità scura
-        run: '"build/Pulizia Mac.app/Contents/MacOS/MacPulizia" --ui-test --dark > /dev/null 2>&1 || true'
+        run: '"build/Neatnik.app/Contents/MacOS/MacPulizia" --ui-test --dark > /dev/null 2>&1 || true'
 
       - name: Schermate nel registro (per il controllo)
         run: |
@@ -57,8 +57,8 @@ jobs:
       - name: Carica l'app come file scaricabile
         uses: actions/upload-artifact@v4
         with:
-          name: PuliziaMac
-          path: build/PuliziaMac.zip
+          name: Neatnik
+          path: build/Neatnik.zip
           retention-days: 30
 
       - name: Pubblica come "ultima versione"
@@ -68,6 +68,6 @@ jobs:
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Support/Info.plist)
           gh release delete ultima-versione --yes --cleanup-tag || true
-          gh release create ultima-versione build/PuliziaMac.zip \
-            --title "Pulizia Mac $VERSION – ultima versione" \
-            --notes "Versione $VERSION, compilata automaticamente dal commit ${GITHUB_SHA::7}. Scarica PuliziaMac.zip qui sotto e segui la guida nel README."
+          gh release create ultima-versione build/Neatnik.zip \
+            --title "Neatnik $VERSION – ultima versione" \
+            --notes "Versione $VERSION, compilata automaticamente dal commit ${GITHUB_SHA::7}. Scarica Neatnik.zip qui sotto e segui la guida nel README."
