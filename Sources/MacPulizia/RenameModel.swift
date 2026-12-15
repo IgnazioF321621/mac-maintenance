@@ -13,7 +13,10 @@ final class RenameModel: ObservableObject {
     @Published var files: [RenFile] = []
     @Published var phase: Phase = .idle
     @Published var skipped = 0
-    @Published var skippedCloud = 0
+    /// File che sono solo in iCloud: si possono scaricare e poi rinominare.
+    @Published var cloudOnly: [URL] = []
+    @Published var downloadingCloud = false
+    var skippedCloud: Int { cloudOnly.count }
     @Published var tooMany = false
     @Published var message: String?
     @Published var lastResult: CleanupResult?
@@ -76,11 +79,11 @@ final class RenameModel: ObservableObject {
 
     // MARK: Raccolta
 
-    func collect() {
+    func collect(keeping result: CleanupResult? = nil) {
         if let r = Renamer.refusal(forRoot: root), picked == nil { message = r; return }
         phase = .collecting
         message = nil
-        lastResult = nil
+        lastResult = result
         claudeUsed = false
         let rootURL = root, rec = recursive, only = picked
         Task.detached(priority: .userInitiated) {
@@ -89,10 +92,39 @@ final class RenameModel: ObservableObject {
                 guard let self else { return }
                 self.files = c.files
                 self.skipped = c.skipped
-                self.skippedCloud = c.skippedCloud
+                self.cloudOnly = c.cloudOnly
                 self.tooMany = c.tooMany
                 self.refreshNames()
                 self.phase = .ready
+            }
+        }
+    }
+
+    /// Chiede a iCloud di scaricare i file che sono solo nel cloud, aspetta (fino a 3 minuti) e poi rilegge la cartella.
+    func downloadCloud() {
+        let urls = cloudOnly
+        guard !urls.isEmpty, !downloadingCloud else { return }
+        downloadingCloud = true
+        message = nil
+        Task.detached(priority: .userInitiated) {
+            for u in urls { try? FileManager.default.startDownloadingUbiquitousItem(at: u) }
+            var waited = 0.0
+            var left = urls.count
+            while waited < 180 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                waited += 2
+                // URL nuovi: quelli vecchi ricordano lo stato di prima.
+                left = urls.filter { Safety.isCloudOnly(URL(fileURLWithPath: $0.path)) }.count
+                if left == 0 { break }
+            }
+            let stillLeft = left
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.downloadingCloud = false
+                self.collect(keeping: self.lastResult)
+                if stillLeft > 0 {
+                    self.message = "\(stillLeft) file stanno ancora scaricando da iCloud: premi di nuovo «Scarica da iCloud» fra qualche minuto."
+                }
             }
         }
     }
@@ -162,7 +194,7 @@ final class RenameModel: ObservableObject {
                                 file: snapshot.map { f in
                                     InvFile(percorso: f.rel, nome: f.name, tipo: f.kind,
                                             data: f.date.map { Renamer.dayFormat.string(from: $0) }, fonteData: f.dateSource,
-                                            estratto: withExcerpt ? Organizer.excerpt(for: f.url) : nil, propostaLocale: f.desc, enteLocale: f.ente, dopoLocale: f.dopo)
+                                            estratto: withExcerpt ? Organizer.excerpt(for: f.url, ext: f.ext) : nil, propostaLocale: f.desc, enteLocale: f.ente, dopoLocale: f.dopo)
                                 })
             var err: String?
             do {
@@ -225,12 +257,14 @@ final class RenameModel: ObservableObject {
                 app.log.append(contentsOf: result.moved)
                 CleanupLog.save(app.log)
                 guard let self else { return }
-                let done = Set(result.moved.map { $0.originalPath })
-                withAnimation { self.files.removeAll { done.contains($0.url.path) } }
-                self.lastResult = result
+                // Rileggo la cartella: i file appena rinominati restano nell'elenco (con il nome nuovo),
+                // così si possono ancora esportare per Claude o correggere.
+                let renamed = Dictionary(result.moved.map { ($0.originalPath, $0.trashPath) }, uniquingKeysWith: { a, _ in a })
+                if let p = self.picked {
+                    self.picked = p.map { u in renamed[u.path].map { URL(fileURLWithPath: $0) } ?? u }
+                }
                 self.progress = ""
-                self.phase = .ready
-                self.refreshNames()
+                self.collect(keeping: result)
             }
         }
     }

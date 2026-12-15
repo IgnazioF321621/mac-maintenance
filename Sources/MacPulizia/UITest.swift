@@ -75,6 +75,7 @@ enum UITest {
         rn.refreshNames()
         rn.phase = .ready
         rn.skipped = 12
+        rn.cloudOnly = (1...5).map { base.appendingPathComponent("Ginevra - CI Retro \($0)") }
 
         let views: [(String, AnyView)] = [
             ("Rinomina", AnyView(RenameView(ren: model.renamer))),
@@ -197,6 +198,7 @@ enum UITest {
                         kind: "Documenti", date: date, dateSource: sources[k], desc: descs[k])
         f.ente = k == 2 ? "Enel" : ""
         f.byClaude = i % 5 == 0
+        if i % 11 == 0 { f.addedExt = "jpg" }
         f.include = i % 7 != 0
         return f
     }

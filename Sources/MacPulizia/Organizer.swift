@@ -141,9 +141,9 @@ enum Organizer {
 
     static let textExtensions: Set<String> = ["txt", "md", "csv", "json", "html", "xml", "rtf", "yml", "yaml", "log"]
 
-    static func excerpt(for url: URL, maxChars: Int = 300) -> String {
+    static func excerpt(for url: URL, maxChars: Int = 300, ext: String? = nil) -> String {
         if Safety.isCloudOnly(url) { return "" }
-        let ext = url.pathExtension.lowercased()
+        let ext = ext ?? url.pathExtension.lowercased()
         var raw = ""
         if ext == "pdf" {
             raw = PDFDocument(url: url)?.page(at: 0)?.string ?? ""

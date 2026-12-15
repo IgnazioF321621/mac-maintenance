@@ -144,8 +144,32 @@ struct RenameView: View {
             Text((ren.claudeUsed ? "Descrizioni proposte da Claude. " : "Descrizioni ricavate dal nome attuale. ")
                  + "Clicca la matita per correggere descrizione, ente (all'inizio tra parentesi quadre) e la parola dopo la data (es. «saldo» per il pagamento, che così sta subito dopo la sua bolletta), togli la spunta ai file da lasciare come sono.")
                 .font(.caption).foregroundStyle(.secondary)
-            if ren.skipped + ren.skippedCloud > 0 || ren.tooMany {
-                Text("Saltati: \(ren.skippedCloud) file solo in iCloud, \(ren.skipped) di sistema, in uso, di programmi o progetti." + (ren.tooMany ? " Ci sono più di \(Renamer.maxFiles) file: scegli una cartella più piccola." : ""))
+            if ren.skippedCloud > 0 {
+                HStack(spacing: 10) {
+                    Image(systemName: "icloud.and.arrow.down").font(.title3).foregroundStyle(.blue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ren.skippedCloud == 1 ? "1 file è solo in iCloud" : "\(ren.skippedCloud) file sono solo in iCloud")
+                            .fontWeight(.semibold)
+                        Text("Per rinominarli bisogna prima scaricarli sul Mac. " + ren.cloudOnly.prefix(3).map { $0.lastPathComponent }.joined(separator: ", ")
+                             + (ren.skippedCloud > 3 ? "…" : ""))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer()
+                    if ren.downloadingCloud {
+                        ProgressView().controlSize(.small)
+                        Text("Scarico…").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Button {
+                            ren.downloadCloud()
+                        } label: { Label("Scarica da iCloud", systemImage: "icloud.and.arrow.down") }
+                        .disabled(ren.busy)
+                    }
+                }
+                .padding(10)
+                .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
+            if ren.skipped > 0 || ren.tooMany {
+                Text("Saltati: \(ren.skipped) file di sistema, in uso, di programmi o progetti, o di tipo sconosciuto." + (ren.tooMany ? " Ci sono più di \(Renamer.maxFiles) file: scegli una cartella più piccola." : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if ren.files.isEmpty && ren.phase == .ready {
@@ -194,6 +218,10 @@ struct RenameView: View {
                             .fontWeight(f.unchanged ? .regular : .semibold)
                             .lineLimit(1).truncationMode(.middle)
                             .contentTransition(.interpolate)
+                        if !f.addedExt.isEmpty && f.include {
+                            Text("+ .\(f.addedExt)").font(.caption2).foregroundStyle(.secondary)
+                                .help("Il file non aveva l'estensione: dal contenuto è un file .\(f.addedExt), la aggiungo.")
+                        }
                         if f.byClaude { Image(systemName: "sparkles").foregroundStyle(MoveShowView.claudeOrange).help("Proposto da Claude") }
                     }
                 }

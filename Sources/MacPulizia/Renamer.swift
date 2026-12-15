@@ -32,8 +32,12 @@ struct RenFile: Identifiable {
     var include = true
     var newName = ""
     var excerpt = ""
+    /// Estensione da aggiungere ai file che non ce l'hanno (riconosciuta dal contenuto, es. «jpg»).
+    var addedExt = ""
 
     var name: String { url.lastPathComponent }
+    /// Estensione finale: quella attuale, oppure quella riconosciuta dal contenuto.
+    var ext: String { url.pathExtension.isEmpty ? addedExt : url.pathExtension.lowercased() }
     var unchanged: Bool { newName.isEmpty || newName == name }
 }
 
@@ -42,7 +46,8 @@ enum Renamer {
 
     // MARK: Raccolta (sola lettura)
 
-    struct Collected { var files: [RenFile] = []; var skipped = 0; var skippedCloud = 0; var tooMany = false }
+    struct Collected { var files: [RenFile] = []; var skipped = 0; var cloudOnly: [URL] = []; var tooMany = false
+        var skippedCloud: Int { cloudOnly.count } }
 
     /// Le cartelle che non si possono scegliere: troppo ampie o gestite da macOS e dalle app.
     static func refusal(forRoot root: URL) -> String? {
@@ -104,12 +109,19 @@ enum Renamer {
                 out.skipped += 1; continue
             }
             if Safety.isProtected(url) || refusal(forRoot: url.deletingLastPathComponent()) != nil { out.skipped += 1; continue }
-            if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
+            if Safety.isCloudOnly(url, values: v) { out.cloudOnly.append(url); continue }
             if let m = v?.contentModificationDate, m > recent { out.skipped += 1; continue }
-            // Codice, font, installer e file senza estensione: rinominarli può rompere qualcosa.
-            let kindCheck = Organizer.kindName(url.pathExtension)
-            if url.pathExtension.isEmpty || ["Codice", "Font", "Installer"].contains(kindCheck) { out.skipped += 1; continue }
-            var stem = url.deletingPathExtension().lastPathComponent
+            // File senza estensione (es. «Ginevra - CI Fronte»): il tipo si riconosce dal contenuto
+            // e l'estensione giusta si aggiunge rinominando. Se non si riconosce, il file resta com'è.
+            var addedExt = ""
+            if url.pathExtension.isEmpty || url.pathExtension.contains(" ") {
+                guard let sniffed = sniffExtension(url) else { out.skipped += 1; continue }
+                addedExt = sniffed
+            }
+            // Codice, font e installer: rinominarli può rompere qualcosa.
+            let ext = addedExt.isEmpty ? url.pathExtension.lowercased() : addedExt
+            if ["Codice", "Font", "Installer"].contains(Organizer.kindName(ext)) { out.skipped += 1; continue }
+            var stem = addedExt.isEmpty ? url.deletingPathExtension().lastPathComponent : name
             // Nome già sistemato: «[Ente] …» → l'ente si conserva.
             var bracketEnte: String?
             if let r = stem.range(of: #"^\s*\[[^\]]+\]\s*"#, options: .regularExpression) {
@@ -119,19 +131,19 @@ enum Renamer {
             let parsed = parse(stem: stem)
             var date = parsed.date
             var source = "dal nome"
-            if date == nil, let d = embeddedDate(url) { date = d; source = url.pathExtension.lowercased() == "pdf" ? "dal PDF" : "dalla foto" }
+            if date == nil, let d = embeddedDate(url, ext: ext) { date = d; source = ext == "pdf" ? "dal PDF" : "dalla foto" }
             if date == nil {
                 date = [v?.creationDate, v?.contentModificationDate].compactMap { $0 }.min()
                 source = "dalla creazione del file"
             }
-            let kind = Organizer.kindName(url.pathExtension)
+            let kind = Organizer.kindName(ext)
             let rel = url.path.hasPrefix(root.path + "/") ? String(url.path.dropFirst(root.path.count + 1)) : name
-            var desc = describe(parsed.rest, ext: url.pathExtension)
+            var desc = describe(parsed.rest, ext: ext)
             var ente = bracketEnte ?? findEnte(in: stem)
-            if ente == nil && url.pathExtension.lowercased() == "pdf" { ente = findEnte(in: Organizer.excerpt(for: url, maxChars: 1200)) }
-            if let e = ente { desc = removeEnte(e, from: desc, ext: url.pathExtension) }
+            if ente == nil && ext == "pdf" { ente = findEnte(in: Organizer.excerpt(for: url, maxChars: 1200, ext: ext)) }
+            if let e = ente { desc = removeEnte(e, from: desc, ext: ext) }
             out.files.append(RenFile(id: nextID, url: url, rel: rel, size: Int64(v?.fileSize ?? 0), kind: kind,
-                                     date: date, dateSource: source, desc: desc, ente: ente ?? "", dopo: clean(parsed.after)))
+                                     date: date, dateSource: source, desc: desc, ente: ente ?? "", dopo: clean(parsed.after), addedExt: addedExt))
             nextID += 1
         }
         return out
@@ -180,8 +192,8 @@ enum Renamer {
     }
 
     /// Data di scatto delle foto o di creazione dei PDF (letta senza modificare il file).
-    static func embeddedDate(_ url: URL) -> Date? {
-        let ext = url.pathExtension.lowercased()
+    static func embeddedDate(_ url: URL, ext: String? = nil) -> Date? {
+        let ext = ext ?? url.pathExtension.lowercased()
         if ["jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "dng", "cr2", "nef", "arw"].contains(ext) {
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
@@ -196,6 +208,33 @@ enum Renamer {
            let d = doc.documentAttributes?[PDFDocumentAttribute.creationDateAttribute] as? Date,
            Calendar.current.component(.year, from: d) >= 1990 {
             return d
+        }
+        return nil
+    }
+
+    // MARK: Tipo dal contenuto
+
+    /// Riconosce il tipo di un file senza estensione dai primi byte (solo lettura).
+    /// Solo tipi sicuri e inconfondibili; altrimenti nil e il file non si tocca.
+    static func sniffExtension(_ url: URL) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        guard let data = try? h.read(upToCount: 32), data.count >= 12 else { return nil }
+        let b = [UInt8](data)
+        func ascii(_ r: Range<Int>) -> String { String(decoding: b[r], as: UTF8.self) }
+        if b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF { return "jpg" }
+        if b[0...3] == [0x89, 0x50, 0x4E, 0x47] { return "png" }
+        if ascii(0..<4) == "%PDF" { return "pdf" }
+        if ascii(0..<4) == "GIF8" { return "gif" }
+        if b[0...3] == [0x49, 0x49, 0x2A, 0x00] || b[0...3] == [0x4D, 0x4D, 0x00, 0x2A] { return "tiff" }
+        if ascii(0..<4) == "RIFF" && ascii(8..<12) == "WEBP" { return "webp" }
+        if ascii(4..<8) == "ftyp" {
+            let brand = ascii(8..<12).lowercased()
+            if ["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1"].contains(brand) { return "heic" }
+            if brand == "avif" { return "avif" }
+            if brand == "qt  " { return "mov" }
+            if brand == "m4a " { return "m4a" }
+            if ["isom", "iso2", "mp41", "mp42", "avc1", "m4v ", "3gp4", "3gp5"].contains(brand) { return "mp4" }
         }
         return nil
     }
@@ -318,7 +357,7 @@ enum Renamer {
     }()
 
     static func compose(_ f: RenFile, style: RenameStyle) -> String {
-        let ext = f.url.pathExtension.lowercased()
+        let ext = f.ext
         let desc = clean(f.desc).isEmpty ? kindWord(ext) : clean(f.desc)
         let ente = clean(f.ente)
         let dopo = clean(f.dopo).lowercased()

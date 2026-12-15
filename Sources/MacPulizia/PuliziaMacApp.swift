@@ -200,6 +200,13 @@ enum SelfTest {
             fm.createFile(atPath: u.path, contents: Data(n.utf8))
             try? fm.setAttributes([.modificationDate: old, .creationDate: old], ofItemAtPath: u.path)
         }
+        // File senza estensione: una foto riconosciuta dal contenuto, un testo qualsiasi che resta com'è.
+        for (n, bytes) in [("Ginevra - CI Fronte", [UInt8]([0xFF, 0xD8, 0xFF, 0xE0]) + [UInt8](repeating: 0, count: 28)),
+                           ("appunti senza tipo", [UInt8]("solo testo, nessun tipo riconoscibile".utf8))] {
+            let u = root.appendingPathComponent(n)
+            fm.createFile(atPath: u.path, contents: Data(bytes))
+            try? fm.setAttributes([.modificationDate: old, .creationDate: old], ofItemAtPath: u.path)
+        }
         fm.createFile(atPath: proj.appendingPathComponent("IMG_1.jpg").path, contents: Data("x".utf8))
         try? fm.setAttributes([.modificationDate: old], ofItemAtPath: proj.appendingPathComponent("IMG_1.jpg").path)
         var c = Renamer.collect(root: root, recursive: true)
@@ -213,7 +220,9 @@ enum SelfTest {
                         "IMG_20240315_103215.jpg": "Foto 2024-03.jpg",
                         "Contratto affitto 2023-01.pdf": "Contratto affitto 2023-01.pdf",
                         "[Enel] Bolletta luce 2024-07 saldo.pdf": "[Enel] Bolletta luce 2024-07 saldo.pdf",
-                        "[Enel] Bolletta luce 2024-07.pdf": "[Enel] Bolletta luce 2024-07.pdf"]
+                        "[Enel] Bolletta luce 2024-07.pdf": "[Enel] Bolletta luce 2024-07.pdf",
+                        "Ginevra - CI Fronte": "Ginevra - CI Fronte 2023-01.jpg"]
+        if got["appunti senza tipo"] != nil { fail("file senza estensione e di tipo sconosciuto non saltato") }
         for (k, v) in expected where got[k] != v { fail("\(k) → \(got[k] ?? "nil"), atteso \(v)") }
         var withDopo = c.files.first { $0.name == "CONTRATTO AFFITTO.docx" }!
         withDopo.dopo = "Saldo"
@@ -223,7 +232,7 @@ enum SelfTest {
         if !r.failed.isEmpty { fail("non rinominati: \(r.failed.map { $0.reason })") }
         for e in r.moved where !fm.fileExists(atPath: e.trashPath) { fail("manca \(e.trashPath)") }
         for e in r.moved { if let err = Cleaner.restore(e) { fail("ripristino: \(err)") } }
-        for n in names where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("non ripristinato \(n)") }
+        for n in names + ["Ginevra - CI Fronte"] where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("non ripristinato \(n)") }
         if Renamer.refusal(forRoot: Safety.home) == nil || Renamer.refusal(forRoot: URL(fileURLWithPath: "/Applications")) == nil
             || Renamer.refusal(forRoot: Safety.home.appendingPathComponent("Library/Mobile Documents")) == nil { fail("cartelle protette") }
         try? fm.removeItem(at: root)
