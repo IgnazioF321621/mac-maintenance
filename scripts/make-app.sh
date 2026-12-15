@@ -3,13 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release --arch arm64
-BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
+swift build -c release --arch arm64 --arch x86_64
+BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 
 APP="build/Neatnik.app"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/MacPulizia" "$APP/Contents/MacOS/MacPulizia"
+echo "Architetture: $(lipo -archs "$APP/Contents/MacOS/MacPulizia")"
+lipo -archs "$APP/Contents/MacOS/MacPulizia" | grep -q arm64 || { echo "ERRORE: manca la versione per Mac M1"; exit 1; }
 cp Support/Info.plist "$APP/Contents/Info.plist"
 # Icona: dal disegno 1024×1024 si generano tutte le misure richieste da macOS.
 if [ -f Support/AppIcon-1024.png ]; then
