@@ -1,0 +1,387 @@
+import Foundation
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+/// Icone personalizzate per le cartelle: colore, simbolo, emoji o una propria immagine.
+enum FolderIcons {
+    enum Overlay: String, CaseIterable, Identifiable {
+        case none = "Solo colore", symbol = "Simbolo", emoji = "Emoji", image = "Immagine"
+        var id: String { rawValue }
+    }
+
+    struct Design {
+        var color: NSColor = NSColor(calibratedRed: 0.85, green: 0.47, blue: 0.34, alpha: 1)
+        var overlay: Overlay = .symbol
+        var symbol = "doc.text.fill"
+        var emoji = "🧾"
+        var image: NSImage?
+    }
+
+    static let symbols = [
+        "doc.text.fill", "eurosign.circle.fill", "creditcard.fill", "house.fill", "car.fill", "heart.fill",
+        "cross.case.fill", "figure.run", "briefcase.fill", "building.2.fill", "graduationcap.fill", "book.fill",
+        "airplane", "photo.fill", "film.fill", "music.note", "gamecontroller.fill", "laptopcomputer",
+        "star.fill", "lightbulb.fill", "person.fill", "person.2.fill", "cart.fill", "gift.fill",
+        "leaf.fill", "pawprint.fill", "hammer.fill", "wrench.and.screwdriver.fill", "chart.bar.fill", "tray.full.fill",
+        "archivebox.fill", "lock.fill", "bolt.fill", "drop.fill", "flame.fill", "globe.europe.africa.fill",
+    ]
+
+    static let emojis = ["🧾", "💶", "🏠", "🚗", "❤️", "🩺", "💪", "💼", "🎓", "📚", "✈️", "📷", "🎬", "🎵", "💡", "⭐️", "👨‍👩‍👧", "🛒", "🎁", "🌱", "🐾", "🔧", "📊", "🔒"]
+
+    static let palette: [NSColor] = [
+        NSColor(calibratedRed: 0.85, green: 0.47, blue: 0.34, alpha: 1), NSColor(calibratedRed: 0.90, green: 0.30, blue: 0.30, alpha: 1),
+        NSColor(calibratedRed: 0.95, green: 0.65, blue: 0.20, alpha: 1), NSColor(calibratedRed: 0.95, green: 0.82, blue: 0.25, alpha: 1),
+        NSColor(calibratedRed: 0.35, green: 0.72, blue: 0.40, alpha: 1), NSColor(calibratedRed: 0.20, green: 0.62, blue: 0.62, alpha: 1),
+        NSColor(calibratedRed: 0.30, green: 0.55, blue: 0.90, alpha: 1), NSColor(calibratedRed: 0.40, green: 0.36, blue: 0.82, alpha: 1),
+        NSColor(calibratedRed: 0.70, green: 0.40, blue: 0.80, alpha: 1), NSColor(calibratedRed: 0.90, green: 0.45, blue: 0.65, alpha: 1),
+        NSColor(calibratedRed: 0.55, green: 0.45, blue: 0.38, alpha: 1), NSColor(calibratedRed: 0.45, green: 0.48, blue: 0.52, alpha: 1),
+    ]
+
+    /// Disegna l'icona: cartella di macOS colorata, con sopra simbolo, emoji o immagine.
+    static func render(_ d: Design, size: CGFloat = 512) -> NSImage {
+        let base = NSWorkspace.shared.icon(for: .folder)
+        let img = NSImage(size: NSSize(width: size, height: size))
+        img.lockFocus()
+        defer { img.unlockFocus() }
+        let rect = NSRect(x: 0, y: 0, width: size, height: size)
+        base.draw(in: rect)
+        // Colore: tinta che mantiene le ombre della cartella originale.
+        d.color.withAlphaComponent(1).set()
+        rect.fill(using: .color)
+        d.color.withAlphaComponent(0.45).set()
+        rect.fill(using: .multiply)
+        // Il colore resta solo dove c'è la cartella.
+        base.draw(in: rect, from: .zero, operation: .destinationIn, fraction: 1)
+
+        let body = NSRect(x: size * 0.22, y: size * 0.20, width: size * 0.56, height: size * 0.42)
+        switch d.overlay {
+        case .none:
+            break
+        case .symbol:
+            let cfg = NSImage.SymbolConfiguration(pointSize: size * 0.30, weight: .semibold)
+                .applying(.init(paletteColors: [darker(d.color, by: 0.45)]))
+            if let s = NSImage(systemSymbolName: d.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+                let r = fit(s.size, in: body.insetBy(dx: size * 0.04, dy: size * 0.02))
+                s.draw(in: r, from: .zero, operation: .sourceOver, fraction: 0.9)
+            }
+        case .emoji:
+            let font = NSFont.systemFont(ofSize: size * 0.30)
+            let str = NSAttributedString(string: String(d.emoji.prefix(2)), attributes: [.font: font])
+            let sz = str.size()
+            str.draw(at: NSPoint(x: body.midX - sz.width / 2, y: body.midY - sz.height / 2))
+        case .image:
+            if let pic = d.image {
+                let frame = body.insetBy(dx: size * 0.01, dy: size * 0.01)
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(roundedRect: frame, xRadius: size * 0.03, yRadius: size * 0.03).addClip()
+                pic.draw(in: fill(pic.size, in: frame), from: .zero, operation: .sourceOver, fraction: 1)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        return img
+    }
+
+    static func darker(_ c: NSColor, by f: CGFloat) -> NSColor {
+        let rgb = c.usingColorSpace(.deviceRGB) ?? c
+        return NSColor(deviceRed: rgb.redComponent * (1 - f), green: rgb.greenComponent * (1 - f), blue: rgb.blueComponent * (1 - f), alpha: 1)
+    }
+
+    static func fit(_ s: NSSize, in r: NSRect) -> NSRect {
+        guard s.width > 0, s.height > 0 else { return r }
+        let k = min(r.width / s.width, r.height / s.height)
+        let w = s.width * k, h = s.height * k
+        return NSRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h)
+    }
+
+    static func fill(_ s: NSSize, in r: NSRect) -> NSRect {
+        guard s.width > 0, s.height > 0 else { return r }
+        let k = max(r.width / s.width, r.height / s.height)
+        let w = s.width * k, h = s.height * k
+        return NSRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h)
+    }
+
+    // MARK: Sicurezza
+
+    static func refusal(_ url: URL) -> String? {
+        let p = url.standardizedFileURL.path
+        let home = Safety.home.path
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: p, isDirectory: &isDir), isDir.boolValue else { return "Non è una cartella" }
+        if p == "/" || p == home { return "Cartella principale del Mac: non si tocca" }
+        if Safety.isProtected(url) { return "Cartella di sistema o di un'app: non si tocca" }
+        if !p.hasPrefix(home + "/") && !p.hasPrefix("/Volumes/") { return "Fuori dalla tua cartella Inizio" }
+        if p.hasPrefix(home + "/Library/") && !p.hasPrefix(Safety.iCloudDrive.path) { return "Libreria di macOS: non si tocca" }
+        if p.hasPrefix(home + "/Applications") || p.hasSuffix(".app") { return "Cartella di app: non si tocca" }
+        if (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) == true { return "È un pacchetto, non una cartella" }
+        return nil
+    }
+
+    // MARK: Elenco delle cartelle personalizzate
+
+    struct Record: Codable, Hashable { let path: String; let date: Date }
+
+    static var recordURL: URL {
+        Safety.home.appendingPathComponent("Library/Application Support/Pulizia Mac/icone-cartelle.json")
+    }
+
+    static func loadRecords() -> [Record] {
+        guard let data = try? Data(contentsOf: recordURL) else { return [] }
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        return ((try? dec.decode([Record].self, from: data)) ?? []).filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static func saveRecords(_ r: [Record]) {
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        try? FileManager.default.createDirectory(at: recordURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? enc.encode(r).write(to: recordURL, options: .atomic)
+    }
+
+    /// Mette l'icona. nil = riuscito.
+    static func apply(_ image: NSImage?, to url: URL) -> String? {
+        if let r = refusal(url) { return r }
+        return NSWorkspace.shared.setIcon(image, forFile: url.path, options: []) ? nil : "macOS non ha permesso di cambiare l'icona"
+    }
+
+    static func inICloud(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isUbiquitousItemKey]).isUbiquitousItem) == true
+            || url.path.hasPrefix(Safety.iCloudDrive.path)
+    }
+}
+
+// MARK: - Vista
+
+struct FolderIconsView: View {
+    @State private var design = FolderIcons.Design()
+    @State private var folders: [URL] = []
+    @State private var records: [FolderIcons.Record] = FolderIcons.loadRecords()
+    @State private var message: String?
+    @State private var tick = 0
+
+    private var suggestions: [URL] {
+        let docs = OrgFolder.documents.url
+        let items = (try? FileManager.default.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        return items.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true && FolderIcons.refusal($0) == nil }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            .prefix(16).map { $0 }
+    }
+
+    var body: some View {
+        LazyList {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                HStack(alignment: .top, spacing: 20) {
+                    previewPane
+                    editor
+                }
+                if let message {
+                    InfoBox(icon: "info.circle", text: message, tint: message.contains("Non") || message.contains("non ") ? .orange : .green)
+                }
+                foldersPane
+                if !records.isEmpty { recordsPane }
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "folder.fill.badge.gearshape").font(.system(size: 32)).foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Icone delle cartelle").font(.title2.bold()).foregroundStyle(.white)
+                Text("Dai a ogni cartella un colore e un simbolo, un'emoji o una tua immagine. Si torna all'icona normale quando vuoi.")
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            Spacer()
+        }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(
+            colors: [Color(red: 0.95, green: 0.60, blue: 0.25), Color(red: 0.85, green: 0.35, blue: 0.55)],
+            startPoint: .topLeading, endPoint: .bottomTrailing)))
+    }
+
+    private var previewPane: some View {
+        VStack(spacing: 8) {
+            Image(nsImage: FolderIcons.render(design, size: 256))
+                .resizable()
+                .frame(width: 200, height: 200)
+                .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+                .id(tick)
+                .transition(.scale.combined(with: .opacity))
+            Text(folders.isEmpty ? "Anteprima" : (folders.count == 1 ? folders[0].lastPathComponent : "\(folders.count) cartelle"))
+                .font(.headline).lineLimit(1)
+        }
+        .frame(width: 220)
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Colore").font(.headline)
+            HStack(spacing: 8) {
+                ForEach(Array(FolderIcons.palette.enumerated()), id: \.offset) { _, c in
+                    Circle().fill(Color(nsColor: c)).frame(width: 24, height: 24)
+                        .overlay(Circle().stroke(Color.primary.opacity(c == design.color ? 0.8 : 0), lineWidth: 2))
+                        .onTapGesture { update { design.color = c } }
+                }
+                ColorPicker("", selection: Binding(get: { Color(nsColor: design.color) },
+                                                   set: { c in update { design.color = NSColor(c) } }))
+                    .labelsHidden()
+            }
+            Picker("Sopra la cartella", selection: Binding(get: { design.overlay }, set: { v in update { design.overlay = v } })) {
+                ForEach(FolderIcons.Overlay.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 420)
+            switch design.overlay {
+            case .none:
+                EmptyView()
+            case .symbol:
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 12), spacing: 6) {
+                    ForEach(FolderIcons.symbols, id: \.self) { s in
+                        Image(systemName: s).font(.system(size: 16))
+                            .frame(width: 32, height: 32)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(s == design.symbol ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.08)))
+                            .onTapGesture { update { design.symbol = s } }
+                    }
+                }
+            case .emoji:
+                HStack {
+                    TextField("Emoji", text: Binding(get: { design.emoji }, set: { v in update { design.emoji = v } }))
+                        .textFieldStyle(.roundedBorder).frame(width: 70)
+                    Text("oppure:").foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 12), spacing: 6) {
+                    ForEach(FolderIcons.emojis, id: \.self) { e in
+                        Text(e).font(.system(size: 20)).frame(width: 32, height: 32)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(e == design.emoji ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.08)))
+                            .onTapGesture { update { design.emoji = e } }
+                    }
+                }
+            case .image:
+                HStack {
+                    Button("Scegli un'immagine (JPEG, PNG, HEIC)…") { pickImage() }
+                    if design.image != nil { Text("Immagine pronta").foregroundStyle(.green) }
+                }
+            }
+        }
+    }
+
+    private var foldersPane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Cartelle").font(.title3.bold())
+                Spacer()
+                Button("Scegli cartelle…") { pickFolders() }
+                Button("Ripristina icona normale") { reset(folders) }.disabled(folders.isEmpty)
+                Button {
+                    applyAll()
+                } label: { Label(folders.isEmpty ? "Applica" : "Applica a \(folders.count) cartell\(folders.count == 1 ? "a" : "e")", systemImage: "paintbrush.fill") }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(folders.isEmpty)
+            }
+            if !suggestions.isEmpty {
+                Text("Le tue cartelle in Documenti (clicca per sceglierle):").font(.caption).foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                    ForEach(suggestions, id: \.self) { u in
+                        let on = folders.contains(u)
+                        HStack(spacing: 6) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: u.path)).resizable().frame(width: 22, height: 22)
+                            Text(u.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 0)
+                            if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+                        }
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.06)))
+                        .onTapGesture { if on { folders.removeAll { $0 == u } } else { folders.append(u) } }
+                        .id("\(u.path)-\(tick)")
+                    }
+                }
+            }
+            ForEach(folders.filter { !suggestions.contains($0) }, id: \.self) { u in
+                HStack {
+                    Image(systemName: "folder").foregroundStyle(.secondary)
+                    Text(Fmt.shortPath(u)).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button { folders.removeAll { $0 == u } } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless)
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private var recordsPane: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Cartelle con icona personalizzata (\(records.count))").font(.title3.bold())
+            ForEach(records, id: \.self) { r in
+                let u = URL(fileURLWithPath: r.path)
+                HStack(spacing: 10) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: r.path)).resizable().frame(width: 28, height: 28)
+                        .id("\(r.path)-\(tick)")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(u.lastPathComponent)
+                        Text(Fmt.shortPath(u.deletingLastPathComponent())).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Ripristina") { reset([u]) }.controlSize(.small)
+                    RevealButton(url: u)
+                }
+            }
+        }
+        .padding(.top, 10)
+    }
+
+    // MARK: Azioni
+
+    private func update(_ change: () -> Void) {
+        change()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { tick += 1 }
+    }
+
+    private func pickFolders() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.allowsMultipleSelection = true
+        p.prompt = "Scegli"
+        guard p.runModal() == .OK else { return }
+        var refused: [String] = []
+        for u in p.urls.map({ $0.standardizedFileURL }) {
+            if let why = FolderIcons.refusal(u) { refused.append("\(u.lastPathComponent): \(why)") } else if !folders.contains(u) { folders.append(u) }
+        }
+        message = refused.isEmpty ? nil : "Non posso cambiare: " + refused.joined(separator: "; ")
+    }
+
+    private func pickImage() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.jpeg, .png, .heic, .tiff, .image]
+        guard p.runModal() == .OK, let u = p.url, let img = NSImage(contentsOf: u) else { return }
+        update { design.image = img }
+    }
+
+    private func applyAll() {
+        let icon = FolderIcons.render(design, size: 1024)
+        var ok = 0
+        var errors: [String] = []
+        for u in folders {
+            if let e = FolderIcons.apply(icon, to: u) { errors.append("\(u.lastPathComponent): \(e)"); continue }
+            ok += 1
+            records.removeAll { $0.path == u.path }
+            records.insert(FolderIcons.Record(path: u.path, date: Date()), at: 0)
+        }
+        FolderIcons.saveRecords(records)
+        let cloud = folders.contains(where: FolderIcons.inICloud)
+        message = "Icona applicata a \(ok) cartell\(ok == 1 ? "a" : "e")." + (errors.isEmpty ? "" : " Non riuscito: " + errors.joined(separator: "; ")) +
+            (cloud ? " Nota: per le cartelle in iCloud l'icona resta su questo Mac, ma sugli altri dispositivi potresti vedere la cartella normale." : "")
+        withAnimation { tick += 1 }
+    }
+
+    private func reset(_ urls: [URL]) {
+        var ok = 0
+        for u in urls where FolderIcons.apply(nil, to: u) == nil {
+            ok += 1
+            records.removeAll { $0.path == u.path }
+        }
+        FolderIcons.saveRecords(records)
+        message = "Icona normale rimessa a \(ok) cartell\(ok == 1 ? "a" : "e")."
+        withAnimation { tick += 1 }
+    }
+}

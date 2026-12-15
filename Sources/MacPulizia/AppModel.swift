@@ -192,6 +192,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Controlla l'ultimo backup di Time Machine (per la pagina Salute del Mac).
+    func checkBackup() {
+        Task.detached {
+            let date = TimeMachine.latestBackupDate()
+            await MainActor.run { [weak self] in
+                self?.lastBackup = date
+                self?.backupChecked = true
+            }
+        }
+    }
+
     func startCleanup() {
         guard !isCleaning, duplicateViolations.isEmpty else { return }
         let items = selectedItems

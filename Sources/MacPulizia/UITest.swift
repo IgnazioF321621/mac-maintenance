@@ -78,6 +78,9 @@ enum UITest {
 
         let views: [(String, AnyView)] = [
             ("Rinomina", AnyView(RenameView(ren: model.renamer))),
+            ("Salute del Mac", AnyView(HealthView())),
+            ("App all'avvio", AnyView(StartupView())),
+            ("Icone cartelle", AnyView(FolderIconsView())),
             ("Organizza", AnyView(OrganizeView(org: model.organizer))),
             ("Comprimi", AnyView(CompressView(comp: model.compressor))),
             ("Doppioni", AnyView(DuplicatesView())),

@@ -62,7 +62,12 @@ Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in qu
 4. Con la matita correggi descrizione ed ente; togli la spunta ai file da lasciare come sono. Poi **Rinomina**.
 5. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**. File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.
 
-### 8. Ridurre le dimensioni dei file (sezione «Comprimi»)
+### 8. Salute del Mac, App all'avvio, Icone cartelle
+- **Salute del Mac**: spazio libero, ultimo backup di Time Machine, batteria (carica, cicli, capacità rispetto a quella originale), aggiornamenti di macOS in attesa (pulsante **Controlla ora**), giorni dall'ultimo riavvio. Le cose da guardare sono in arancione. Solo lettura.
+- **App all'avvio**: i programmi che partono da soli, con quelli sempre attivi o rimasti senza app in cima. **Disattiva** li ferma e mette il loro file di avvio nel Cestino (si rimette da Cronologia). Quelli di sistema si gestiscono da Impostazioni (pulsante **Impostazioni**).
+- **Icone cartelle**: scegli le cartelle (le tue di Documenti sono già in elenco), un colore e un simbolo, un'emoji o una tua immagine, poi **Applica**. **Ripristina icona normale** la toglie. Le cartelle di sistema e delle app non si toccano. Nelle cartelle sincronizzate con iCloud l'icona resta su questo Mac ma potrebbe non vedersi sugli altri dispositivi.
+
+### 9. Ridurre le dimensioni dei file (sezione «Comprimi»)
 1. Clicca **Cerca file da comprimere**: l'app cerca video, foto JPEG, immagini TIFF/BMP e audio WAV/AIFF pesanti nella cartella Inizio e in iCloud Drive (solo i file già scaricati). Legge soltanto.
 2. Ogni gruppo ha un'etichetta: **Senza perdita** (il file resta identico, l'app lo controlla bit per bit) oppure **Perdita invisibile** (video in HEVC e foto in HEIC: il file cambia ma a occhio non si nota). Accanto a ogni file vedi il peso attuale e quello stimato.
 3. Per video e foto clicca **Anteprima** per confrontare originale e versione compressa.

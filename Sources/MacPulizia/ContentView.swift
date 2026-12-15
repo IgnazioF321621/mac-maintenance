@@ -2,14 +2,17 @@ import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     case overview = "Panoramica"
+    case health = "Salute del Mac"
     case duplicates = "Doppioni"
     case large = "File grandi e vecchi"
     case caches = "Cache e residui"
     case apps = "App"
+    case startup = "App all'avvio"
     case photos = "Foto"
     case organize = "Organizza"
     case compress = "Comprimi"
     case rename = "Rinomina"
+    case folderIcons = "Icone cartelle"
     case history = "Cronologia e ripristino"
     case safety = "Sicurezza e permessi"
 
@@ -26,6 +29,9 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .organize: return "folder.badge.gearshape"
         case .compress: return "arrow.down.right.and.arrow.up.left"
         case .rename: return "character.cursor.ibeam"
+        case .health: return "heart.text.square"
+        case .startup: return "power.circle"
+        case .folderIcons: return "paintpalette"
         case .history: return "clock.arrow.circlepath"
         case .safety: return "lock.shield"
         }
@@ -98,6 +104,9 @@ struct ContentView: View {
         case .organize: OrganizeView(org: model.organizer)
         case .compress: CompressView(comp: model.compressor)
         case .rename: RenameView(ren: model.renamer)
+        case .health: HealthView()
+        case .startup: StartupView()
+        case .folderIcons: FolderIconsView()
         case .history: HistoryView()
         case .safety: SafetyView()
         }

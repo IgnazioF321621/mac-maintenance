@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct PuliziaMacApp: App {
     @StateObject private var model = AppModel()
@@ -112,6 +113,7 @@ enum SelfTest {
         archiveTest()
         compressTest()
         renameTest()
+        extrasTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -137,6 +139,41 @@ enum SelfTest {
             print("Protetto: \(u.path) → \(why)")
         }
         print("OK")
+    }
+
+    /// Salute del Mac, app all'avvio e icone delle cartelle.
+    static func extrasTest() {
+        let fm = FileManager.default
+        let b = Health.battery()
+        print("Salute: macOS \(Health.macOSVersion), batteria \(b.map { "\($0.percent)%" } ?? "assente"), riavvio \(Health.uptimeDays) giorni fa, aggiornamenti in memoria \(Health.cachedUpdates().items.count)")
+        let items = Startup.scan()
+        print("App all'avvio: \(items.count) (\(items.prefix(5).map { "\($0.owner): \($0.impact.text)" }.joined(separator: ", ")))")
+        if items.contains(where: { $0.label.hasPrefix("com.apple.") }) { print("ERRORE: elementi Apple nell'elenco di avvio"); exit(1) }
+        let fake = StartupItem(plist: URL(fileURLWithPath: "/Library/LaunchDaemons/x.plist"), label: "x", program: "", owner: "x", appURL: nil,
+                               keepAlive: false, runAtLoad: true, interval: nil, missing: false, userLevel: false, daemon: true)
+        if case .success = Startup.disable(fake, operationID: UUID()) { print("ERRORE: disattivato un servizio di sistema"); exit(1) }
+
+        let dir = Safety.home.appendingPathComponent("Documents/icone-test", isDirectory: true)
+        try? fm.removeItem(at: dir)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var d = FolderIcons.Design()
+        for o in FolderIcons.Overlay.allCases {
+            d.overlay = o
+            if o == .image { d.image = NSWorkspace.shared.icon(forFile: "/System/Applications/Calculator.app") }
+            let img = FolderIcons.render(d, size: 256)
+            guard img.size.width == 256, img.tiffRepresentation != nil else { print("ERRORE: icona \(o.rawValue)"); exit(1) }
+        }
+        if let e = FolderIcons.apply(FolderIcons.render(d, size: 1024), to: dir) { print("ERRORE: icona non applicata: \(e)"); exit(1) }
+        let iconFile = dir.appendingPathComponent("Icon\r").path
+        guard fm.fileExists(atPath: iconFile) else { print("ERRORE: icona personalizzata non trovata"); exit(1) }
+        if let e = FolderIcons.apply(nil, to: dir) { print("ERRORE: ripristino icona: \(e)"); exit(1) }
+        if fm.fileExists(atPath: iconFile) { print("ERRORE: icona non rimossa"); exit(1) }
+        for bad in [Safety.home, URL(fileURLWithPath: "/System"), URL(fileURLWithPath: "/Applications"),
+                    Safety.home.appendingPathComponent("Library/Preferences")] where FolderIcons.refusal(bad) == nil {
+            print("ERRORE: icone, cartella non protetta \(bad.path)"); exit(1)
+        }
+        try? fm.removeItem(at: dir)
+        print("Icone cartelle ok: 4 stili disegnati, applicata e tolta")
     }
 
     /// Rinomina: date dal nome, pulizia, nomi unici, cartelle di progetti saltate, rinomina e ripristino.
