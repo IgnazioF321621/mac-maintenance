@@ -118,10 +118,10 @@ final class RenameModel: ObservableObject {
 
     // MARK: Claude in chat
 
-    static var inventoryURL: URL { ChatHandoff.folder.appendingPathComponent("inventario-rinomina.json") }
-    static var proposalURL: URL { ChatHandoff.folder.appendingPathComponent("proposta-rinomina.json") }
+    nonisolated static var inventoryURL: URL { ChatHandoff.folder.appendingPathComponent("inventario-rinomina.json") }
+    nonisolated static var proposalURL: URL { ChatHandoff.folder.appendingPathComponent("proposta-rinomina.json") }
 
-    static let instructions = """
+    nonisolated static let instructions = """
     ISTRUZIONI PER CLAUDE (rinomina)
     Per ogni file dell'elenco proponi:
     - "descrizione": breve e chiara in italiano, prima il tipo di documento e poi il dettaglio (2-6 parole),

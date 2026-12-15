@@ -71,12 +71,7 @@ enum UITest {
 
         // Rinomina: molti file finti.
         let rn = model.renamer
-        rn.files = (0..<400).map { i in
-            RenFile(id: i, url: base.appendingPathComponent(["scan000\(i).pdf", "IMG_\(4000 + i).jpg", "fattura enel \(i).pdf"][i % 3]),
-                    rel: ["scan000\(i).pdf", "Bollette/IMG_\(4000 + i).jpg", "fattura enel \(i).pdf"][i % 3], size: 100_000, kind: "Documenti",
-                    date: Date(timeIntervalSince1970: 1_772_000_000 + Double(i) * 86_400), dateSource: ["dal nome", "dalla foto", "dal PDF"][i % 3],
-                    desc: ["Documento", "Foto", "Bolletta luce"][i % 3], ente: i % 3 == 2 ? "Enel" : "", byClaude: i % 5 == 0, include: i % 7 != 0)
-        }
+        rn.files = (0..<400).map { fakeRen($0, base: base) }
         rn.refreshNames()
         rn.phase = .ready
         rn.skipped = 12
@@ -186,6 +181,21 @@ enum UITest {
         try? FileManager.default.removeItem(at: clip)
         print("UI ok: Anteprima compressione")
         print("UI OK")
+    }
+
+    static func fakeRen(_ i: Int, base: URL) -> RenFile {
+        let k = i % 3
+        let names: [String] = ["scan000\(i).pdf", "IMG_\(4000 + i).jpg", "fattura enel \(i).pdf"]
+        let rels: [String] = [names[0], "Bollette/" + names[1], names[2]]
+        let sources: [String] = ["dal nome", "dalla foto", "dal PDF"]
+        let descs: [String] = ["Documento", "Foto", "Bolletta luce"]
+        let date = Date(timeIntervalSince1970: 1_772_000_000 + Double(i) * 86_400)
+        var f = RenFile(id: i, url: base.appendingPathComponent(names[k]), rel: rels[k], size: 100_000,
+                        kind: "Documenti", date: date, dateSource: sources[k], desc: descs[k])
+        f.ente = k == 2 ? "Enel" : ""
+        f.byClaude = i % 5 == 0
+        f.include = i % 7 != 0
+        return f
     }
 
     /// Salva un'immagine della finestra (per controllare l'aspetto).
