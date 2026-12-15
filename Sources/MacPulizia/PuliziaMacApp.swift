@@ -111,6 +111,7 @@ enum SelfTest {
 
         archiveTest()
         compressTest()
+        renameTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -136,6 +137,54 @@ enum SelfTest {
             print("Protetto: \(u.path) → \(why)")
         }
         print("OK")
+    }
+
+    /// Rinomina: date dal nome, pulizia, nomi unici, cartelle di progetti saltate, rinomina e ripristino.
+    static func renameTest() {
+        let fm = FileManager.default
+        func fail(_ s: String) -> Never { print("ERRORE rinomina: \(s)"); exit(1) }
+        for (stem, exp) in [("Istantanea 2024-03-15 alle 10.32.15", "Schermata"), ("IMG_20240315_103215", "Foto"),
+                            ("Copia di fattura_enel 15.03.24 (1)", "Fattura enel"), ("scan0003 referto", "Documento referto")] {
+            let p = Renamer.parse(stem: stem)
+            let d = Renamer.describe(p.rest, ext: "pdf")
+            print("Rinomina: «\(stem)» → data \(p.date.map { Renamer.dayFormat.string(from: $0) } ?? "-"), «\(d)»")
+            if exp != "Documento referto" && p.date.map({ Renamer.dayFormat.string(from: $0) }) != "2024-03-15" { fail("data di \(stem)") }
+            if d != exp && !(exp == "Foto" && d == "Documento") { fail("descrizione di \(stem): \(d)") }
+        }
+        let root = Safety.home.appendingPathComponent("Documents/rinomina-test", isDirectory: true)
+        try? fm.removeItem(at: root)
+        let proj = root.appendingPathComponent("progetto", isDirectory: true)
+        try? fm.createDirectory(at: proj.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        let old = Date(timeIntervalSince1970: 1_673_308_800) // 2023-01-10
+        let names = ["IMG_20240315_103215.jpg", "Copia di fattura_enel 15.03.24 (1).PDF", "CONTRATTO AFFITTO.docx",
+                     "Contratto affitto 2023-01.pdf", "Screenshot 2024-03-15 at 10.32.15.png", "uno.md", "Uno (1).MD"]
+        for n in names {
+            let u = root.appendingPathComponent(n)
+            fm.createFile(atPath: u.path, contents: Data(n.utf8))
+            try? fm.setAttributes([.modificationDate: old, .creationDate: old], ofItemAtPath: u.path)
+        }
+        fm.createFile(atPath: proj.appendingPathComponent("IMG_1.jpg").path, contents: Data("x".utf8))
+        try? fm.setAttributes([.modificationDate: old], ofItemAtPath: proj.appendingPathComponent("IMG_1.jpg").path)
+        var c = Renamer.collect(root: root, recursive: true)
+        if c.files.contains(where: { $0.url.path.contains("/progetto/") }) { fail("cartella di progetto non saltata") }
+        Renamer.assignNames(&c.files, style: .enteFirst)
+        let got = Dictionary(uniqueKeysWithValues: c.files.map { ($0.name, $0.newName) })
+        print("Nuovi nomi: \(got.sorted { $0.key < $1.key }.map { "\($0.key) → \($0.value)" }.joined(separator: " | "))")
+        let expected = ["Copia di fattura_enel 15.03.24 (1).PDF": "[Enel] Fattura 2024-03.pdf",
+                        "CONTRATTO AFFITTO.docx": "Contratto affitto 2023-01.docx",
+                        "Screenshot 2024-03-15 at 10.32.15.png": "Schermata 2024-03.png",
+                        "IMG_20240315_103215.jpg": "Foto 2024-03.jpg"]
+        for (k, v) in expected where got[k] != v { fail("\(k) → \(got[k] ?? "nil"), atteso \(v)") }
+        if got["uno.md"] == got["Uno (1).MD"] { fail("due file con lo stesso nome nuovo") }
+        let r = Renamer.apply(c.files.filter { !$0.unchanged }, operationID: UUID()) { _, _ in }
+        if !r.failed.isEmpty { fail("non rinominati: \(r.failed.map { $0.reason })") }
+        for e in r.moved where !fm.fileExists(atPath: e.trashPath) { fail("manca \(e.trashPath)") }
+        for e in r.moved { if let err = Cleaner.restore(e) { fail("ripristino: \(err)") } }
+        for n in names where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("non ripristinato \(n)") }
+        if Renamer.refusal(forRoot: Safety.home) == nil || Renamer.refusal(forRoot: URL(fileURLWithPath: "/Applications")) == nil
+            || Renamer.refusal(forRoot: Safety.home.appendingPathComponent("Library/Mobile Documents")) == nil { fail("cartelle protette") }
+        try? fm.removeItem(at: root)
+        print("Rinomina ok: \(r.moved.count) file rinominati e ripristinati")
     }
 
     /// Archivio unico: raccolta dalle tre cartelle, file simili, proposta v2, spostamento in Documenti e ripristino.

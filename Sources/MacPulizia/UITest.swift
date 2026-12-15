@@ -69,7 +69,20 @@ enum UITest {
         comp.summary = CompressModel.Summary(done: 3, saved: 1_200_000_000, failed: [("vecchio.mov", "Il file è cambiato dopo la ricerca")])
         comp.phase = .ready
 
+        // Rinomina: molti file finti.
+        let rn = model.renamer
+        rn.files = (0..<400).map { i in
+            RenFile(id: i, url: base.appendingPathComponent(["scan000\(i).pdf", "IMG_\(4000 + i).jpg", "fattura enel \(i).pdf"][i % 3]),
+                    rel: ["scan000\(i).pdf", "Bollette/IMG_\(4000 + i).jpg", "fattura enel \(i).pdf"][i % 3], size: 100_000, kind: "Documenti",
+                    date: Date(timeIntervalSince1970: 1_772_000_000 + Double(i) * 86_400), dateSource: ["dal nome", "dalla foto", "dal PDF"][i % 3],
+                    desc: ["Documento", "Foto", "Bolletta luce"][i % 3], ente: i % 3 == 2 ? "Enel" : "", byClaude: i % 5 == 0, include: i % 7 != 0)
+        }
+        rn.refreshNames()
+        rn.phase = .ready
+        rn.skipped = 12
+
         let views: [(String, AnyView)] = [
+            ("Rinomina", AnyView(RenameView(ren: model.renamer))),
             ("Organizza", AnyView(OrganizeView(org: model.organizer))),
             ("Comprimi", AnyView(CompressView(comp: model.compressor))),
             ("Doppioni", AnyView(DuplicatesView())),

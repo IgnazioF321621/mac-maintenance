@@ -12,6 +12,7 @@ struct HistoryView: View {
 
     static func label(_ entries: [LogEntry]) -> String {
         if entries.contains(where: { $0.category == "Riordino" }) { return "Riordino" }
+        if entries.contains(where: { $0.category == "Rinomina" }) { return "Rinomina" }
         if entries.contains(where: { $0.category == CleanupCategory.compressed.rawValue }) { return "Compressione" }
         return "Pulizia"
     }
@@ -32,10 +33,11 @@ struct HistoryView: View {
                 Section {
                     ForEach(op.entries) { entry in
                         HStack(spacing: 10) {
-                            Image(systemName: entry.restored ? "arrow.uturn.backward.circle.fill" : "trash")
+                            Image(systemName: entry.restored ? "arrow.uturn.backward.circle.fill" : (entry.category == "Rinomina" ? "pencil" : "trash"))
                                 .foregroundStyle(entry.restored ? Color.green : Color.secondary)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.name).lineLimit(1).truncationMode(.middle)
+                                Text(entry.category == "Rinomina" ? "\(entry.name) → \((entry.trashPath as NSString).lastPathComponent)" : entry.name)
+                                    .lineLimit(1).truncationMode(.middle)
                                 Text("\(entry.category)\(entry.newSize.map { " · ora pesa \(Fmt.bytes($0))" } ?? "") · era in \(Fmt.shortPath(URL(fileURLWithPath: entry.originalPath).deletingLastPathComponent()))")
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }

@@ -9,6 +9,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     case photos = "Foto"
     case organize = "Organizza"
     case compress = "Comprimi"
+    case rename = "Rinomina"
     case history = "Cronologia e ripristino"
     case safety = "Sicurezza e permessi"
 
@@ -24,6 +25,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .photos: return "photo.on.rectangle"
         case .organize: return "folder.badge.gearshape"
         case .compress: return "arrow.down.right.and.arrow.up.left"
+        case .rename: return "character.cursor.ibeam"
         case .history: return "clock.arrow.circlepath"
         case .safety: return "lock.shield"
         }
@@ -95,6 +97,7 @@ struct ContentView: View {
         case .photos: PhotosView()
         case .organize: OrganizeView(org: model.organizer)
         case .compress: CompressView(comp: model.compressor)
+        case .rename: RenameView(ren: model.renamer)
         case .history: HistoryView()
         case .safety: SafetyView()
         }

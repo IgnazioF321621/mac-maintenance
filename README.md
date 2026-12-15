@@ -55,7 +55,14 @@ Dalle volte successive si apre normalmente con un doppio clic.
 
 Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in quel caso le sottocartelle si creano dentro la cartella stessa.
 
-### 7. Ridurre le dimensioni dei file (sezione «Comprimi»)
+### 7. Rinominare i file con un criterio unico (sezione «Rinomina»)
+1. Scegli **Download**, **Scrivania**, **Documenti** oppure **Altra cartella o file…** (puoi scegliere anche solo alcuni file). Se vuoi, attiva **Anche le sottocartelle**.
+2. Clicca **Prepara i nuovi nomi**. Ogni file prende il nome **[Ente] Descrizione AAAA-MM**, per esempio «[Enel] Bolletta luce 2026-03.pdf». Senza ente, niente parentesi. La data è quella del documento: dal nome, dalla foto o dal PDF, altrimenti dalla creazione.
+3. Per nomi più precisi: **Esporta per Claude**, poi in chat «Ho esportato l'elenco da rinominare, preparami i nomi», poi **Importa i nomi di Claude**.
+4. Con la matita correggi descrizione ed ente; togli la spunta ai file da lasciare come sono. Poi **Rinomina**.
+5. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**. File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.
+
+### 8. Ridurre le dimensioni dei file (sezione «Comprimi»)
 1. Clicca **Cerca file da comprimere**: l'app cerca video, foto JPEG, immagini TIFF/BMP e audio WAV/AIFF pesanti nella cartella Inizio e in iCloud Drive (solo i file già scaricati). Legge soltanto.
 2. Ogni gruppo ha un'etichetta: **Senza perdita** (il file resta identico, l'app lo controlla bit per bit) oppure **Perdita invisibile** (video in HEVC e foto in HEIC: il file cambia ma a occhio non si nota). Accanto a ogni file vedi il peso attuale e quello stimato.
 3. Per video e foto clicca **Anteprima** per confrontare originale e versione compressa.
