@@ -222,11 +222,31 @@ final class OrganizerModel: ObservableObject {
 
     // MARK: 3. Spostamento
 
+    /// Lo spettacolo animato in corso (anteprima o spostamento vero), mostrato in un foglio.
+    @Published var show: MoveShow?
+
+    /// Anteprima animata: simula gli spostamenti senza toccare nessun file.
+    func startPreview() {
+        let s = MoveShow(mode: .preview, toMove: included, toTrash: unified ? toTrash : [], unified: unified,
+                         folder: folder, byClaude: claudeUsed)
+        show = s
+        s.runPreview()
+    }
+
+    func closeShow() {
+        show?.stop()
+        show = nil
+    }
+
     func apply(into app: AppModel) {
         let toMove = included
         let trash = unified ? toTrash : []
         guard !toMove.isEmpty || !trash.isEmpty else { return }
         phase = .applying
+        show?.stop()
+        let live = MoveShow(mode: .live, toMove: toMove, toTrash: trash, unified: unified, folder: folder, byClaude: claudeUsed)
+        show = live
+        let pace = live.pace
         let rootURL = root
         let all = unified
         let opID = UUID()
@@ -236,11 +256,19 @@ final class OrganizerModel: ObservableObject {
             // 1. I file simili scartati vanno nel Cestino (annotati, si possono ripristinare).
             let trashed = Cleaner.run(trash.map { CleanupItem(url: $0.url, size: $0.size, category: .similar, reason: "Simile a un altro file") },
                                       operationID: opID) { i, name in
-                Task { @MainActor [weak self] in self?.progress = "Cestino \(i + 1) di \(trash.count) · \(name)" }
+                Task { @MainActor [weak self] in
+                    self?.progress = "Cestino \(i + 1) di \(trash.count) · \(name)"
+                    live.launch(i)
+                }
+                pace.wait()
             }
             // 2. Gli altri vanno nel loro argomento.
             let progress: (Int, String) -> Void = { i, name in
-                Task { @MainActor [weak self] in self?.progress = "Sposto \(i + 1) di \(toMove.count) · \(name)" }
+                Task { @MainActor [weak self] in
+                    self?.progress = "Sposto \(i + 1) di \(toMove.count) · \(name)"
+                    live.launch(trash.count + i)
+                }
+                pace.wait()
             }
             var result = all ? Archive.apply(toMove, operationID: opID, progress: progress)
                              : Organizer.apply(toMove, root: rootURL, operationID: opID, progress: progress)
@@ -269,6 +297,14 @@ final class OrganizerModel: ObservableObject {
                     return g.members.count > 1 ? g : nil
                 }
                 self.phase = .ready
+                let topics = Set(toMove.filter { !failedPaths.contains($0.url.path) }.map { $0.macro }).count
+                var text = "\(result.moved.count) file spostati in \(topics) argomenti."
+                if trashedCount > 0 { text += " \(trashedCount) file simili nel Cestino." }
+                if !result.failed.isEmpty { text += " \(result.failed.count) lasciati dove erano (dettagli nella pagina Organizza)." }
+                // Lascio finire gli ultimi voli prima del riepilogo.
+                DispatchQueue.main.asyncAfter(deadline: .now() + MoveShow.flightTime + 0.1) {
+                    live.finish(summary: text)
+                }
             }
         }
     }
