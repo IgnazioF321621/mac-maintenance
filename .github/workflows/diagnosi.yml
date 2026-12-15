@@ -1,0 +1,8 @@
+name: Diagnosi runner
+on:
+  pull_request:
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Runner Linux disponibile"
