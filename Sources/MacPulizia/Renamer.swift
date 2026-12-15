@@ -137,6 +137,8 @@ enum Renamer {
         (#"(?<!\d)(0?[1-9]|[12]\d|3[01])[-_. ](0?[1-9]|1[0-2])[-_. ]((?:19|20)\d{2})(?!\d)"#, [3, 2, 1]),
         // 15.03.24, 15-03-24 → giorno, mese, anno a due cifre
         (#"(?<!\d)(0?[1-9]|[12]\d|3[01])[-_.](0?[1-9]|1[0-2])[-_.](\d{2})(?!\d)"#, [3, 2, 1]),
+        // 2026-03 (solo anno e mese, come nei nomi già sistemati) → giorno 1
+        (#"(?<!\d)((?:19|20)\d{2})[-_.](0[1-9]|1[0-2])()(?![\d-])"#, [1, 2, 3]),
     ]
 
     /// Trova una data nel nome e la toglie. Toglie anche l'ora che spesso la segue (es. «alle 10.32.15»).
@@ -147,7 +149,7 @@ enum Renamer {
                   let m = re.firstMatch(in: stem, range: NSRange(location: 0, length: ns.length)) else { continue }
             var y = Int(ns.substring(with: m.range(at: order[0]))) ?? 0
             let mo = Int(ns.substring(with: m.range(at: order[1]))) ?? 0
-            let d = Int(ns.substring(with: m.range(at: order[2]))) ?? 0
+            let d = Int(ns.substring(with: m.range(at: order[2]))) ?? 1
             if y < 100 { y += 2000 }
             let thisYear = Calendar.current.component(.year, from: Date())
             guard (1990...(thisYear + 1)).contains(y),

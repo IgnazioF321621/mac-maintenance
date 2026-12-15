@@ -210,7 +210,8 @@ enum SelfTest {
         let expected = ["Copia di fattura_enel 15.03.24 (1).PDF": "[Enel] Fattura 2024-03.pdf",
                         "CONTRATTO AFFITTO.docx": "Contratto affitto 2023-01.docx",
                         "Screenshot 2024-03-15 at 10.32.15.png": "Schermata 2024-03.png",
-                        "IMG_20240315_103215.jpg": "Foto 2024-03.jpg"]
+                        "IMG_20240315_103215.jpg": "Foto 2024-03.jpg",
+                        "Contratto affitto 2023-01.pdf": "Contratto affitto 2023-01.pdf"]
         for (k, v) in expected where got[k] != v { fail("\(k) → \(got[k] ?? "nil"), atteso \(v)") }
         if got["uno.md"] == got["Uno (1).MD"] { fail("due file con lo stesso nome nuovo") }
         let r = Renamer.apply(c.files.filter { !$0.unchanged }, operationID: UUID()) { _, _ in }

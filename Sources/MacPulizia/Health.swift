@@ -56,7 +56,7 @@ enum Health {
         let recs = (d["RecommendedUpdates"] as? [[String: Any]]) ?? []
         let names: [String] = recs.compactMap { rec in
             guard let n = rec["Display Name"] as? String else { return nil }
-            if let v = rec["Display Version"] as? String { return "\(n) \(v)" }
+            if let v = rec["Display Version"] as? String, !n.contains(v) { return "\(n) \(v)" }
             return n
         }
         return UpdateInfo(checked: d["LastSuccessfulDate"] as? Date ?? d["LastFullSuccessfulDate"] as? Date, items: names)
