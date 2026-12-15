@@ -54,7 +54,11 @@ enum Health {
         let url = URL(fileURLWithPath: "/Library/Preferences/com.apple.SoftwareUpdate.plist")
         let d = (NSDictionary(contentsOf: url) as? [String: Any]) ?? [:]
         let recs = (d["RecommendedUpdates"] as? [[String: Any]]) ?? []
-        let names = recs.compactMap { ($0["Display Name"] as? String).map { n in [n, $0["Display Version"] as? String].compactMap { $0 }.joined(separator: " ") } }
+        let names: [String] = recs.compactMap { rec in
+            guard let n = rec["Display Name"] as? String else { return nil }
+            if let v = rec["Display Version"] as? String { return "\(n) \(v)" }
+            return n
+        }
         return UpdateInfo(checked: d["LastSuccessfulDate"] as? Date ?? d["LastFullSuccessfulDate"] as? Date, items: names)
     }
 
