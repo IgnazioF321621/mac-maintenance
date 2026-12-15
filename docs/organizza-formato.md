@@ -155,12 +155,15 @@ Claude risponde con `proposta-rinomina.json`:
 
 ```json
 { "versione": 1, "tipo": "rinomina",
-  "nomi": [ { "percorso": "scan0003 (1).pdf", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15" } ] }
+  "nomi": [ { "percorso": "scan0003 (1).pdf", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15", "dopo": "" } ] }
 ```
 
 - `descrizione`: prima il tipo di documento, poi il dettaglio (2-6 parole), senza l'ente.
 - `ente`: azienda, ufficio o persona (`""` se non c'è).
 - `data`: data del documento, oppure `null`.
+- `dopo` (facoltativo): parola dopo la data. `"saldo"` per pagamenti, ricevute e bonifici di una bolletta o fattura,
+  con la stessa descrizione ed ente del documento pagato: «[Enel] Bolletta luce 2024-07 saldo.pdf» viene subito dopo
+  «[Enel] Bolletta luce 2024-07.pdf».
 
-L'app compone il nome «[Ente] Descrizione AAAA-MM.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
+L'app compone il nome «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
 aggiungendo « 2», « 3» e rinomina solo dopo l'approvazione. Ogni cambio si annulla da «Cronologia e ripristino».

@@ -7,6 +7,7 @@ struct RenameView: View {
     @State private var editing: Int?
     @State private var editText = ""
     @State private var editEnte = ""
+    @State private var editDopo = ""
 
     static let teal = Color(red: 0.16, green: 0.55, blue: 0.62)
     static let indigo = Color(red: 0.33, green: 0.36, blue: 0.78)
@@ -141,7 +142,7 @@ struct RenameView: View {
                 .disabled(ren.busy || ren.toRename.isEmpty)
             }
             Text((ren.claudeUsed ? "Descrizioni proposte da Claude. " : "Descrizioni ricavate dal nome attuale. ")
-                 + "Clicca la matita per correggere descrizione ed ente (azienda, ufficio o persona, all'inizio tra parentesi quadre), togli la spunta ai file da lasciare come sono.")
+                 + "Clicca la matita per correggere descrizione, ente (all'inizio tra parentesi quadre) e la parola dopo la data (es. «saldo» per il pagamento, che così sta subito dopo la sua bolletta), togli la spunta ai file da lasciare come sono.")
                 .font(.caption).foregroundStyle(.secondary)
             if ren.skipped + ren.skippedCloud > 0 || ren.tooMany {
                 Text("Saltati: \(ren.skippedCloud) file solo in iCloud, \(ren.skipped) di sistema, in uso, di programmi o progetti." + (ren.tooMany ? " Ci sono più di \(Renamer.maxFiles) file: scegli una cartella più piccola." : ""))
@@ -174,12 +175,16 @@ struct RenameView: View {
                     HStack {
                         TextField("Descrizione (es. Bolletta luce)", text: $editText)
                             .textFieldStyle(.roundedBorder)
-                            .onSubmit { ren.setDesc(f.id, editText, ente: editEnte); editing = nil }
+                            .onSubmit { ren.setDesc(f.id, editText, ente: editEnte, dopo: editDopo); editing = nil }
                         TextField("Ente (es. Enel)", text: $editEnte)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 170)
-                            .onSubmit { ren.setDesc(f.id, editText, ente: editEnte); editing = nil }
-                        Button("OK") { ren.setDesc(f.id, editText, ente: editEnte); editing = nil }.controlSize(.small)
+                            .onSubmit { ren.setDesc(f.id, editText, ente: editEnte, dopo: editDopo); editing = nil }
+                        TextField("Dopo la data (es. saldo)", text: $editDopo)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 150)
+                            .onSubmit { ren.setDesc(f.id, editText, ente: editEnte, dopo: editDopo); editing = nil }
+                        Button("OK") { ren.setDesc(f.id, editText, ente: editEnte, dopo: editDopo); editing = nil }.controlSize(.small)
                     }
                 } else {
                     HStack(spacing: 6) {
@@ -198,6 +203,7 @@ struct RenameView: View {
             Button {
                 editText = f.desc
                 editEnte = f.ente
+                editDopo = f.dopo
                 editing = editing == f.id ? nil : f.id
             } label: { Image(systemName: "pencil") }
                 .buttonStyle(.borderless)
