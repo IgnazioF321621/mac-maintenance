@@ -3,7 +3,8 @@ import PDFKit
 import ImageIO
 
 /// Stile dei nuovi nomi.
-/// Stile dei nuovi nomi, scelto da Ignazio: «[Ente] Descrizione AAAA-MM».
+/// Stile dei nuovi nomi, scelto da Ignazio: «[Ente] Descrizione AAAA-MM [dopo]».
+/// «dopo» (facoltativo, es. «saldo») tiene il pagamento subito dopo la sua bolletta.
 /// Senza ente, niente parentesi: «Bolletta luce 2026-03.pdf».
 enum RenameStyle: String, CaseIterable, Identifiable {
     case enteFirst = "[Ente] Descrizione AAAA-MM"
@@ -25,6 +26,8 @@ struct RenFile: Identifiable {
     var desc: String
     /// Azienda, ente o persona (es. Enel, Agenzia delle Entrate, Mamma): va tra parentesi quadre.
     var ente: String = ""
+    /// Parola dopo la data (es. «saldo»): tiene il pagamento subito dopo la sua bolletta.
+    var dopo: String = ""
     var byClaude = false
     var include = true
     var newName = ""
@@ -106,7 +109,13 @@ enum Renamer {
             // Codice, font, installer e file senza estensione: rinominarli può rompere qualcosa.
             let kindCheck = Organizer.kindName(url.pathExtension)
             if url.pathExtension.isEmpty || ["Codice", "Font", "Installer"].contains(kindCheck) { out.skipped += 1; continue }
-            let stem = url.deletingPathExtension().lastPathComponent
+            var stem = url.deletingPathExtension().lastPathComponent
+            // Nome già sistemato: «[Ente] …» → l'ente si conserva.
+            var bracketEnte: String?
+            if let r = stem.range(of: #"^\s*\[[^\]]+\]\s*"#, options: .regularExpression) {
+                bracketEnte = clean(String(stem[r]).trimmingCharacters(in: CharacterSet(charactersIn: "[] ")))
+                stem = String(stem[r.upperBound...])
+            }
             let parsed = parse(stem: stem)
             var date = parsed.date
             var source = "dal nome"
@@ -118,11 +127,11 @@ enum Renamer {
             let kind = Organizer.kindName(url.pathExtension)
             let rel = url.path.hasPrefix(root.path + "/") ? String(url.path.dropFirst(root.path.count + 1)) : name
             var desc = describe(parsed.rest, ext: url.pathExtension)
-            var ente = findEnte(in: stem)
+            var ente = bracketEnte ?? findEnte(in: stem)
             if ente == nil && url.pathExtension.lowercased() == "pdf" { ente = findEnte(in: Organizer.excerpt(for: url, maxChars: 1200)) }
             if let e = ente { desc = removeEnte(e, from: desc, ext: url.pathExtension) }
             out.files.append(RenFile(id: nextID, url: url, rel: rel, size: Int64(v?.fileSize ?? 0), kind: kind,
-                                     date: date, dateSource: source, desc: desc, ente: ente ?? ""))
+                                     date: date, dateSource: source, desc: desc, ente: ente ?? "", dopo: clean(parsed.after)))
             nextID += 1
         }
         return out
@@ -142,7 +151,7 @@ enum Renamer {
     ]
 
     /// Trova una data nel nome e la toglie. Toglie anche l'ora che spesso la segue (es. «alle 10.32.15»).
-    static func parse(stem: String) -> (date: Date?, rest: String) {
+    static func parse(stem: String) -> (date: Date?, rest: String, after: String) {
         let ns = stem as NSString
         for (pattern, order) in datePatterns {
             guard let re = try? NSRegularExpression(pattern: pattern),
@@ -155,13 +164,19 @@ enum Renamer {
             guard (1990...(thisYear + 1)).contains(y),
                   let date = Calendar.current.date(from: DateComponents(year: y, month: mo, day: d)),
                   Calendar.current.component(.day, from: date) == d else { continue }
+            // Nomi già nel formato «… AAAA-MM parola»: la parola dopo la data resta dopo la data.
+            if pattern == datePatterns.last?.0 {
+                let before = ns.substring(to: m.range.location)
+                let after = ns.substring(from: m.range.location + m.range.length).trimmingCharacters(in: .whitespaces)
+                return (date, before, after)
+            }
             var rest = ns.replacingCharacters(in: m.range, with: " ")
             // Ora subito dopo la data: «at 10.32.15», «alle 10:32», «_103215»
             rest = rest.replacingOccurrences(of: #"\s(at|alle|ore)\s+\d{1,2}[.:]\d{2}([.:]\d{2})?"#, with: " ", options: [.regularExpression, .caseInsensitive])
             rest = rest.replacingOccurrences(of: #"(?<=[\s_-])\d{6}(?!\d)"#, with: " ", options: .regularExpression)
-            return (date, rest)
+            return (date, rest, "")
         }
-        return (nil, stem)
+        return (nil, stem, "")
     }
 
     /// Data di scatto delle foto o di creazione dei PDF (letta senza modificare il file).
@@ -306,7 +321,9 @@ enum Renamer {
         let ext = f.url.pathExtension.lowercased()
         let desc = clean(f.desc).isEmpty ? kindWord(ext) : clean(f.desc)
         let ente = clean(f.ente)
+        let dopo = clean(f.dopo).lowercased()
         let stem = (ente.isEmpty ? "" : "[\(ente)] ") + desc + (f.date.map { " " + monthFormat.string(from: $0) } ?? "")
+            + (dopo.isEmpty ? "" : " " + dopo)
         return ext.isEmpty ? stem : "\(stem).\(ext)"
     }
 

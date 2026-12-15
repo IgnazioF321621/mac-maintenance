@@ -194,7 +194,7 @@ enum SelfTest {
         try? fm.createDirectory(at: proj.appendingPathComponent(".git"), withIntermediateDirectories: true)
         let old = Date(timeIntervalSince1970: 1_673_308_800) // 2023-01-10
         let names = ["IMG_20240315_103215.jpg", "Copia di fattura_enel 15.03.24 (1).PDF", "CONTRATTO AFFITTO.docx",
-                     "Contratto affitto 2023-01.pdf", "Screenshot 2024-03-15 at 10.32.15.png", "uno.md", "Uno (1).MD"]
+                     "Contratto affitto 2023-01.pdf", "[Enel] Bolletta luce 2024-07 saldo.pdf", "[Enel] Bolletta luce 2024-07.pdf", "Screenshot 2024-03-15 at 10.32.15.png", "uno.md", "Uno (1).MD"]
         for n in names {
             let u = root.appendingPathComponent(n)
             fm.createFile(atPath: u.path, contents: Data(n.utf8))
@@ -211,8 +211,13 @@ enum SelfTest {
                         "CONTRATTO AFFITTO.docx": "Contratto affitto 2023-01.docx",
                         "Screenshot 2024-03-15 at 10.32.15.png": "Schermata 2024-03.png",
                         "IMG_20240315_103215.jpg": "Foto 2024-03.jpg",
-                        "Contratto affitto 2023-01.pdf": "Contratto affitto 2023-01.pdf"]
+                        "Contratto affitto 2023-01.pdf": "Contratto affitto 2023-01.pdf",
+                        "[Enel] Bolletta luce 2024-07 saldo.pdf": "[Enel] Bolletta luce 2024-07 saldo.pdf",
+                        "[Enel] Bolletta luce 2024-07.pdf": "[Enel] Bolletta luce 2024-07.pdf"]
         for (k, v) in expected where got[k] != v { fail("\(k) → \(got[k] ?? "nil"), atteso \(v)") }
+        var withDopo = c.files.first { $0.name == "CONTRATTO AFFITTO.docx" }!
+        withDopo.dopo = "Saldo"
+        if Renamer.compose(withDopo, style: .enteFirst) != "Contratto affitto 2023-01 saldo.docx" { fail("parola dopo la data") }
         if got["uno.md"] == got["Uno (1).MD"] { fail("due file con lo stesso nome nuovo") }
         let r = Renamer.apply(c.files.filter { !$0.unchanged }, operationID: UUID()) { _, _ in }
         if !r.failed.isEmpty { fail("non rinominati: \(r.failed.map { $0.reason })") }

@@ -109,10 +109,11 @@ final class RenameModel: ObservableObject {
         refreshNames()
     }
 
-    func setDesc(_ id: Int, _ text: String, ente: String) {
+    func setDesc(_ id: Int, _ text: String, ente: String, dopo: String) {
         guard let i = files.firstIndex(where: { $0.id == id }) else { return }
         files[i].desc = text
         files[i].ente = ente
+        files[i].dopo = dopo
         refreshNames()
     }
 
@@ -129,23 +130,26 @@ final class RenameModel: ObservableObject {
     - "ente": l'azienda, l'ufficio o la persona a cui si riferisce (es. "Enel", "Agenzia delle Entrate", "Mamma"),
       oppure "" se non c'è. Non ripeterlo nella descrizione: l'app lo mette all'inizio tra parentesi quadre.
     - "data": la data del documento (non del file) se l'estratto la mostra, AAAA-MM-GG, altrimenti null.
+    - "dopo" (facoltativo): parola messa dopo la data, per tenere vicini documenti collegati dello stesso mese.
+      Usa "saldo" per pagamenti, ricevute e bonifici di una bolletta o fattura: «[Enel] Bolletta luce 2024-07 saldo»
+      viene subito dopo «[Enel] Bolletta luce 2024-07». In quel caso la descrizione è quella del documento pagato.
     Usa nome, tipo ed estratto. Niente / : [ ]. Se non capisci cos'è, lascia la "propostaLocale".
     L'app compone il nome finale come "[Enel] Bolletta luce 2026-03.pdf" (senza ente: "Bolletta luce 2026-03.pdf").
     Scrivi accanto il file proposta-rinomina.json:
-    { "versione": 1, "tipo": "rinomina", "nomi": [ { "percorso": "<percorso esatto dell'elenco>", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15" } ] }
+    { "versione": 1, "tipo": "rinomina", "nomi": [ { "percorso": "<percorso esatto dell'elenco>", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15", "dopo": "" } ] }
     Non rinominare né spostare file: lo fa l'app dopo l'approvazione.
     """
 
     struct InvFile: Codable {
         let percorso: String; let nome: String; let tipo: String; let data: String?; let fonteData: String
-        let estratto: String?; let propostaLocale: String; let enteLocale: String
+        let estratto: String?; let propostaLocale: String; let enteLocale: String; let dopoLocale: String
     }
     struct Inventory: Codable {
         let versione: Int; let tipo: String; let cartella: String; let stile: String; let creato: String
         let istruzioni: String; let file: [InvFile]
     }
     struct Proposal: Codable {
-        struct Name: Codable { let percorso: String; let descrizione: String?; let ente: String?; let data: String? }
+        struct Name: Codable { let percorso: String; let descrizione: String?; let ente: String?; let data: String?; let dopo: String? }
         let versione: Int?; let tipo: String?; let nomi: [Name]
     }
 
@@ -158,7 +162,7 @@ final class RenameModel: ObservableObject {
                                 file: snapshot.map { f in
                                     InvFile(percorso: f.rel, nome: f.name, tipo: f.kind,
                                             data: f.date.map { Renamer.dayFormat.string(from: $0) }, fonteData: f.dateSource,
-                                            estratto: withExcerpt ? Organizer.excerpt(for: f.url) : nil, propostaLocale: f.desc, enteLocale: f.ente)
+                                            estratto: withExcerpt ? Organizer.excerpt(for: f.url) : nil, propostaLocale: f.desc, enteLocale: f.ente, dopoLocale: f.dopo)
                                 })
             var err: String?
             do {
@@ -192,6 +196,7 @@ final class RenameModel: ObservableObject {
             guard let i = byPath[norm(n.percorso)] else { unknown += 1; continue }
             if let d = n.descrizione.map(Renamer.clean), !d.isEmpty { files[i].desc = d }
             if let e = n.ente { files[i].ente = Renamer.clean(e) }
+            if let d = n.dopo { files[i].dopo = Renamer.clean(d) }
             if let ds = n.data, let d = Renamer.dayFormat.date(from: ds),
                (1990...(Calendar.current.component(.year, from: Date()) + 1)).contains(Calendar.current.component(.year, from: d)) {
                 files[i].date = d

@@ -59,7 +59,7 @@ Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in qu
 1. Scegli **Download**, **Scrivania**, **Documenti** oppure **Altra cartella o file…** (puoi scegliere anche solo alcuni file). Se vuoi, attiva **Anche le sottocartelle**.
 2. Clicca **Prepara i nuovi nomi**. Ogni file prende il nome **[Ente] Descrizione AAAA-MM**, per esempio «[Enel] Bolletta luce 2026-03.pdf». Senza ente, niente parentesi. La data è quella del documento: dal nome, dalla foto o dal PDF, altrimenti dalla creazione.
 3. Per nomi più precisi: **Esporta per Claude**, poi in chat «Ho esportato l'elenco da rinominare, preparami i nomi», poi **Importa i nomi di Claude**.
-4. Con la matita correggi descrizione ed ente; togli la spunta ai file da lasciare come sono. Poi **Rinomina**.
+4. Con la matita correggi descrizione, ente e la parola dopo la data (es. «saldo»: il pagamento sta subito dopo la sua bolletta); togli la spunta ai file da lasciare come sono. Poi **Rinomina**.
 5. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**. File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.
 
 ### 8. Salute del Mac, App all'avvio, Icone cartelle
