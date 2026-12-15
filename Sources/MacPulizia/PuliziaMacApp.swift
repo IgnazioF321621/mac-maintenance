@@ -4,7 +4,7 @@ struct PuliziaMacApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup("Pulizia Mac") {
+        WindowGroup("Neatnik") {
             ContentView()
                 .environmentObject(model)
                 .frame(minWidth: 960, idealWidth: 1150, minHeight: 640, idealHeight: 780)
@@ -34,7 +34,7 @@ enum SelfTest {
     static func run() {
         let scanner = Scanner(isCancelled: { false }, progress: { _, _ in })
         let r = scanner.run()
-        print("Autotest Pulizia Mac")
+        print("Autotest Neatnik")
         print("File esaminati: \(r.filesExamined), solo-cloud saltati: \(r.cloudOnlySkipped), protetti saltati: \(r.protectedSkipped)")
         print("Cartelle Inizio: \(r.homeFolders.map { "\($0.name)=\(Fmt.bytes($0.size))" }.joined(separator: ", "))")
         print("File grandi: \(r.largeFiles.count), doppioni: \(r.duplicates.count) gruppi (\(Fmt.bytes(r.duplicatesReclaimable)))")

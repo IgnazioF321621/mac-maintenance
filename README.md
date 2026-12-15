@@ -1,4 +1,4 @@
-# Pulizia Mac
+# Neatnik (ex Pulizia Mac)
 
 Un'app per macOS che analizza il Mac e mostra cosa occupa spazio: doppioni, file grandi e vecchi, cache, residui di app disinstallate e app poco usate.
 
@@ -12,19 +12,19 @@ Requisiti: Mac con chip Apple (M1 o successivi), macOS 14 o più recente.
 
 ### 1. Scarica l'app
 1. Apri questa pagina del progetto su GitHub (devi aver fatto l'accesso).
-2. Sulla destra, sotto **Releases**, clicca **Pulizia Mac – ultima versione**.
-3. In fondo, nella sezione **Assets**, clicca **PuliziaMac.zip**.
-4. Safari scarica il file e di solito lo estrae da solo: nella cartella **Download** troverai **Pulizia Mac** (con l'icona di un'app). Se trovi solo lo .zip, fai doppio clic per estrarlo.
+2. Sulla destra, sotto **Releases**, clicca **Neatnik – ultima versione**.
+3. In fondo, nella sezione **Assets**, clicca **Neatnik.zip**.
+4. Safari scarica il file e di solito lo estrae da solo: nella cartella **Download** troverai **Neatnik** (con l'icona di un'app). Se trovi solo lo .zip, fai doppio clic per estrarlo.
 
 ### 2. Spostala in Applicazioni
-Trascina **Pulizia Mac** dalla cartella Download alla cartella **Applicazioni** (nel Finder, barra laterale a sinistra).
+Trascina **Neatnik** dalla cartella Download alla cartella **Applicazioni** (nel Finder, barra laterale a sinistra).
 
 ### 3. Il primo avvio (una sola volta)
 L'app non è firmata con un certificato Apple a pagamento, quindi macOS al primo avvio la blocca per prudenza. È normale. Per aprirla:
 
-1. Fai doppio clic su **Pulizia Mac**. Comparirà un avviso del tipo *"Apple non può verificare…"*. Clicca **Fine** (non "Sposta nel Cestino").
+1. Fai doppio clic su **Neatnik**. Comparirà un avviso del tipo *"Apple non può verificare…"*. Clicca **Fine** (non "Sposta nel Cestino").
 2. Apri **Impostazioni di Sistema** → **Privacy e sicurezza**.
-3. Scorri in fondo alla pagina: vedrai una riga su "Pulizia Mac" con il pulsante **Apri comunque**. Cliccalo.
+3. Scorri in fondo alla pagina: vedrai una riga su "Neatnik" con il pulsante **Apri comunque**. Cliccalo.
 4. Inserisci la password del Mac (o usa Touch ID) e conferma con **Apri**.
 
 Dalle volte successive si apre normalmente con un doppio clic.
@@ -46,7 +46,7 @@ Dalle volte successive si apre normalmente con un doppio clic.
 
 ### 6. Riordinare per argomenti (sezione «Organizza»)
 1. Lascia scelto **Tutte → Documenti** (archivio unico) e clicca **Prepara la proposta**. L'app raccoglie i file sparsi di Download, Scrivania e Documenti, più quelli già messi per argomento nei riordini precedenti, e propone dove metterli dentro Documenti. Tutto resta sul Mac.
-2. Più intelligente e gratis: **Esporta per Claude**, poi nella chat del progetto scrivi a Claude «Ho esportato l'elenco per l'archivio unico, preparami la proposta». Quando ha finito, clicca **Importa la proposta di Claude**. (In alternativa c'è Claude diretto dall'app, con una chiave API a pagamento.)
+2. Più intelligente e gratis: **Esporta per Claude**, poi nella chat del progetto scrivi a Claude «Ho esportato l'elenco per l'archivio unico, preparami la proposta». Quando ha finito, clicca **Importa la proposta di Claude**. 
 3. Nella sezione **Cartelle che hai già** scegli per ogni cartella di Download e Scrivania se **smistarla** (ogni file nel suo argomento) o spostarla **intera** (progetti, corsi, esportazioni).
 4. Nella sezione **File simili** scegli quale file tenere per ogni gruppo (o «Tienili tutti»): gli altri vanno nel Cestino.
 5. Controlla l'anteprima e togli la spunta ai file da lasciare dove sono.
@@ -65,7 +65,9 @@ Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in qu
 La libreria Foto non viene mai toccata. I video dell'iPhone sono già in HEVC e vengono lasciati da parte.
 
 ### Aggiornare l'app
-Scarica di nuovo **PuliziaMac.zip** dalla stessa pagina Releases e sostituisci l'app in Applicazioni. Potrebbe servire ripetere «Apri comunque» e riattivare l'«Accesso completo al disco».
+Dalla versione 0.8.0 l'app si chiama **Neatnik**: dopo averla installata, metti nel Cestino la vecchia **Pulizia Mac** da Applicazioni (cronologia, ripristino e cartella PuliziaMac/organizza restano uguali) e in «Accesso completo al disco» attiva Neatnik.
+
+Scarica di nuovo **Neatnik.zip** dalla stessa pagina Releases e sostituisci l'app in Applicazioni. Potrebbe servire ripetere «Apri comunque» e riattivare l'«Accesso completo al disco».
 
 **Facoltativo:** per vedere anche Cestino e backup di iPhone, attiva l'"Accesso completo al disco" seguendo la sezione **Sicurezza e permessi** dell'app.
 

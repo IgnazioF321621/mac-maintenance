@@ -41,7 +41,7 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 210, ideal: 230)
             .safeAreaInset(edge: .bottom) {
-                Text("Pulizia Mac · versione \(AppInfo.version)")
+                Text("Neatnik · versione \(AppInfo.version)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

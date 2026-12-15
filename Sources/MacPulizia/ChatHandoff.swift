@@ -18,7 +18,7 @@ enum ChatHandoff {
 
     static let instructions = """
     ISTRUZIONI PER CLAUDE
-    Questa cartella serve a Pulizia Mac per farsi aiutare da Claude a riordinare i file.
+    Questa cartella serve a Neatnik per farsi aiutare da Claude a riordinare i file.
     Per ogni file inventario-<cartella>.json scrivi accanto un file proposta-<cartella>.json.
     Il formato completo è in docs/organizza-formato.md nel repository mac-maintenance.
 

@@ -1,6 +1,6 @@
 # Organizza: scambio di file con Claude in chat
 
-Pulizia Mac può farsi proporre il riordino da Claude **in chat** (con l'abbonamento, senza chiave API).
+Neatnik può farsi proporre il riordino da Claude **in chat** (con l'abbonamento, senza chiave API).
 Lo scambio avviene con due file JSON nella cartella `~/PuliziaMac/organizza/` del Mac.
 
 Ci sono due modalità:
