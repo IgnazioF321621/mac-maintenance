@@ -173,8 +173,10 @@ struct MoveShowView: View {
                 stage(size: geo.size)
             }
             .background(
-                LinearGradient(colors: [Color(nsColor: .windowBackgroundColor), Self.claudeOrange.opacity(0.07)],
-                               startPoint: .top, endPoint: .bottom)
+                ZStack {
+                    Color(nsColor: .windowBackgroundColor)
+                    LinearGradient(colors: [.clear, Self.claudeOrange.opacity(0.08)], startPoint: .top, endPoint: .bottom)
+                }
             )
             footer
         }
