@@ -11,8 +11,9 @@ permissions:
 
 jobs:
   build:
-    # Mac Intel di GitHub: meno coda dei Mac M1. L'app è universale, quindi gira anche sul tuo M1.
-    runs-on: macos-15-intel
+    # Mac M1 di GitHub: sui Mac Intel (macchine virtuali senza grafica) la prova dell'interfaccia si blocca.
+    # L'app è comunque universale (M1 e Intel).
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
