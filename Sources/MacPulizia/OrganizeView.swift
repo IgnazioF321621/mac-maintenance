@@ -10,6 +10,7 @@ struct OrganizeView: View {
     var body: some View {
         LazyList {
             VStack(alignment: .leading, spacing: 12) {
+                hero
                 InfoBox(icon: "folder.badge.gearshape",
                         text: org.unified
                         ? "Archivio unico: i file sparsi di Download, Scrivania e Documenti, e le cartelle che hai già in Download e Scrivania, finiscono tutti in Documenti, in sottocartelle per argomento (es. Casa › Bollette). Gli argomenti uguali si uniscono e nessun file viene sovrascritto. Dei file simili scegli tu quale tenere: gli altri vanno nel Cestino. Prima vedi l'anteprima, poi decidi tu, e tutto si annulla da «Cronologia e ripristino»."
@@ -57,6 +58,15 @@ struct OrganizeView: View {
         .onChange(of: org.folder) { _, _ in
             if !busy { org.files = []; org.similar = []; org.phase = .idle; org.lastResult = nil; org.message = nil }
         }
+        .sheet(isPresented: Binding(get: { org.show != nil },
+                                    set: { if !$0 && !(org.show?.mode == .live && org.show?.finished == false) { org.closeShow() } })) {
+            if let s = org.show {
+                MoveShowView(show: s,
+                             onApply: s.mode == .preview ? { org.apply(into: model) } : nil,
+                             onClose: { org.closeShow() })
+                    .interactiveDismissDisabled(s.mode == .live)
+            }
+        }
         .alert(confirmTitle, isPresented: $org.showApplyConfirm) {
             Button("Annulla", role: .cancel) {}
             Button("Procedi") { org.apply(into: model) }
@@ -65,6 +75,59 @@ struct OrganizeView: View {
                  ? "I file andranno in Documenti, nelle cartelle per argomento\(org.toTrash.isEmpty ? "" : ", e \(org.toTrash.count) file simili andranno nel Cestino"). Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino»."
                  : "Verranno create le sottocartelle dentro «\(org.folder.rawValue)». Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino».")
         }
+    }
+
+    // MARK: Intestazione
+
+    private var step: Int {
+        if org.phase == .idle || org.phase == .collecting { return 1 }
+        if org.lastResult != nil { return 4 }
+        return org.claudeUsed ? 3 : 2
+    }
+
+    private var hero: some View {
+        HStack(spacing: 18) {
+            ZStack {
+                Circle().fill(.white.opacity(0.18)).frame(width: 58, height: 58)
+                Image(systemName: "wand.and.stars").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
+                    .symbolEffect(.pulse, isActive: busy)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Riordino con Claude").font(.title2.bold()).foregroundStyle(.white)
+                HStack(spacing: 6) {
+                    heroStep(1, "Raccogli")
+                    heroArrow
+                    heroStep(2, "Proposta")
+                    heroArrow
+                    heroStep(3, "Anteprima animata")
+                    heroArrow
+                    heroStep(4, "Fatto")
+                }
+            }
+            Spacer()
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(LinearGradient(colors: [MoveShowView.claudeOrange, Color(red: 0.80, green: 0.33, blue: 0.45)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+        )
+    }
+
+    private var heroArrow: some View {
+        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.white.opacity(0.6))
+    }
+
+    private func heroStep(_ n: Int, _ text: String) -> some View {
+        let state = n < step ? 0 : (n == step ? 1 : 2)
+        return HStack(spacing: 4) {
+            Image(systemName: state == 0 ? "checkmark.circle.fill" : "\(n).circle\(state == 1 ? ".fill" : "")")
+            Text(text)
+        }
+        .font(.caption.bold())
+        .foregroundStyle(.white.opacity(state == 2 ? 0.6 : 1))
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Capsule().fill(.white.opacity(state == 1 ? 0.25 : 0.08)))
     }
 
     private var confirmTitle: String {
@@ -172,6 +235,14 @@ struct OrganizeView: View {
             HStack {
                 Text("Anteprima: \(org.files.count - org.toTrash.count) file in \(tree.count) argomenti").font(.title3.bold())
                 Spacer()
+                Button {
+                    org.startPreview()
+                } label: {
+                    Label("Guarda l'anteprima animata", systemImage: "play.circle.fill")
+                }
+                .controlSize(.large)
+                .disabled(busy || (org.included.isEmpty && (!org.unified || org.toTrash.isEmpty)))
+                .help("Mostra con un'animazione dove andrà ogni file. Non sposta niente.")
                 Button {
                     org.showApplyConfirm = true
                 } label: {

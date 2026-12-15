@@ -49,8 +49,9 @@ Dalle volte successive si apre normalmente con un doppio clic.
 2. Più intelligente e gratis: **Esporta per Claude**, poi nella chat del progetto scrivi a Claude «Ho esportato l'elenco per l'archivio unico, preparami la proposta». Quando ha finito, clicca **Importa la proposta di Claude**. (In alternativa c'è Claude diretto dall'app, con una chiave API a pagamento.)
 3. Nella sezione **Cartelle che hai già** scegli per ogni cartella di Download e Scrivania se **smistarla** (ogni file nel suo argomento) o spostarla **intera** (progetti, corsi, esportazioni).
 4. Nella sezione **File simili** scegli quale file tenere per ogni gruppo (o «Tienili tutti»): gli altri vanno nel Cestino.
-5. Controlla l'anteprima, togli la spunta ai file da lasciare dove sono, poi **Sposta**. Gli argomenti uguali si uniscono e nessun file viene sovrascritto.
-6. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**.
+5. Controlla l'anteprima e togli la spunta ai file da lasciare dove sono.
+6. Clicca **Guarda l'anteprima animata**: vedi i file volare da Download, Scrivania e Documenti nelle cartelle per argomento. È solo una simulazione, non si sposta niente. Se ti convince, clicca **Fallo davvero** (oppure **Sposta** nella pagina): la stessa animazione segue gli spostamenti veri, uno per uno. Con **Vai veloce** si accorcia l'attesa. Gli argomenti uguali si uniscono e nessun file viene sovrascritto.
+7. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**.
 
 Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in quel caso le sottocartelle si creano dentro la cartella stessa.
 

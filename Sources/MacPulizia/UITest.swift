@@ -111,6 +111,33 @@ enum UITest {
             window.orderOut(nil)
         }
 
+        // Riordino animato: anteprima a metà e alla fine.
+        let org = model.organizer
+        let show = MoveShow(mode: .preview, toMove: Array(org.included.prefix(80)), toTrash: Array(org.toTrash.prefix(6)),
+                            unified: true, folder: .all, byClaude: true)
+        let showWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        showWindow.contentView = NSHostingView(rootView: MoveShowView(show: show, onApply: {}, onClose: {}))
+        showWindow.orderFront(nil)
+        show.runPreview()
+        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+        snapshot(showWindow, name: "Riordino animato")
+        show.fast = true
+        let deadline = Date().addingTimeInterval(30)
+        while !show.finished && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        snapshot(showWindow, name: "Riordino animato fine")
+        let landed = show.dests.reduce(0) { $0 + $1.count }
+        guard show.finished, landed == show.total else {
+            print("ERRORE: animazione del riordino incompleta (\(landed) di \(show.total), finita: \(show.finished))")
+            exit(1)
+        }
+        if showWindow.frame.height > 1200 || showWindow.frame.width > 1600 {
+            print("ERRORE: la finestra del riordino animato è cresciuta"); exit(1)
+        }
+        showWindow.orderOut(nil)
+        print("UI ok: Riordino animato (\(show.total) file, \(show.dests.count) cartelle)")
+
         // Finestra di revisione con tutte le copie selezionate.
         model.selectAllCopies()
         let sheetWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 620),
