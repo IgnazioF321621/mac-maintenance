@@ -76,11 +76,11 @@ final class RenameModel: ObservableObject {
 
     // MARK: Raccolta
 
-    func collect() {
+    func collect(keeping result: CleanupResult? = nil) {
         if let r = Renamer.refusal(forRoot: root), picked == nil { message = r; return }
         phase = .collecting
         message = nil
-        lastResult = nil
+        lastResult = result
         claudeUsed = false
         let rootURL = root, rec = recursive, only = picked
         Task.detached(priority: .userInitiated) {
@@ -225,12 +225,14 @@ final class RenameModel: ObservableObject {
                 app.log.append(contentsOf: result.moved)
                 CleanupLog.save(app.log)
                 guard let self else { return }
-                let done = Set(result.moved.map { $0.originalPath })
-                withAnimation { self.files.removeAll { done.contains($0.url.path) } }
-                self.lastResult = result
+                // Rileggo la cartella: i file appena rinominati restano nell'elenco (con il nome nuovo),
+                // così si possono ancora esportare per Claude o correggere.
+                let renamed = Dictionary(result.moved.map { ($0.originalPath, $0.trashPath) }, uniquingKeysWith: { a, _ in a })
+                if let p = self.picked {
+                    self.picked = p.map { u in renamed[u.path].map { URL(fileURLWithPath: $0) } ?? u }
+                }
                 self.progress = ""
-                self.phase = .ready
-                self.refreshNames()
+                self.collect(keeping: result)
             }
         }
     }
