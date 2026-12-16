@@ -271,9 +271,19 @@ enum SelfTest {
               fm.fileExists(atPath: base.appendingPathComponent("A/Banche/sub/y.txt").path),
               fm.fileExists(atPath: base.appendingPathComponent("C/Medica/z.txt").path),
               (try? String(contentsOf: base.appendingPathComponent("B/Banche/x.pdf"), encoding: .utf8)) == "b" else { fail("ripristino") }
+        // Nome con lo spazio finale («eBike ») e proposta scritta senza spazio o in NFD.
+        make("D/eBike /bici.txt", "bici")
+        make("E/Opportunita\u{300}/o.txt", "o")
+        let spaced = FolderMerge.plan([FolderMerge.Op(da: "pt-merge/D/eBike", a: "pt-merge/F/eBike"),
+                                       FolderMerge.Op(da: "pt-merge/E/Opportunità", a: "pt-merge/F/Opportunità")])
+        guard spaced.allSatisfy({ $0.problem == nil && $0.files.count == 1 }) else { fail("spazio finale / NFD \(spaced.map { $0.problem ?? "ok" })") }
+        let r2 = FolderMerge.apply(spaced, operationID: UUID(), progress: { _, _ in })
+        guard r2.failed.isEmpty, fm.fileExists(atPath: base.appendingPathComponent("F/eBike/bici.txt").path),
+              !fm.fileExists(atPath: base.appendingPathComponent("D/eBike ").path) else { fail("spostamento con spazio finale \(r2.failed.map { $0.reason })") }
+        guard Archive.matchExisting("eBike", "x", ["eBike ": ["x"]]).0 == "eBike " else { fail("argomento con spazio finale") }
         try? fm.removeItem(at: base)
         try? fm.removeItem(at: ChatHandoff.folder)
-        print("Unisci cartelle doppie: mappa, unione, Cestino e ripristino ok")
+        print("Unisci cartelle doppie: mappa, unione, spazi finali, Cestino e ripristino ok")
     }
 
     static func extrasTest() {

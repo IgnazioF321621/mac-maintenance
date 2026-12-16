@@ -135,26 +135,37 @@ enum FolderMerge {
         var include = true
     }
 
-    /// Percorso relativo ripulito: niente "..", niente parti vuote. nil se non valido.
+    /// Percorso relativo controllato: niente "..", niente parti vuote. nil se non valido.
+    /// Gli spazi dentro i nomi restano (es. «eBike » con lo spazio finale): li gestisce `resolve`.
     static func clean(_ rel: String) -> String? {
-        let parts = rel.precomposedStringWithCanonicalMapping
-            .split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        guard !parts.isEmpty, !parts.contains(".."), !parts.contains("."),
+        let parts = rel.split(separator: "/").map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let trimmed = parts.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !parts.isEmpty, !trimmed.contains(".."), !trimmed.contains("."),
               !parts.contains(where: { $0.contains(":") }) else { return nil }
         return parts.joined(separator: "/")
     }
 
-    /// Trova la cartella anche se Claude ha scritto il nome in NFC e sul disco è in NFD (o viceversa).
+    /// Forma di confronto di un nome: Unicode NFC, senza spazi all'inizio e alla fine.
+    static func key(_ s: String) -> String {
+        s.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Trova la cartella anche se il nome sul disco differisce per NFC/NFD, spazi all'inizio o alla fine
+    /// (es. «eBike » sul disco e «eBike» nella proposta) o, se c'è una sola corrispondenza, maiuscole.
+    /// Le parti che non esistono (arrivo nuovo) si creano senza spazi ai bordi.
     static func resolve(_ rel: String) -> URL {
         var u = root
         for part in rel.split(separator: "/").map(String.init) {
             let direct = u.appendingPathComponent(part)
             if FileManager.default.fileExists(atPath: direct.path) { u = direct; continue }
             let names = (try? FileManager.default.contentsOfDirectory(atPath: u.path)) ?? []
-            if let m = names.first(where: { $0.precomposedStringWithCanonicalMapping == part.precomposedStringWithCanonicalMapping }) {
+            let k = key(part)
+            if let m = names.first(where: { key($0) == k }) {
                 u = u.appendingPathComponent(m)
             } else {
-                u = direct
+                let ci = names.filter { key($0).compare(k, options: [.caseInsensitive]) == .orderedSame }
+                u = u.appendingPathComponent(ci.count == 1 ? ci[0] : k)
             }
         }
         return u
