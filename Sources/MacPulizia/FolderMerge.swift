@@ -348,6 +348,11 @@ final class MergeModel: ObservableObject {
     @Published var progress = ""
     @Published var show: MoveShow?
     @Published var lastResult: CleanupResult?
+    /// La mappa è stata scritta: ora si aspetta la proposta di Claude.
+    @Published var exported = false
+
+    static let chatPhrase = "Ho esportato la mappa di Documenti, trovami le cartelle doppie"
+    var proposalExists: Bool { FileManager.default.fileExists(atPath: FolderMerge.proposalURL.path) }
 
     var busy: Bool { phase == .working || phase == .applying }
     var chosen: [FolderMerge.Planned] { ops.filter { $0.include && $0.problem == nil } }
@@ -365,7 +370,8 @@ final class MergeModel: ObservableObject {
                 self.progress = ""
                 switch r {
                 case .success((_, let n)):
-                    self.message = "Mappa pronta (\(n) cartelle, solo i nomi e i numeri: nessun file viene letto). Ora scrivi a Claude nella chat del progetto: «Ho esportato la mappa di Documenti, trovami le cartelle doppie». Quando ha finito, clicca «Importa la proposta»."
+                    self.exported = true
+                    self.message = "Mappa pronta: \(n) cartelle (solo i nomi, nessun file viene letto)."
                 case .failure(let e):
                     self.message = "Non sono riuscito a scrivere la mappa: \(e.text)"
                 }
@@ -386,11 +392,11 @@ final class MergeModel: ObservableObject {
                 await MainActor.run { [weak self] in
                     guard let self else { return }
                     self.ops = planned
+                    self.exported = false
                     self.phase = .ready
                     self.progress = ""
                     let bad = planned.filter { $0.problem != nil }.count
-                    self.message = "Proposta di Claude: \(planned.count) operazioni" + (bad > 0 ? ", \(bad) non si possono fare (vedi il motivo)." : ".")
-                        + " Togli la spunta a quelle che non vuoi, poi guarda l'anteprima."
+                    self.message = planned.isEmpty ? "Claude non ha trovato cartelle doppie." : (bad > 0 ? "\(bad) operazioni non si possono fare: il motivo è scritto sotto." : nil)
                 }
             }
         }
@@ -433,6 +439,7 @@ final class MergeModel: ObservableObject {
                 guard let self else { return }
                 self.lastResult = result
                 self.ops = []
+                self.exported = false
                 self.phase = .idle
                 self.progress = ""
                 var text = "Fatto: \(list.count) cartelle sistemate."
@@ -452,59 +459,76 @@ final class MergeModel: ObservableObject {
 struct MergeBox: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var merge: MergeModel
-    @State private var open = false
     @State private var confirm = false
 
+    private var hasOps: Bool { !merge.ops.isEmpty }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation { open.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.bold())
-                    Label("Unisci cartelle doppie in Documenti", systemImage: "arrow.triangle.merge").font(.headline)
-                    if !merge.ops.isEmpty {
-                        Text("\(merge.ops.count) proposte").font(.caption.bold()).foregroundStyle(.teal)
+        VStack(alignment: .leading, spacing: 14) {
+            StepCard(n: 1, title: "Prepara la mappa delle cartelle", done: merge.exported || hasOps) {
+                if merge.exported || hasOps {
+                    HStack {
+                        Text("Fatto. L'app ha scritto solo i nomi delle cartelle di Documenti, nessun file è stato letto.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Ricomincia") { merge.exported = false; merge.ops = []; merge.message = nil }
+                            .buttonStyle(.link).disabled(merge.busy)
+                    }
+                } else {
+                    Text("L'app scrive l'elenco delle cartelle di Documenti (solo nomi e numero di file). Non legge e non sposta niente.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 14) {
+                        Button { merge.exportMap() } label: { Label("Prepara la mappa", systemImage: "map") }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(merge.busy)
+                        Spacer()
+                        if merge.proposalExists {
+                            Button("Carica l'ultima proposta") { merge.importProposal() }
+                                .buttonStyle(.link).disabled(merge.busy)
+                                .help("Claude ha già scritto una proposta: caricala senza rifare la mappa")
+                        }
                     }
                 }
             }
-            .buttonStyle(.plain)
-            if open || !merge.ops.isEmpty || merge.message != nil {
-                Text("Per le cartelle con lo stesso argomento in posti diversi (es. «Igna › Banche» e «4. FINANZA E FISCO › Banche»). Claude legge solo la mappa delle cartelle e propone dove riunirle; l'app le unisce senza sovrascrivere nulla, mette nel Cestino le cartelle rimaste vuote e tutto si annulla da Cronologia.")
+            StepCard(n: 2, title: "Chiedi a Claude", done: hasOps, active: merge.exported || hasOps) {
+                if hasOps {
+                    Text("Proposta di Claude caricata.").font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text("Scrivi a Claude nella chat del progetto:").font(.callout)
+                    ChatPhrase(text: MergeModel.chatPhrase)
+                    Button { merge.importProposal() } label: {
+                        Label("Claude ha finito: carica la proposta", systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(merge.busy)
+                }
+            }
+            StepCard(n: 3, title: "Controlla e unisci", active: hasOps) {
+                Text("Ogni riga sposta una cartella dentro un'altra. Togli la spunta a quelle che non vuoi. Nessun file viene sovrascritto e le cartelle rimaste vuote vanno nel Cestino.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button { merge.exportMap() } label: { Label("1. Esporta la mappa per Claude", systemImage: "square.and.arrow.up") }
-                        .disabled(merge.busy)
-                    Button { merge.importProposal() } label: { Label("2. Importa la proposta", systemImage: "square.and.arrow.down") }
-                        .disabled(merge.busy)
-                    if merge.busy {
-                        ProgressView().controlSize(.small)
-                        Text(merge.progress).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                if let m = merge.message {
-                    Text(m).font(.callout).foregroundStyle(m.hasPrefix("Non") ? .orange : .primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !merge.ops.isEmpty {
-                    ForEach(merge.ops) { op in opRow(op) }
-                    HStack {
-                        Spacer()
-                        Button { merge.startPreview() } label: { Label("Anteprima animata", systemImage: "play.circle.fill") }
-                            .disabled(merge.busy || merge.chosen.isEmpty)
-                        Button { confirm = true } label: {
-                            Label("3. Unisci \(merge.chosen.count) cartelle (\(merge.fileCount) file)", systemImage: "arrow.triangle.merge")
-                        }
-                        .buttonStyle(.borderedProminent)
+                ForEach(merge.ops) { op in opRow(op) }
+                HStack {
+                    Spacer()
+                    Button { merge.startPreview() } label: { Label("Anteprima animata", systemImage: "play.circle.fill") }
                         .disabled(merge.busy || merge.chosen.isEmpty)
+                    Button { confirm = true } label: {
+                        Label("Unisci \(merge.chosen.count) cartelle (\(merge.fileCount) file)", systemImage: "arrow.triangle.merge")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(merge.busy || merge.chosen.isEmpty)
                 }
+            }
+            if merge.busy {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(merge.progress).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            if let m = merge.message {
+                InfoBox(icon: m.hasPrefix("Fatto") ? "checkmark.circle" : "info.circle", text: m,
+                        tint: m.hasPrefix("Non") || m.contains("non si possono") ? .orange : .green)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.teal.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.teal.opacity(0.3)))
         .sheet(isPresented: Binding(get: { merge.show != nil },
                                     set: { if !$0 && !(merge.show?.mode == .live && merge.show?.finished == false) { merge.closeShow() } })) {
             if let s = merge.show {

@@ -14,6 +14,40 @@ enum PickTarget: Identifiable {
     }
 }
 
+/// Le tre schede di Organizza: un lavoro alla volta.
+enum OrgTab: String, CaseIterable, Identifiable {
+    case riordina, unisci, regole
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .riordina: return "Riordina i file"
+        case .unisci: return "Unisci cartelle doppie"
+        case .regole: return "Le tue regole"
+        }
+    }
+    var short: String {
+        switch self {
+        case .riordina: return "Riordina file"
+        case .unisci: return "Unisci cartelle"
+        case .regole: return "Regole"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .riordina: return "wand.and.stars"
+        case .unisci: return "arrow.triangle.merge"
+        case .regole: return "list.bullet.rectangle"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .riordina: return "Sposta i file sparsi in cartelle per argomento. Prima vedi l'anteprima, poi decidi tu."
+        case .unisci: return "Trova in Documenti le cartelle con lo stesso argomento in posti diversi e le riunisce in una sola."
+        case .regole: return "Decidi tu dove vanno certi file, per esempio «Enegan» → Bollette. Valgono ogni volta che riordini."
+        }
+    }
+}
+
 struct RuleDraft: Identifiable {
     let id = UUID()
     var rule: OrgRule
@@ -30,47 +64,33 @@ struct OrganizeView: View {
     @State private var ruleDraft: RuleDraft?
     @State private var renamingID: Int?
     @State private var renameText = ""
-    @State private var showRules = true
     @State private var dropKey: String?
+    @AppStorage("organizza.scheda") private var tabRaw = OrgTab.riordina.rawValue
+
+    private var tab: OrgTab { OrgTab(rawValue: tabRaw) ?? .riordina }
 
     private var ready: Bool { org.phase != .idle && org.phase != .collecting }
 
     var body: some View {
         HStack(spacing: 0) {
             LazyList {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
                     hero
-                    InfoBox(icon: "folder.badge.gearshape", text: introText)
-                    sourceBar
-                    optionsBar
-                    rulesBox
-                    MergeBox(merge: model.merger)
-
-                    if let msg = org.message {
-                        InfoBox(icon: "info.circle", text: msg, tint: msg.contains("non") ? .orange : .green)
-                    }
-                    if let r = org.lastResult {
-                        InfoBox(icon: "checkmark.circle",
-                                text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano. Motivi: \(Dictionary(grouping: r.failed, by: { $0.reason }).map { "\($0.key) (\($0.value.count), es. \($0.value[0].item.url.lastPathComponent))" }.sorted().joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
-                                tint: .green)
-                    }
-
-                    if ready {
-                        chatBox
-                        // Claude diretto dall'app (chiave API a pagamento): sospeso su richiesta di Ignazio.
-                        // Il codice resta: per riattivarlo basta mettere `showAPIKeyOption = true`.
-                        if Self.showAPIKeyOption { claudeBox }
+                    switch tab {
+                    case .riordina: riordinaSteps
+                    case .unisci: MergeBox(merge: model.merger)
+                    case .regole: rulesTab
                     }
                 }
 
-                if ready {
+                if tab == .riordina && ready {
                     previewSection
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if ready && !org.selection.isEmpty { selectionBar }
+                if tab == .riordina && ready && !org.selection.isEmpty { selectionBar }
             }
-            if ready && showPanel {
+            if tab == .riordina && ready && showPanel {
                 Divider()
                 DestinationPanel(org: org, onNewRule: { newRule(for: nil) })
                     .frame(width: 240)
@@ -118,17 +138,6 @@ struct OrganizeView: View {
         }
     }
 
-    private var introText: String {
-        if org.custom != nil {
-            return org.customInside
-                ? "Riordina la cartella che hai scelto: i file vanno in sottocartelle per argomento dentro di lei. Puoi cambiare la cartella di ogni file a mano, trascinarlo sulla cartella giusta o creare una sottocartella nuova. Tutto si annulla da «Cronologia e ripristino»."
-                : "I file della cartella che hai scelto vanno nell'archivio Documenti, nelle tue cartelle per argomento. Puoi cambiare la cartella di ogni file a mano o trascinarlo. Tutto si annulla da «Cronologia e ripristino»."
-        }
-        return org.unified
-            ? "Archivio unico: i file sparsi di Download, Scrivania e Documenti, e le cartelle che hai già in Download e Scrivania, finiscono tutti in Documenti, in sottocartelle per argomento. Correggi a mano o trascina i file sulla cartella giusta, e crea sottocartelle nuove al volo. Dei file simili scegli tu quale tenere. Tutto si annulla da «Cronologia e ripristino»."
-            : "Riordina i file sparsi di una sola cartella in sottocartelle per argomento. Prima vedi l'anteprima e la correggi a mano, poi decidi tu. I file vengono solo spostati, mai eliminati, e ogni spostamento si annulla da «Cronologia e ripristino»."
-    }
-
     private var confirmText: String {
         let names = org.renameCount > 0 ? " \(org.renameCount) file prenderanno il nome nuovo." : ""
         if org.unified {
@@ -144,6 +153,91 @@ struct OrganizeView: View {
             return "Dove vanno questi \(ids.count) file?"
         case .dir(let id):
             return "Dove va la cartella «\(org.dirs.first { $0.id == id }?.name ?? "")»?"
+        }
+    }
+
+    // MARK: Riordina: i passi
+
+    @ViewBuilder
+    private var riordinaSteps: some View {
+        StepCard(n: 1, title: ready ? "Cartella" : "Scegli la cartella", done: ready) {
+            if ready {
+                HStack(spacing: 10) {
+                    Text(org.unified ? "Download, Scrivania e Documenti → archivio Documenti" : Fmt.shortPath(org.root))
+                        .font(.callout).lineLimit(1).truncationMode(.head)
+                    Text("· \(org.files.count) file").font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button("Cambia") { org.reset() }.disabled(busy)
+                }
+            } else {
+                sourceBar
+                optionsBar
+            }
+        }
+        if ready {
+            StepCard(n: 2, title: "Chiedi aiuto a Claude", note: "facoltativo", done: org.claudeUsed) {
+                chatStep
+            }
+        }
+        if let msg = org.message {
+            InfoBox(icon: "info.circle", text: msg, tint: msg.hasPrefix("Non") || msg.contains("non ha") ? .orange : .green)
+        }
+        if let r = org.lastResult {
+            InfoBox(icon: "checkmark.circle",
+                    text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano. Motivi: \(Dictionary(grouping: r.failed, by: { $0.reason }).map { "\($0.key) (\($0.value.count), es. \($0.value[0].item.url.lastPathComponent))" }.sorted().joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
+                    tint: .green)
+        }
+        // Claude diretto dall'app (chiave API a pagamento): sospeso su richiesta di Ignazio.
+        // Il codice resta: per riattivarlo basta mettere `showAPIKeyOption = true`.
+        if ready && Self.showAPIKeyOption { claudeBox }
+    }
+
+    @ViewBuilder
+    private var chatStep: some View {
+        if org.claudeUsed {
+            HStack {
+                Label("Proposta di Claude caricata: la vedi qui sotto.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Spacer()
+                Button("Chiedi di nuovo") { org.exportForChat() }.buttonStyle(.link).disabled(busy)
+            }
+            .font(.callout)
+        } else if org.exportedURL != nil {
+            Text("Ora scrivi a Claude nella chat del progetto:").font(.callout)
+            ChatPhrase(text: org.chatPhrase)
+            HStack {
+                Button {
+                    org.importFromChat()
+                } label: {
+                    Label("Claude ha finito: carica la proposta", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy)
+                Button("Lascia stare") { org.exportedURL = nil }.buttonStyle(.link)
+            }
+        } else {
+            Text("Claude guarda i nomi (e se vuoi l'inizio) dei file e propone cartelle più precise. Se salti questo passo vale la proposta automatica qui sotto.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                Button {
+                    org.exportForChat()
+                } label: {
+                    Label("Chiedi a Claude", systemImage: "bubble.left.and.text.bubble.right")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy || org.files.isEmpty)
+                Toggle("Fagli leggere l'inizio di PDF e testi", isOn: $org.includeExcerpt)
+                    .font(.caption)
+                Spacer()
+                if org.proposalExists {
+                    Button("Carica l'ultima proposta") { org.importFromChat() }
+                        .buttonStyle(.link).disabled(busy)
+                        .help("Claude ha già scritto una proposta per questa cartella")
+                }
+            }
+        }
+        if !org.progress.isEmpty && !busy {
+            Text(org.progress).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -200,7 +294,7 @@ struct OrganizeView: View {
                 Button {
                     org.collect(log: model.log)
                 } label: {
-                    Label(org.phase == .idle ? "Prepara la proposta" : "Ricomincia", systemImage: "wand.and.stars")
+                    Label("Prepara la proposta", systemImage: "wand.and.stars")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(busy)
@@ -240,41 +334,31 @@ struct OrganizeView: View {
 
     // MARK: Regole personali
 
-    private var rulesBox: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private var rulesTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Button {
-                    withAnimation { showRules.toggle() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: showRules ? "chevron.down" : "chevron.right").font(.caption.bold())
-                        Label("Le tue regole (\(org.rules.count))", systemImage: "list.bullet.rectangle").font(.headline)
-                    }
-                }
-                .buttonStyle(.plain)
+                Text(org.rules.isEmpty ? "Nessuna regola per ora" : (org.rules.count == 1 ? "1 regola" : "\(org.rules.count) regole"))
+                    .font(.headline)
                 Spacer()
                 Button {
                     newRule(for: nil)
                 } label: {
                     Label("Nuova regola", systemImage: "plus")
                 }
-                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
             }
-            if showRules {
-                if org.rules.isEmpty {
-                    Text("Le regole sistemano da sole i file che riconosci al volo. Esempio: «il nome contiene Enegan» → 7. PERSONALE › Bollette casa. Si applicano ogni volta, prima di Claude.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    if ready && !org.rulesActive {
-                        Text("Le regole valgono quando la destinazione è Documenti.").font(.caption).foregroundStyle(.orange)
-                    }
-                    ForEach(org.rules) { r in ruleRow(r) }
-                }
+            if org.rules.isEmpty {
+                Text("Esempio: «il nome contiene Enegan» → 7. PERSONALE › Casa › Utenze. Puoi anche selezionare dei file nell'anteprima e cliccare «Crea una regola».")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(org.rules) { r in ruleRow(r) }
+                Text("Le regole si provano dall'alto: vale la prima che va bene. Contano solo quando i file vanno nell'archivio Documenti, e vincono sulla proposta automatica e su quella di Claude.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.purple.opacity(0.25)))
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
     }
 
     private func ruleRow(_ r: OrgRule) -> some View {
@@ -337,32 +421,40 @@ struct OrganizeView: View {
 
     // MARK: Intestazione
 
-    private var step: Int {
-        if org.phase == .idle || org.phase == .collecting { return 1 }
-        if org.lastResult != nil { return 4 }
-        return org.claudeUsed ? 3 : 2
-    }
-
     private var hero: some View {
-        HStack(spacing: 18) {
-            ZStack {
-                Circle().fill(.white.opacity(0.18)).frame(width: 58, height: 58)
-                Image(systemName: "wand.and.stars").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
-                    .symbolEffect(.pulse, isActive: busy)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle().fill(.white.opacity(0.18)).frame(width: 50, height: 50)
+                    Image(systemName: tab.icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                        .symbolEffect(.pulse, isActive: busy || model.merger.busy)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tab.title).font(.title2.bold()).foregroundStyle(.white)
+                    Text(tab.subtitle).font(.callout).foregroundStyle(.white.opacity(0.88))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Riordino con Claude").font(.title2.bold()).foregroundStyle(.white)
-                HStack(spacing: 6) {
-                    heroStep(1, "Raccogli")
-                    heroArrow
-                    heroStep(2, "Proposta e ritocchi")
-                    heroArrow
-                    heroStep(3, "Anteprima animata")
-                    heroArrow
-                    heroStep(4, "Fatto")
+            HStack(spacing: 6) {
+                ForEach(OrgTab.allCases) { t in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) { tabRaw = t.rawValue }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: t.icon)
+                            Text(t == .regole && !org.rules.isEmpty ? "\(t.short) (\(org.rules.count))" : t.short)
+                        }
+                        .font(.callout.bold())
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .foregroundStyle(t == tab ? Color(red: 0.62, green: 0.25, blue: 0.30) : .white)
+                        .background(Capsule().fill(.white.opacity(t == tab ? 0.95 : 0.15)))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy || model.merger.busy)
                 }
             }
-            Spacer()
         }
         .padding(16)
         .background(
@@ -372,22 +464,6 @@ struct OrganizeView: View {
         )
     }
 
-    private var heroArrow: some View {
-        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.white.opacity(0.6))
-    }
-
-    private func heroStep(_ n: Int, _ text: String) -> some View {
-        let state = n < step ? 0 : (n == step ? 1 : 2)
-        return HStack(spacing: 4) {
-            Image(systemName: state == 0 ? "checkmark.circle.fill" : "\(n).circle\(state == 1 ? ".fill" : "")")
-            Text(text)
-        }
-        .font(.caption.bold())
-        .foregroundStyle(.white.opacity(state == 2 ? 0.6 : 1))
-        .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(Capsule().fill(.white.opacity(state == 1 ? 0.25 : 0.08)))
-    }
-
     private var confirmTitle: String {
         let t = org.unified ? org.toTrash.count : 0
         return "Spostare \(org.included.count) file" + (t > 0 ? " e mettere \(t) simili nel Cestino?" : "?")
@@ -395,39 +471,6 @@ struct OrganizeView: View {
 
     private var busy: Bool { org.busy }
 
-
-    // MARK: Claude in chat (abbonamento)
-
-    private var chatBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Proposta di Claude in chat (con il tuo abbonamento, gratis)", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
-            Text("1. Clicca «Esporta per Claude»: l'app scrive l'elenco dei file in PuliziaMac/organizza, nella tua cartella Inizio.\n2. Nella chat del progetto chiedi a Claude di preparare la proposta (la prima volta ti chiederà di collegare il Mac).\n3. Quando Claude ha finito, clicca «Importa la proposta di Claude» e controlla l'anteprima.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
-            Toggle("Includi le prime righe dei PDF e dei file di testo (più preciso)", isOn: $org.includeExcerpt)
-            HStack {
-                Button {
-                    org.exportForChat()
-                } label: {
-                    Label("Esporta per Claude", systemImage: "square.and.arrow.up")
-                }
-                .disabled(busy || org.files.isEmpty)
-                Button {
-                    org.importFromChat()
-                } label: {
-                    Label("Importa la proposta di Claude", systemImage: "square.and.arrow.down")
-                }
-                .disabled(busy || org.files.isEmpty)
-                Spacer()
-                Button("Apri la cartella") {
-                    try? FileManager.default.createDirectory(at: ChatHandoff.folder, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(ChatHandoff.folder)
-                }
-                .buttonStyle(.link)
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor.opacity(0.5)))
-    }
 
     // MARK: Claude (chiave API)
 
@@ -495,7 +538,8 @@ struct OrganizeView: View {
         let canApply = !busy && !(org.included.isEmpty && (!org.unified || org.toTrash.isEmpty))
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Anteprima: \(org.files.count - org.toTrash.count) file in \(tree.count) argomenti").font(.title3.bold())
+                StepBadge(n: 3, done: org.lastResult != nil)
+                Text("Controlla e sposta: \(org.files.count - org.toTrash.count) file in \(tree.count) cartelle").font(.title3.bold())
                 Spacer()
                 Button {
                     withAnimation { showPanel.toggle() }
@@ -521,7 +565,7 @@ struct OrganizeView: View {
             }
             Text((org.claudeUsed ? "Proposta di Claude" : "Proposta locale (tipo di file, parole nel nome, anno)")
                  + (org.rules.contains { $0.attiva } && org.rulesActive ? " e delle tue regole" : "")
-                 + ". Trascina i file sulle cartelle (qui o nel pannello a destra), oppure clicca il nome per selezionarne più di uno. Togli la spunta ai file da lasciare dove sono.")
+                 + ". Per cambiare cartella trascina il file, oppure clicca il nome per selezionarne più di uno. Togli la spunta ai file da lasciare dove sono.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if org.alreadyPlaced > 0 {
                 Text("\(org.alreadyPlaced) file sono già al loro posto, con il loro nome: non verranno toccati.")
