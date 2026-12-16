@@ -44,6 +44,7 @@ struct OrganizeView: View {
                     sourceBar
                     optionsBar
                     rulesBox
+                    MergeBox(merge: model.merger)
 
                     if let msg = org.message {
                         InfoBox(icon: "info.circle", text: msg, tint: msg.contains("non") ? .orange : .green)

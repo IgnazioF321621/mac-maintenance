@@ -115,6 +115,7 @@ enum SelfTest {
         renameTest()
         extrasTest()
         organizeExtrasTest()
+        mergeTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -228,6 +229,51 @@ enum SelfTest {
         try? fm.removeItem(at: root)
         try? fm.removeItem(at: ChatHandoff.folder)
         print("Cartella scelta, nome nuovo e ripristino ok")
+    }
+
+    /// Unisci cartelle doppie: mappa, proposta, controlli, unione senza sovrascrivere, Cestino e ripristino.
+    static func mergeTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE Unisci cartelle: \(t)"); exit(1) }
+        let base = FolderMerge.root.appendingPathComponent("pt-merge")
+        try? fm.removeItem(at: base)
+        func make(_ rel: String, _ text: String) {
+            let u = base.appendingPathComponent(rel)
+            try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? text.write(to: u, atomically: true, encoding: .utf8)
+        }
+        make("A/Banche/x.pdf", "a"); make("A/Banche/sub/y.txt", "y"); make("B/Banche/x.pdf", "b"); make("C/Medica/z.txt", "z")
+        let map = FolderMerge.buildMap()
+        guard let e = map.cartelle.first(where: { $0.percorso == "pt-merge/A/Banche" }), e.file == 2, e.esempi.contains("x.pdf"),
+              map.cartelle.contains(where: { $0.percorso == "pt-merge/A/Banche/sub" }) else { fail("mappa") }
+        guard case .success = FolderMerge.exportMap(), fm.fileExists(atPath: FolderMerge.mapURL.path) else { fail("esportazione mappa") }
+        let proposal = #"{"versione":1,"tipo":"mappa","operazioni":[{"da":"pt-merge/A/Banche","a":"pt-merge/B/Banche","modo":"unisci"},{"da":"pt-merge/C/Medica","a":"pt-merge/B/Salute","modo":"sposta"},{"da":"pt-merge/../x","a":"pt-merge/B"},{"da":"pt-merge/B","a":"pt-merge/B/Dentro"}]}"#
+        try? proposal.write(to: FolderMerge.proposalURL, atomically: true, encoding: .utf8)
+        guard case .success(let ops) = FolderMerge.readProposal(), ops.count == 4 else { fail("lettura proposta") }
+        let planned = FolderMerge.plan(ops)
+        guard planned[0].problem == nil, planned[0].merge, planned[0].files.count == 2,
+              planned[1].problem == nil, !planned[1].merge,
+              planned[2].problem != nil, planned[3].problem != nil else { fail("controlli \(planned.map { $0.problem ?? "ok" })") }
+        let res = FolderMerge.apply(planned, operationID: UUID(), progress: { _, _ in })
+        guard res.failed.isEmpty, res.moved.count == 3,
+              (try? String(contentsOf: base.appendingPathComponent("B/Banche/x.pdf"), encoding: .utf8)) == "b",
+              (try? String(contentsOf: base.appendingPathComponent("B/Banche/x 2.pdf"), encoding: .utf8)) == "a",
+              fm.fileExists(atPath: base.appendingPathComponent("B/Banche/sub/y.txt").path),
+              fm.fileExists(atPath: base.appendingPathComponent("B/Salute/z.txt").path),
+              !fm.fileExists(atPath: base.appendingPathComponent("A/Banche").path),
+              !fm.fileExists(atPath: base.appendingPathComponent("C/Medica").path) else {
+            fail("unione \(res.failed.map { $0.reason }) \(res.moved.map { $0.trashPath })")
+        }
+        for e in res.moved.reversed() {
+            if let err = Cleaner.restore(e) { fail("ripristino \(e.name): \(err)") }
+        }
+        guard (try? String(contentsOf: base.appendingPathComponent("A/Banche/x.pdf"), encoding: .utf8)) == "a",
+              fm.fileExists(atPath: base.appendingPathComponent("A/Banche/sub/y.txt").path),
+              fm.fileExists(atPath: base.appendingPathComponent("C/Medica/z.txt").path),
+              (try? String(contentsOf: base.appendingPathComponent("B/Banche/x.pdf"), encoding: .utf8)) == "b" else { fail("ripristino") }
+        try? fm.removeItem(at: base)
+        try? fm.removeItem(at: ChatHandoff.folder)
+        print("Unisci cartelle doppie: mappa, unione, Cestino e ripristino ok")
     }
 
     static func extrasTest() {
