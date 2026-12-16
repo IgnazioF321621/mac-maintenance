@@ -52,6 +52,21 @@ enum UITest {
                    macro: "Tecnologia e AI", mini: n, include: i != 4, byClaude: i == 1)
         }
         model.organizer.folder = .all
+        // Organizza 1.1: regole, spostamenti a mano, nomi nuovi, selezione, cartelle nuove.
+        model.organizer.rules = [
+            OrgRule(contiene: "Enegan", tipo: "Documenti", macro: "7. PERSONALE", mini: "Bollette casa", ente: "Enegan", descrizione: "Luce"),
+            OrgRule(contiene: "estratto, BAPR", macro: "4. FINANZA E FISCO", mini: "Banca", attiva: false),
+        ]
+        for i in stride(from: 0, to: 60, by: 5) {
+            model.organizer.files[i].rule = "Enegan"
+            model.organizer.files[i].newName = "[Enegan] Luce 2024-\(String(format: "%02d", i % 12 + 1)) Fattura.pdf"
+        }
+        for i in stride(from: 2, to: 40, by: 7) { model.organizer.files[i].manual = true }
+        model.organizer.selection = [3, 4, 8]
+        model.organizer.diskTopics = ["1. INBOX": [], "2. ARCHIVIO": ["2023", "2024"], "7. PERSONALE": ["IGNA", "MAMMA", "Bollette casa"],
+                                      "4. FINANZA E FISCO": ["Banca", "Tasse"]]
+        model.organizer.extraTopics = ["8. TECNOLOGIA": ["Manuali"]]
+        model.organizer.skippedRecent = 4
         model.organizer.phase = .ready
         model.organizer.hasKey = true
 
@@ -83,6 +98,8 @@ enum UITest {
             ("App all'avvio", AnyView(StartupView())),
             ("Icone cartelle", AnyView(FolderIconsView())),
             ("Organizza", AnyView(OrganizeView(org: model.organizer))),
+            ("Organizza - scegli cartella", AnyView(DestinationPicker(org: model.organizer, title: "Dove vanno questi 3 file?", onPick: { _, _ in }))),
+            ("Organizza - regola", AnyView(RuleEditor(org: model.organizer, rule: model.organizer.rules[0], isNew: false))),
             ("Comprimi", AnyView(CompressView(comp: model.compressor))),
             ("Doppioni", AnyView(DuplicatesView())),
             ("File grandi", AnyView(LargeFilesView())),

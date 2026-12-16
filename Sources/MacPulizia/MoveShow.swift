@@ -58,10 +58,10 @@ final class MoveShow: ObservableObject {
 
     static let flightTime = 0.7
 
-    init(mode: Mode, toMove: [OrgFile], toTrash: [OrgFile], unified: Bool, folder: OrgFolder, byClaude: Bool) {
+    init(mode: Mode, toMove: [OrgFile], toTrash: [OrgFile], unified: Bool, sourceName: String, byClaude: Bool) {
         self.mode = mode
         self.byClaude = byClaude
-        let srcNames: [String] = unified ? ["Download", "Scrivania", "Documenti"] : [folder.rawValue]
+        let srcNames: [String] = unified ? ["Download", "Scrivania", "Documenti"] : [sourceName]
         let srcIcons: [String: String] = ["Download": "arrow.down.circle.fill", "Scrivania": "menubar.dock.rectangle", "Documenti": "doc.fill"]
         func sourceIndex(_ f: OrgFile) -> Int {
             guard unified else { return 0 }
@@ -69,11 +69,7 @@ final class MoveShow: ObservableObject {
             return srcNames.firstIndex(of: first) ?? 2
         }
         // Argomenti in ordine di nome (come nell'anteprima), «Da smistare» in fondo, Cestino per ultimo.
-        let macros = Set(toMove.map { $0.macro }).sorted { a, b in
-            if a == "Da smistare" { return false }
-            if b == "Da smistare" { return true }
-            return a.localizedStandardCompare(b) == .orderedAscending
-        }
+        let macros = Set(toMove.map { $0.macro }).sorted(by: OrganizerModel.topicOrder)
         var dests = macros.enumerated().map { i, m in
             Dest(id: i, name: m, isTrash: false, total: toMove.filter { $0.macro == m }.count)
         }
@@ -82,7 +78,7 @@ final class MoveShow: ObservableObject {
         // Stesso ordine dello spostamento vero: prima i simili nel Cestino, poi gli altri.
         var items = toTrash.map { Item(url: $0.url, name: $0.name, source: sourceIndex($0), dest: trashIndex, mini: "") }
         items += toMove.map { f in
-            Item(url: f.url, name: f.name, source: sourceIndex(f), dest: macros.firstIndex(of: f.macro) ?? 0, mini: f.mini)
+            Item(url: f.url, name: f.targetName, source: sourceIndex(f), dest: macros.firstIndex(of: f.macro) ?? 0, mini: f.mini)
         }
         self.items = items
         self.dests = dests

@@ -62,14 +62,16 @@ enum Archive {
 
     /// File sparsi delle tre cartelle + file messi nelle cartelle per argomento dai riordini
     /// precedenti in Download e Scrivania (presi dal registro, così non si toccano cartelle create da te).
-    static func collect(log: [LogEntry]) -> Organizer.Collected {
+    static func collect(log: [LogEntry], keepRecentDays: Int = 0) -> Organizer.Collected {
         var out = Organizer.Collected()
         var seen = Set<String>()
         var files: [OrgFile] = []
         for f in OrgFolder.sources {
-            let c = Organizer.collect(in: f.url)
+            // I file appena arrivati restano in Download e Scrivania (non in Documenti, che è l'archivio).
+            let c = Organizer.collect(in: f.url, keepRecentDays: f == .documents ? 0 : keepRecentDays)
             out.skippedCloud += c.skippedCloud
             out.skippedOther += c.skippedOther
+            out.skippedRecent += c.skippedRecent
             for var file in c.files where seen.insert(file.url.standardizedFileURL.path).inserted {
                 file.rel = rel(file.url)
                 files.append(file)
@@ -188,7 +190,7 @@ enum Archive {
         var e = f
         if let id = f.dirID, let d = dirs.first(where: { $0.id == id }), d.mode == .whole {
             e.macro = d.macro; e.mini = d.mini; e.include = f.include && d.include
-        } else {
+        } else if f.dirID != nil {
             e.sub = ""
         }
         return e
@@ -295,33 +297,26 @@ enum Archive {
     /// Documenti/<macro>/<mini>, più le sottocartelle originali se il file fa parte di una cartella spostata intera
     /// (in quel caso `sub` è già impostato dal modello; per i file smistati è vuoto).
     static func destinationDir(_ f: OrgFile) -> URL {
-        var d = destination.appendingPathComponent(f.macro, isDirectory: true).appendingPathComponent(f.mini, isDirectory: true)
-        for c in f.sub.split(separator: "/") where c != ".." && c != "." && !c.isEmpty {
-            d.appendPathComponent(String(c), isDirectory: true)
-        }
-        return d
+        Organizer.destinationDir(f, dest: destination)
     }
 
     /// Sposta i file in Documenti/<macro>/<mini>. Unisce le cartelle con lo stesso nome,
     /// non sovrascrive mai (rinomina con " (2)"), e mette nel Cestino le cartelle rimaste vuote
     /// in Download e Scrivania. Ogni spostamento è annotato come "Riordino".
     static func apply(_ files: [OrgFile], operationID: UUID, progress: (Int, String) -> Void) -> CleanupResult {
-        let fm = FileManager.default
         var result = CleanupResult()
         let date = Date()
         var touchedDirs = Set<URL>()
         for (i, f) in files.enumerated() {
             progress(i, f.name)
-            let item = CleanupItem(url: f.url, size: f.size, category: .largeFile, reason: "\(f.macro) / \(f.mini)")
+            let item = CleanupItem(url: f.url, size: f.size, category: .largeFile, reason: f.place)
             if let reason = refusalReason(f) {
                 result.failed.append(FailedItem(item: item, reason: reason)); continue
             }
             let dir = destinationDir(f)
-            if f.url.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path { continue } // già al suo posto
             do {
-                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                let dest = Organizer.uniqueDestination(dir, name: f.name)
-                try fm.moveItem(at: f.url, to: dest)
+                // nil = già al suo posto, con il suo nome.
+                guard let dest = try Organizer.place(f, in: dir) else { continue }
                 result.moved.append(LogEntry(operationID: operationID, date: date, originalPath: f.url.path,
                                              trashPath: dest.path, size: f.size, category: "Riordino"))
                 touchedDirs.insert(f.url.deletingLastPathComponent().standardizedFileURL)
@@ -390,11 +385,8 @@ enum Archive {
 
 extension OrgFile {
     func withID(_ newID: Int) -> OrgFile {
-        var f = OrgFile(id: newID, url: url, size: size, modified: modified, kind: kind, excerpt: excerpt,
-                        macro: macro, mini: mini, include: include, byClaude: byClaude)
-        f.rel = rel
-        f.dirID = dirID
-        f.sub = sub
+        var f = self
+        f.id = newID
         return f
     }
 }

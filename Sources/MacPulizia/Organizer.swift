@@ -28,7 +28,7 @@ enum OrgFolder: String, CaseIterable, Identifiable {
 }
 
 struct OrgFile: Identifiable {
-    let id: Int
+    var id: Int
     let url: URL
     let size: Int64
     let modified: Date?
@@ -44,9 +44,40 @@ struct OrgFile: Identifiable {
     var dirID: Int? = nil
     /// Sottocartelle dentro quella cartella (es. "2024/Marzo"), conservate quando la cartella si sposta intera.
     var sub = ""
+    /// Riordino + Rinomina: le parti del nome nuovo («[Ente] Descrizione AAAA-MM dopo»).
+    var ren: RenParts? = nil
+    /// Nome nuovo (vuoto = resta com'è).
+    var newName = ""
+    /// Il nome nuovo è stato scritto a mano: non si ricalcola.
+    var nameEdited = false
+    /// Nome della regola personale che ha deciso la cartella, se c'è.
+    var rule: String? = nil
+    /// Spostato a mano nell'anteprima: le regole e Claude non lo cambiano più.
+    var manual = false
 
     var name: String { url.lastPathComponent }
     var display: String { rel.isEmpty ? name : rel }
+    /// Il nome che avrà dopo lo spostamento.
+    var targetName: String { newName.isEmpty ? name : newName }
+    var renamed: Bool { !newName.isEmpty && newName != name }
+    /// «Macro › Mini» (senza mini se il file va direttamente nella macro).
+    var place: String { mini.isEmpty ? macro : "\(macro) › \(mini)" }
+
+    /// Ricalcola il nome nuovo dalle sue parti (se non è stato scritto a mano).
+    mutating func refreshName(enabled: Bool) {
+        guard !nameEdited else { return }
+        if enabled, let r = ren { newName = Renamer.composeName(r) } else { newName = "" }
+    }
+}
+
+/// Le parti del nome nuovo, come in Rinomina.
+struct RenParts {
+    var desc: String
+    var ente: String
+    var date: Date?
+    var dopo: String
+    /// Estensione finale (minuscola); per i file senza estensione, quella riconosciuta dal contenuto.
+    var ext: String
 }
 
 enum Organizer {
@@ -60,13 +91,27 @@ enum Organizer {
         var skippedCloud = 0
         var skippedOther = 0
         var dirs: [OrgDir] = []
+        /// File arrivati da poco, lasciati dove sono (come la cartella «Recenti» di Sparkle).
+        var skippedRecent = 0
+        var tooMany = false
     }
 
-    static func collect(in folder: URL) -> Collected {
+    static let fileKeys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey,
+                                             .isAliasFileKey, .fileSizeKey, .contentModificationDateKey,
+                                             .addedToDirectoryDateKey, .creationDateKey,
+                                             .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+
+    /// Vero se il file è arrivato nella cartella negli ultimi `days` giorni (0 = mai).
+    static func isRecent(_ v: URLResourceValues?, days: Int) -> Bool {
+        guard days > 0 else { return false }
+        let added = v?.addedToDirectoryDate ?? v?.creationDate ?? v?.contentModificationDate
+        guard let added else { return false }
+        return added > Date().addingTimeInterval(-Double(days) * 86_400)
+    }
+
+    static func collect(in folder: URL, keepRecentDays: Int = 0) -> Collected {
         var out = Collected()
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey,
-                                      .isAliasFileKey, .fileSizeKey, .contentModificationDateKey,
-                                      .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        let keys = fileKeys
         let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
                                                                    options: [.skipsHiddenFiles])) ?? []
         let recent = Date().addingTimeInterval(-10 * 60)
@@ -82,6 +127,7 @@ enum Organizer {
             if Safety.isProtected(url) { out.skippedOther += 1; continue }
             if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
             if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue } // forse in uso
+            if isRecent(v, days: keepRecentDays) { out.skippedRecent += 1; continue }
             let kind = kindName(url.pathExtension)
             let local = localTopic(name: url.deletingPathExtension().lastPathComponent, kind: kind,
                                    modified: v?.contentModificationDate)
@@ -89,6 +135,85 @@ enum Organizer {
                                      modified: v?.contentModificationDate, kind: kind,
                                      macro: local.macro, mini: local.mini))
             nextID += 1
+        }
+        return out
+    }
+
+    /// Una cartella scelta da te (es. Documenti › 7. PERSONALE › Banche).
+    /// - recursive false: solo i file sparsi al primo livello;
+    /// - recursive true: anche quelli nelle sottocartelle (salta i progetti, al massimo 3000 file).
+    ///   Se la destinazione è la cartella stessa, la proposta iniziale è «dove si trova già».
+    static func collectCustom(root: URL, recursive: Bool, inside: Bool, keepRecentDays: Int = 0) -> Collected {
+        guard recursive else {
+            var c = collect(in: root, keepRecentDays: keepRecentDays)
+            for i in c.files.indices { c.files[i].rel = c.files[i].name }
+            return c
+        }
+        var out = Collected()
+        let fm = FileManager.default
+        let keys = fileKeys
+        let recent = Date().addingTimeInterval(-10 * 60)
+        let rootPath = root.standardizedFileURL.path
+        var queue = [root]
+        var nextID = 0
+        while !queue.isEmpty {
+            let dir = queue.removeFirst()
+            if dir != root && Renamer.isProject(dir) { out.skippedOther += 1; continue }
+            let items = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+            for url in items.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
+                let v = try? url.resourceValues(forKeys: Set(keys))
+                if v?.isDirectory == true && v?.isPackage != true && v?.isSymbolicLink != true {
+                    if !Safety.isProtected(url) { queue.append(url) }
+                    continue
+                }
+                guard v?.isRegularFile == true, v?.isPackage != true, v?.isSymbolicLink != true, v?.isAliasFile != true else { continue }
+                if skipNames.contains(url.lastPathComponent) || skipExtensions.contains(url.pathExtension.lowercased()) {
+                    out.skippedOther += 1; continue
+                }
+                if Safety.isProtected(url) { out.skippedOther += 1; continue }
+                if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
+                if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue }
+                if isRecent(v, days: keepRecentDays) { out.skippedRecent += 1; continue }
+                if out.files.count >= Renamer.maxFiles { out.tooMany = true; return out }
+                let path = url.standardizedFileURL.path
+                let rel = path.hasPrefix(rootPath + "/") ? String(path.dropFirst(rootPath.count + 1)) : url.lastPathComponent
+                let comps = rel.split(separator: "/").map(String.init)
+                let kind = kindName(url.pathExtension)
+                var macro: String, mini: String, sub = ""
+                if inside && comps.count >= 3 {
+                    macro = comps[0]; mini = comps[1]; sub = comps[2..<(comps.count - 1)].joined(separator: "/")
+                } else if inside && comps.count == 2 {
+                    macro = comps[0]; mini = ""
+                } else {
+                    let t = localTopic(name: url.deletingPathExtension().lastPathComponent, kind: kind, modified: v?.contentModificationDate)
+                    macro = t.macro; mini = t.mini
+                }
+                var f = OrgFile(id: nextID, url: url, size: Int64(v?.fileSize ?? 0), modified: v?.contentModificationDate,
+                                kind: kind, macro: macro, mini: mini, rel: rel)
+                f.sub = sub
+                out.files.append(f)
+                nextID += 1
+            }
+        }
+        return out
+    }
+
+    /// Le sottocartelle (due livelli) già presenti in una cartella: macro → [mini].
+    static func existingTopics(in root: URL) -> [String: [String]] {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
+        func subdirs(_ u: URL) -> [String] {
+            ((try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? [])
+                .filter {
+                    let v = try? $0.resourceValues(forKeys: Set(keys))
+                    return v?.isDirectory == true && v?.isPackage != true && v?.isSymbolicLink != true && !Safety.isProtected($0)
+                }
+                .map { $0.lastPathComponent }
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        }
+        var out: [String: [String]] = [:]
+        for macro in subdirs(root) where !Renamer.isProject(root.appendingPathComponent(macro)) {
+            out[macro] = subdirs(root.appendingPathComponent(macro))
         }
         return out
     }
@@ -167,17 +292,58 @@ enum Organizer {
     // MARK: Spostamento (annullabile dalla Cronologia)
 
     static func refusalReason(_ file: OrgFile, root: URL) -> String? {
-        let allowedRoots = OrgFolder.sources.map { $0.url.standardizedFileURL.path }
-        let rootPath = root.standardizedFileURL.path
-        guard allowedRoots.contains(rootPath) else { return "Cartella non consentita" }
-        guard file.url.deletingLastPathComponent().standardizedFileURL.path == rootPath else {
-            return "Il file non è più nella cartella"
+        refusalReason(file, source: root, dest: root, recursive: false)
+    }
+
+    /// Controlli prima di spostare: cartelle consentite, file ancora al suo posto, niente di protetto o solo in iCloud.
+    static func refusalReason(_ file: OrgFile, source: URL, dest: URL, recursive: Bool) -> String? {
+        let rootPath = source.standardizedFileURL.path
+        if Renamer.refusal(forRoot: source) != nil || Renamer.refusal(forRoot: dest) != nil { return "Cartella non consentita" }
+        let filePath = file.url.standardizedFileURL.path
+        if file.url.standardizedFileURL.pathComponents.contains("..") { return "Percorso non valido" }
+        if recursive {
+            guard filePath.hasPrefix(rootPath + "/") else { return "Il file non è più nella cartella" }
+        } else {
+            guard file.url.deletingLastPathComponent().standardizedFileURL.path == rootPath else {
+                return "Il file non è più nella cartella"
+            }
         }
         var st = stat()
         if lstat(file.url.path, &st) != 0 { return "Il file non esiste più" }
+        if (st.st_mode & S_IFMT) != S_IFREG { return "Non è un file normale" }
         if Safety.isProtected(file.url) { return "Elemento protetto" }
         if Safety.isCloudOnly(file.url) { return "File solo in iCloud" }
         return nil
+    }
+
+    /// <dest>/<macro>/<mini>/<sub…> (mini vuoto = direttamente nella macro).
+    static func destinationDir(_ f: OrgFile, dest: URL) -> URL {
+        var d = dest.appendingPathComponent(f.macro, isDirectory: true)
+        for c in ([f.mini] + f.sub.split(separator: "/").map(String.init)) where c != ".." && c != "." && !c.isEmpty {
+            d.appendPathComponent(c, isDirectory: true)
+        }
+        return d
+    }
+
+    /// Sposta (ed eventualmente rinomina) un file nella cartella, senza mai sovrascrivere.
+    /// Restituisce il percorso finale, oppure nil se il file era già lì con quel nome.
+    static func place(_ f: OrgFile, in dir: URL) throws -> URL? {
+        let fm = FileManager.default
+        let sameDir = f.url.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path
+        let name = f.targetName
+        if sameDir && name == f.name { return nil }
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let wanted = dir.appendingPathComponent(name)
+        if sameDir && wanted.path.lowercased() == f.url.path.lowercased() {
+            // Cambiano solo maiuscole/minuscole: passo da un nome temporaneo.
+            let tmp = dir.appendingPathComponent(".neatnik-\(UUID().uuidString)")
+            try fm.moveItem(at: f.url, to: tmp)
+            do { try fm.moveItem(at: tmp, to: wanted) } catch { try? fm.moveItem(at: tmp, to: f.url); throw error }
+            return wanted
+        }
+        let dest = uniqueDestination(dir, name: name)
+        try fm.moveItem(at: f.url, to: dest)
+        return dest
     }
 
     static func uniqueDestination(_ dir: URL, name: String) -> URL {
@@ -195,27 +361,53 @@ enum Organizer {
 
     static func apply(_ files: [OrgFile], root: URL, operationID: UUID,
                       progress: (Int, String) -> Void) -> CleanupResult {
-        let fm = FileManager.default
+        apply(files, source: root, dest: root, recursive: false, operationID: operationID, progress: progress)
+    }
+
+    /// Sposta i file in <dest>/<macro>/<mini>, con il nome nuovo se c'è. Ogni spostamento è annotato
+    /// come «Riordino» e si annulla da Cronologia. Le sottocartelle di <source> rimaste vuote vanno nel Cestino.
+    static func apply(_ files: [OrgFile], source: URL, dest: URL, recursive: Bool, operationID: UUID,
+                      progress: (Int, String) -> Void) -> CleanupResult {
         var result = CleanupResult()
         let date = Date()
+        var touched = Set<URL>()
         for (i, f) in files.enumerated() {
             progress(i, f.name)
-            let item = CleanupItem(url: f.url, size: f.size, category: .largeFile, reason: "\(f.macro) / \(f.mini)")
-            if let reason = refusalReason(f, root: root) {
+            let item = CleanupItem(url: f.url, size: f.size, category: .largeFile, reason: f.place)
+            if let reason = refusalReason(f, source: source, dest: dest, recursive: recursive) {
                 result.failed.append(FailedItem(item: item, reason: reason)); continue
             }
-            let dir = root.appendingPathComponent(f.macro, isDirectory: true)
-                          .appendingPathComponent(f.mini, isDirectory: true)
             do {
-                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                let dest = uniqueDestination(dir, name: f.name)
-                try fm.moveItem(at: f.url, to: dest)
+                guard let final = try place(f, in: destinationDir(f, dest: dest)) else { continue }
                 result.moved.append(LogEntry(operationID: operationID, date: date, originalPath: f.url.path,
-                                             trashPath: dest.path, size: f.size, category: "Riordino"))
+                                             trashPath: final.path, size: f.size, category: "Riordino"))
+                touched.insert(f.url.deletingLastPathComponent().standardizedFileURL)
             } catch {
                 result.failed.append(FailedItem(item: item, reason: error.localizedDescription))
             }
         }
+        if recursive { trashEmptyDirs(touched, within: source) }
         return result
+    }
+
+    /// Mette nel Cestino le cartelle rimaste vuote dentro `root` (mai `root` stessa). Il ripristino le ricrea.
+    @discardableResult
+    static func trashEmptyDirs(_ dirs: Set<URL>, within root: URL) -> Int {
+        let fm = FileManager.default
+        let rootPath = root.standardizedFileURL.path
+        var queue = Array(dirs)
+        var done = Set<String>()
+        var removed = 0
+        while let d = queue.popLast() {
+            let path = d.standardizedFileURL.path
+            guard done.insert(path).inserted, path.hasPrefix(rootPath + "/") else { continue }
+            let all = (try? fm.contentsOfDirectory(atPath: path)) ?? ["?"]
+            guard all.allSatisfy({ $0 == ".DS_Store" || $0 == ".localized" }) else { continue }
+            if (try? fm.trashItem(at: d, resultingItemURL: nil)) != nil {
+                removed += 1
+                queue.append(d.deletingLastPathComponent())
+            }
+        }
+        return removed
     }
 }

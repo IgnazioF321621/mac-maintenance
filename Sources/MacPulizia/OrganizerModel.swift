@@ -1,15 +1,45 @@
 import Foundation
 import SwiftUI
+import AppKit
 
 @MainActor
 final class OrganizerModel: ObservableObject {
     enum Phase { case idle, collecting, ready, asking, applying }
 
     @Published var folder: OrgFolder = .all
+    /// Cartella scelta da te (al posto di Download, Scrivania, Documenti o Tutte).
+    @Published var custom: URL?
+    /// Cartella scelta: true = le cartelle per argomento si creano dentro di lei; false = nell'archivio Documenti.
+    @Published var customInside = true
+    /// Cartella scelta: anche i file nelle sottocartelle.
+    @Published var customRecursive = false
+    /// File arrivati negli ultimi giorni lasciati in Download e Scrivania (0 = nessuno).
+    @Published var recentDays: Int = UserDefaults.standard.object(forKey: "organizza.giorniRecenti") as? Int ?? 3 {
+        didSet { UserDefaults.standard.set(recentDays, forKey: "organizza.giorniRecenti") }
+    }
+    /// Riordino + Rinomina insieme.
+    @Published var alsoRename: Bool = UserDefaults.standard.bool(forKey: "organizza.rinomina") {
+        didSet {
+            UserDefaults.standard.set(alsoRename, forKey: "organizza.rinomina")
+            if alsoRename != oldValue { alsoRenameChanged() }
+        }
+    }
+    /// Le tue regole (salvate sul Mac).
+    @Published var rules: [OrgRule] = OrgRules.load()
+    /// Cartelle nuove create dall'anteprima: esistono solo quando ci finisce un file.
+    @Published var extraTopics: [String: [String]] = [:]
+    /// Cartelle già presenti nella destinazione (lette all'inizio).
+    @Published var diskTopics: [String: [String]] = [:]
+    /// File selezionati nell'anteprima (per spostarli insieme).
+    @Published var selection = Set<Int>()
+    @Published var naming = false
+
     @Published var files: [OrgFile] = []
     @Published var phase: Phase = .idle
     @Published var skippedCloud = 0
     @Published var skippedOther = 0
+    @Published var skippedRecent = 0
+    @Published var tooMany = false
     @Published var includeExcerpt = true
     @Published var hasKey = KeychainStore.load() != nil
     @Published var progress = ""
@@ -24,8 +54,30 @@ final class OrganizerModel: ObservableObject {
     /// Cartelle già esistenti in Download e Scrivania (solo archivio unico).
     @Published var dirs: [OrgDir] = []
 
-    var root: URL { folder.url }
-    var unified: Bool { folder == .all }
+    var unified: Bool { folder == .all && custom == nil }
+    /// La cartella da cui partono i file.
+    var root: URL { custom ?? folder.url }
+    /// La cartella in cui nascono le cartelle per argomento.
+    var destRoot: URL {
+        if let custom { return customInside ? custom : Archive.destination }
+        return unified ? Archive.destination : folder.url
+    }
+    var sourceName: String { custom?.lastPathComponent ?? folder.rawValue }
+    var destName: String {
+        destRoot.standardizedFileURL.path == Archive.destination.standardizedFileURL.path ? "Documenti" : destRoot.lastPathComponent
+    }
+    var target: HandoffTarget {
+        if let custom { return .custom(custom, destination: destRoot) }
+        return .preset(folder)
+    }
+    /// Le regole valgono quando la destinazione è l'archivio Documenti.
+    var rulesActive: Bool { destRoot.standardizedFileURL.path == Archive.destination.standardizedFileURL.path }
+    /// Le cartelle in arrivo da Download e Scrivania: lì valgono i «file recenti».
+    var usesRecent: Bool {
+        if custom != nil { return false }
+        return folder != .documents
+    }
+
     /// File che andranno nel Cestino perché in un gruppo di simili è stato scelto un altro file.
     var discardedIDs: Set<Int> {
         var out = Set<Int>()
@@ -41,15 +93,36 @@ final class OrganizerModel: ObservableObject {
     func effective(_ f: OrgFile) -> OrgFile {
         Archive.effective(f, dirs: dirs)
     }
+    /// La cartella in cui finirà il file.
+    func destinationDir(_ f: OrgFile) -> URL {
+        unified ? Archive.destinationDir(f) : Organizer.destinationDir(f, dest: destRoot)
+    }
+    /// Vero se il file cambia davvero posto o nome.
+    func willChange(_ f: OrgFile) -> Bool {
+        f.renamed || f.url.deletingLastPathComponent().standardizedFileURL.path != destinationDir(f).standardizedFileURL.path
+    }
     var included: [OrgFile] {
         let d = discardedIDs
-        return files.filter { !d.contains($0.id) }.map(effective).filter { $0.include }
+        return files.filter { !d.contains($0.id) }.map(effective).filter { $0.include && willChange($0) }
     }
+    /// File già al loro posto (con il loro nome): non si toccano.
+    var alreadyPlaced: Int {
+        let d = discardedIDs
+        return files.filter { !d.contains($0.id) }.map(effective).filter { $0.include && !willChange($0) }.count
+    }
+    var renameCount: Int { included.filter { $0.renamed }.count }
     var toTrash: [OrgFile] { let d = discardedIDs; return files.filter { d.contains($0.id) } }
     func file(id: Int) -> OrgFile? { files.first { $0.id == id } }
+    func index(of id: Int) -> Int? { files.firstIndex { $0.id == id } }
 
     struct MiniNode: Identifiable { var id: String { mini }; let mini: String; let indices: [Int]; var dirIndices: [Int] = [] }
     struct MacroNode: Identifiable { var id: String { macro }; let macro: String; let minis: [MiniNode] }
+
+    static func topicOrder(_ a: String, _ b: String) -> Bool {
+        if a == "Da smistare" { return false }
+        if b == "Da smistare" { return true }
+        return a.localizedStandardCompare(b) == .orderedAscending
+    }
 
     /// macro → mini → indici dei file (e delle cartelle spostate intere)
     var tree: [MacroNode] {
@@ -64,14 +137,9 @@ final class OrganizerModel: ObservableObject {
             dirMap[Key(macro: dirs[i].macro, mini: dirs[i].mini), default: []].append(i)
         }
         let keys = Set(fileMap.keys).union(dirMap.keys)
-        let macros = Set(keys.map { $0.macro }).sorted { a, b in
-            if a == "Da smistare" { return false }
-            if b == "Da smistare" { return true }
-            return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
-        }
+        let macros = Set(keys.map { $0.macro }).sorted(by: Self.topicOrder)
         return macros.map { macro in
-            let minis = keys.filter { $0.macro == macro }.map { $0.mini }
-                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            let minis = keys.filter { $0.macro == macro }.map { $0.mini }.sorted(by: Self.topicOrder)
             return MacroNode(macro: macro, minis: minis.map { mini in
                 let k = Key(macro: macro, mini: mini)
                 return MiniNode(mini: mini, indices: (fileMap[k] ?? []).sorted { files[$0].display < files[$1].display },
@@ -80,7 +148,62 @@ final class OrganizerModel: ObservableObject {
         }
     }
 
+    /// Tutte le cartelle di arrivo: quelle che hai già, quelle della proposta e quelle nuove create qui.
+    struct TopicNode: Identifiable { var id: String { macro }; let macro: String; let minis: [String] }
+
+    var allTopics: [TopicNode] {
+        var map: [String: Set<String>] = [:]
+        for (m, list) in diskTopics { map[m, default: []].formUnion(list) }
+        for (m, list) in extraTopics { map[m, default: []].formUnion(list) }
+        for f in files { map[f.macro, default: []].insert(f.mini) }
+        for d in dirs where d.mode == .whole && !d.tooBig { map[d.macro, default: []].insert(d.mini) }
+        return map.keys.sorted(by: Self.topicOrder).map { m in
+            TopicNode(macro: m, minis: (map[m] ?? []).filter { !$0.isEmpty }.sorted(by: Self.topicOrder))
+        }
+    }
+
+    /// Quanti file (e cartelle intere) vanno in una cartella di arrivo.
+    func count(macro: String, mini: String?) -> Int {
+        let d = discardedIDs
+        var n = files.filter { !d.contains($0.id) && wholeDir($0) == nil && $0.macro == macro && (mini == nil || $0.mini == mini!) }.count
+        n += dirs.filter { $0.mode == .whole && !$0.tooBig && $0.macro == macro && (mini == nil || $0.mini == mini!) }.count
+        return n
+    }
+
     var estimate: Double { ClaudeClient.estimateCost(files: files, withExcerpt: includeExcerpt) }
+
+    // MARK: 0. Scelta della cartella
+
+    func chooseCustomFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Riordina questa"
+        panel.message = "Scegli la cartella da riordinare (per esempio Documenti › 7. PERSONALE › Banche)."
+        panel.directoryURL = custom ?? OrgFolder.documents.url
+        guard panel.runModal() == .OK, let url = panel.url?.standardizedFileURL else { return }
+        if let why = Renamer.refusal(forRoot: url) { message = why; return }
+        if Renamer.isProject(url) { message = "Questa cartella sembra un progetto (programmi, siti…): riordinarla lo romperebbe."; return }
+        custom = url
+        // Se la cartella è già dentro Documenti, di solito la si riordina al suo interno.
+        customInside = true
+        reset()
+    }
+
+    func useFolder(_ f: OrgFolder) {
+        custom = nil
+        folder = f
+        reset()
+    }
+
+    func reset() {
+        guard !busy else { return }
+        files = []; similar = []; dirs = []; selection = []; extraTopics = [:]
+        phase = .idle; lastResult = nil; message = nil; claudeUsed = false
+    }
+
+    var busy: Bool { [.collecting, .asking, .applying].contains(phase) || naming }
 
     // MARK: 1. Raccolta e regole locali
 
@@ -91,20 +214,227 @@ final class OrganizerModel: ObservableObject {
         claudeUsed = false
         similar = []
         dirs = []
+        selection = []
+        extraTopics = [:]
         let folderURL = root
         let all = unified
+        let isCustom = custom != nil, inside = customInside, recursive = customRecursive
+        let recent = usesRecent ? recentDays : 0
+        let dest = destRoot
+        let names = alsoRename
         Task.detached(priority: .userInitiated) {
-            let c = all ? Archive.collect(log: log) : Organizer.collect(in: folderURL)
+            var c: Organizer.Collected
+            if all {
+                c = Archive.collect(log: log, keepRecentDays: recent)
+            } else if isCustom {
+                c = Organizer.collectCustom(root: folderURL, recursive: recursive, inside: inside)
+                if !inside {
+                    let topics = Archive.existingTopics()
+                    for i in c.files.indices { (c.files[i].macro, c.files[i].mini) = Archive.matchExisting(c.files[i].macro, c.files[i].mini, topics) }
+                }
+            } else {
+                c = Organizer.collect(in: folderURL, keepRecentDays: recent)
+            }
             let groups = all ? Archive.localSimilar(c.files.filter { f in
                 f.dirID.map { c.dirs.indices.contains($0) && c.dirs[$0].mode == .split } ?? true }) : []
+            let topics = all ? Archive.existingTopics() : Organizer.existingTopics(in: dest)
+            if names {
+                for i in c.files.indices {
+                    c.files[i].ren = Renamer.localParts(for: c.files[i].url, modified: c.files[i].modified)
+                    c.files[i].refreshName(enabled: true)
+                }
+            }
+            let collected = c
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.files = c.files
+                self.files = collected.files
                 self.similar = groups
-                self.dirs = c.dirs
-                self.skippedCloud = c.skippedCloud
-                self.skippedOther = c.skippedOther
+                self.dirs = collected.dirs
+                self.diskTopics = topics
+                self.skippedCloud = collected.skippedCloud
+                self.skippedOther = collected.skippedOther
+                self.skippedRecent = collected.skippedRecent
+                self.tooMany = collected.tooMany
+                self.applyRules()
                 self.phase = .ready
+            }
+        }
+    }
+
+    // MARK: 1b. Riordino + Rinomina
+
+    private func alsoRenameChanged() {
+        if !alsoRename {
+            for i in files.indices { files[i].nameEdited = false; files[i].refreshName(enabled: false) }
+            return
+        }
+        guard !files.isEmpty else { return }
+        let snapshot = files.map { ($0.id, $0.url, $0.modified, $0.ren) }
+        naming = true
+        progress = "Preparo i nomi nuovi…"
+        Task.detached(priority: .userInitiated) {
+            var parts: [Int: RenParts] = [:]
+            for (id, url, modified, existing) in snapshot {
+                if let existing { parts[id] = existing; continue }
+                if let p = Renamer.localParts(for: url, modified: modified) { parts[id] = p }
+            }
+            let result = parts
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                for i in self.files.indices {
+                    if self.files[i].ren == nil { self.files[i].ren = result[self.files[i].id] }
+                    self.files[i].refreshName(enabled: self.alsoRename)
+                }
+                self.applyRules()
+                self.naming = false
+                self.progress = ""
+            }
+        }
+    }
+
+    /// Cambia a mano il nome nuovo di un file (vuoto = torna alla proposta).
+    func setName(id: Int, to text: String) {
+        guard let i = index(of: id) else { return }
+        var t = Renamer.clean(text)
+        // Le parentesi quadre dell'ente sono ammesse qui: le rimetto se le avevi scritte.
+        if text.trimmingCharacters(in: .whitespaces).hasPrefix("["), let close = text.firstIndex(of: "]") {
+            let ente = Renamer.clean(String(text[text.index(after: text.startIndex)..<close]))
+            let rest = Renamer.clean(String(text[text.index(after: close)...]))
+            t = ente.isEmpty ? rest : "[\(ente)] \(rest)"
+        }
+        if t.isEmpty {
+            files[i].nameEdited = false
+            files[i].refreshName(enabled: alsoRename)
+            return
+        }
+        let ext = files[i].ren?.ext ?? files[i].url.pathExtension.lowercased()
+        if !ext.isEmpty && (t as NSString).pathExtension.lowercased() != ext { t += ".\(ext)" }
+        files[i].newName = t
+        files[i].nameEdited = true
+    }
+
+    // MARK: 1c. Spostamenti a mano
+
+    /// Sposta (nella proposta) i file indicati in macro › mini. Le regole e Claude non li cambiano più.
+    func assign(ids: [Int], macro: String, mini: String) {
+        let m = Organizer.cleanTopic(macro, fallback: "Da smistare")
+        let n = mini.isEmpty ? "" : Organizer.cleanTopic(mini, fallback: "Vari")
+        let set = Set(ids)
+        for i in files.indices where set.contains(files[i].id) {
+            files[i].macro = m
+            files[i].mini = n
+            files[i].sub = ""
+            files[i].manual = true
+            files[i].rule = nil
+            // Un file di una cartella «intera» spostato a mano esce dalla cartella e va per conto suo.
+            if let d = wholeDir(files[i]), let di = dirs.firstIndex(where: { $0.id == d.id }) {
+                if dirs[di].splittable { dirs[di].mode = .split } else { files[i].dirID = nil }
+            }
+        }
+        selection.subtract(set)
+        message = "\(set.count == 1 ? "1 file andrà" : "\(set.count) file andranno") in \(n.isEmpty ? m : "\(m) › \(n)")."
+    }
+
+    func assignDir(_ id: Int, macro: String, mini: String) {
+        guard let di = dirs.firstIndex(where: { $0.id == id }), !dirs[di].tooBig else { return }
+        dirs[di].mode = .whole
+        dirs[di].macro = Organizer.cleanTopic(macro, fallback: "Da smistare")
+        dirs[di].mini = Organizer.cleanTopic(mini, fallback: Archive.cleanName(dirs[di].name))
+    }
+
+    /// Cosa si trascina: i file selezionati (se il file trascinato è tra questi) oppure solo lui.
+    func dragPayload(for id: Int) -> String {
+        let ids = selection.contains(id) ? Array(selection).sorted() : [id]
+        return "neatnik-file:" + ids.map(String.init).joined(separator: ",")
+    }
+
+    func dragPayload(dir id: Int) -> String { "neatnik-dir:\(id)" }
+
+    /// Rilascio su una cartella di arrivo. Vero se il contenuto era nostro.
+    @discardableResult
+    func drop(_ items: [String], macro: String, mini: String) -> Bool {
+        var ids: [Int] = []
+        var used = false
+        for s in items {
+            if s.hasPrefix("neatnik-file:") {
+                ids += s.dropFirst("neatnik-file:".count).split(separator: ",").compactMap { Int($0) }
+                used = true
+            } else if s.hasPrefix("neatnik-dir:"), let id = Int(s.dropFirst("neatnik-dir:".count)) {
+                assignDir(id, macro: macro, mini: mini)
+                used = true
+            }
+        }
+        if !ids.isEmpty { assign(ids: ids, macro: macro, mini: mini) }
+        return used
+    }
+
+    /// Crea (nella proposta) una cartella nuova. Sul disco nasce solo quando ci sposti dei file.
+    func addTopic(macro: String, mini: String) {
+        let m = Organizer.cleanTopic(macro, fallback: "Da smistare")
+        let n = mini.trimmingCharacters(in: .whitespaces).isEmpty ? "" : Organizer.cleanTopic(mini, fallback: "Vari")
+        var list = extraTopics[m] ?? []
+        if !n.isEmpty && !list.contains(n) { list.append(n) }
+        extraTopics[m] = list
+    }
+
+    func toggleSelection(_ id: Int) {
+        if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+    }
+
+    // MARK: 1d. Regole personali
+
+    func saveRules() {
+        OrgRules.save(rules)
+        applyRules()
+    }
+
+    func upsert(_ rule: OrgRule) {
+        if let i = rules.firstIndex(where: { $0.id == rule.id }) { rules[i] = rule } else { rules.append(rule) }
+        saveRules()
+    }
+
+    func deleteRule(_ id: UUID) {
+        rules.removeAll { $0.id == id }
+        saveRules()
+    }
+
+    func moveRule(_ id: UUID, by delta: Int) {
+        guard let i = rules.firstIndex(where: { $0.id == id }) else { return }
+        let j = i + delta
+        guard rules.indices.contains(j) else { return }
+        rules.swapAt(i, j)
+        saveRules()
+    }
+
+    /// I file dell'elenco attuale che rispettano la regola (anteprima, come in Hazel).
+    func matching(_ rule: OrgRule) -> [OrgFile] {
+        var r = rule
+        r.attiva = true
+        return files.filter { r.matches($0) }
+    }
+
+    /// Applica le regole attive (la prima che vale vince). I file spostati a mano restano dove li hai messi.
+    func applyRules() {
+        guard rulesActive else {
+            for i in files.indices { files[i].rule = nil }
+            return
+        }
+        for i in files.indices {
+            files[i].rule = nil
+            guard !files[i].manual, wholeDir(files[i]) == nil,
+                  let r = OrgRules.first(for: files[i], in: rules) else { continue }
+            let topics = diskTopics
+            let (m, n) = Archive.matchExisting(Organizer.cleanTopic(r.macro, fallback: "Da smistare"),
+                                               r.mini.isEmpty ? "" : Organizer.cleanTopic(r.mini, fallback: "Vari"), topics)
+            files[i].macro = m
+            files[i].mini = n
+            files[i].sub = ""
+            files[i].rule = r.contiene
+            if alsoRename, var parts = files[i].ren, !files[i].nameEdited {
+                if !r.ente.isEmpty { parts.ente = Renamer.clean(r.ente) }
+                if !r.descrizione.isEmpty { parts.desc = Renamer.clean(r.descrizione) }
+                files[i].ren = parts
+                files[i].refreshName(enabled: true)
             }
         }
     }
@@ -129,7 +459,7 @@ final class OrganizerModel: ObservableObject {
         message = nil
         let snapshot = files
         let withExcerpt = includeExcerpt
-        let folderName = unified ? "Download, Scrivania e Documenti (archivio unico: tutto andrà in Documenti)" : folder.rawValue
+        let folderName = unified ? "Download, Scrivania e Documenti (archivio unico: tutto andrà in Documenti)" : sourceName
         let startTopics: [String: Set<String>] = unified ? Archive.existingTopics().mapValues { Set($0) } : [:]
         Task.detached(priority: .userInitiated) { [weak self] in
             var working = snapshot
@@ -187,16 +517,21 @@ final class OrganizerModel: ObservableObject {
     // MARK: 2b. Claude in chat (con l'abbonamento, senza chiave)
 
     func exportForChat() {
-        let snapshot = files, choice = folder, withExcerpt = includeExcerpt, groups = similar, folders = dirs
+        let snapshot = files, t = target, withExcerpt = includeExcerpt, groups = similar, folders = dirs
+        let names = alsoRename, activeRules = rulesActive ? rules : []
+        let name = sourceName, all = unified, isCustom = custom != nil
         progress = "Preparo l'elenco per Claude…"
         Task.detached(priority: .userInitiated) {
-            let r = ChatHandoff.export(files: snapshot, folderChoice: choice, withExcerpt: withExcerpt, similar: groups, dirs: folders)
+            let r = ChatHandoff.export(files: snapshot, target: t, withExcerpt: withExcerpt, similar: groups, dirs: folders,
+                                       rename: names, rules: activeRules)
             await MainActor.run { [weak self] in
                 guard let self else { return }
+                self.progress = ""
                 switch r {
                 case .success(let url):
                     self.exportedURL = url
-                    self.message = "Elenco pronto: \(Fmt.shortPath(url)). Ora scrivi a Claude nella chat del progetto: «\(choice == .all ? "Ho esportato l'elenco per l'archivio unico" : "Ho esportato l'elenco della cartella \(choice.rawValue)"), preparami la proposta». Quando Claude ha finito, clicca «Importa la proposta di Claude»."
+                    let what = all ? "l'elenco per l'archivio unico" : (isCustom ? "l'elenco della cartella scelta «\(name)»" : "l'elenco della cartella \(name)")
+                    self.message = "Elenco pronto: \(Fmt.shortPath(url)). Ora scrivi a Claude nella chat del progetto: «Ho esportato \(what)\(names ? ", con i nomi nuovi" : ""), preparami la proposta». Quando Claude ha finito, clicca «Importa la proposta di Claude»."
                 case .failure(let e):
                     self.message = "Non sono riuscito a scrivere l'elenco: \(e.text)"
                 }
@@ -205,11 +540,19 @@ final class OrganizerModel: ObservableObject {
     }
 
     func importFromChat() {
-        let r = ChatHandoff.importProposal(from: ChatHandoff.proposalURL(folder), into: &files, similar: &similar, dirs: &dirs, folderChoice: folder)
+        let t = target
+        let r = ChatHandoff.importProposal(from: t.proposalURL, into: &files, similar: &similar, dirs: &dirs, target: t)
         switch r {
         case .success(let res):
             claudeUsed = res.applied > 0
+            if res.renamed > 0 && !alsoRename {
+                // I nomi di Claude ci sono già: accendo «anche i nomi» senza ricalcolare quelli locali sopra i suoi.
+                UserDefaults.standard.set(true, forKey: "organizza.rinomina")
+                alsoRename = true
+            }
+            applyRules()
             var text = "Proposta di Claude importata: \(res.applied) file assegnati."
+            if res.renamed > 0 { text += " \(res.renamed) nomi nuovi." }
             if res.notCovered > 0 { text += " \(res.notCovered) file restano con la proposta locale." }
             if res.dirs > 0 { text += " \(res.dirs) cartelle esistenti sistemate." }
             if res.similarGroups > 0 { text += " Claude ha trovato \(res.similarGroups) gruppi di file simili: scegli tu quale tenere." }
@@ -228,7 +571,7 @@ final class OrganizerModel: ObservableObject {
     /// Anteprima animata: simula gli spostamenti senza toccare nessun file.
     func startPreview() {
         let s = MoveShow(mode: .preview, toMove: included, toTrash: unified ? toTrash : [], unified: unified,
-                         folder: folder, byClaude: claudeUsed)
+                         sourceName: sourceName, byClaude: claudeUsed)
         show = s
         s.runPreview()
     }
@@ -244,10 +587,12 @@ final class OrganizerModel: ObservableObject {
         guard !toMove.isEmpty || !trash.isEmpty else { return }
         phase = .applying
         show?.stop()
-        let live = MoveShow(mode: .live, toMove: toMove, toTrash: trash, unified: unified, folder: folder, byClaude: claudeUsed)
+        let live = MoveShow(mode: .live, toMove: toMove, toTrash: trash, unified: unified, sourceName: sourceName, byClaude: claudeUsed)
         show = live
         let pace = live.pace
         let rootURL = root
+        let dest = destRoot
+        let recursive = custom != nil && customRecursive
         let all = unified
         let opID = UUID()
         // Cartelle per argomento create dai riordini precedenti (dal registro): se restano vuote, vanno nel Cestino.
@@ -271,7 +616,7 @@ final class OrganizerModel: ObservableObject {
                 pace.wait()
             }
             var result = all ? Archive.apply(toMove, operationID: opID, progress: progress)
-                             : Organizer.apply(toMove, root: rootURL, operationID: opID, progress: progress)
+                             : Organizer.apply(toMove, source: rootURL, dest: dest, recursive: recursive, operationID: opID, progress: progress)
             if all { Archive.removeEmptyDirs(earlierDirs) }
             let trashedCount = trashed.moved.count
             result.failed.append(contentsOf: trashed.failed)
@@ -298,7 +643,10 @@ final class OrganizerModel: ObservableObject {
                 }
                 self.phase = .ready
                 let topics = Set(toMove.filter { !failedPaths.contains($0.url.path) }.map { $0.macro }).count
+                self.selection = []
+                let renamedN = toMove.filter { $0.renamed && !failedPaths.contains($0.url.path) }.count
                 var text = "\(result.moved.count) file spostati in \(topics) argomenti."
+                if renamedN > 0 { text += " \(renamedN) con il nome nuovo." }
                 if trashedCount > 0 { text += " \(trashedCount) file simili nel Cestino." }
                 if !result.failed.isEmpty { text += " \(result.failed.count) lasciati dove erano (dettagli nella pagina Organizza)." }
                 // Lascio finire gli ultimi voli prima del riepilogo.

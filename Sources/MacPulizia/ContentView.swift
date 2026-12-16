@@ -36,6 +36,171 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .safety: return "lock.shield"
         }
     }
+
+    /// Colore dell'icona (come nelle Impostazioni di macOS).
+    var color: Color {
+        switch self {
+        case .overview: return .blue
+        case .health: return .pink
+        case .duplicates: return .orange
+        case .large: return .brown
+        case .caches: return .teal
+        case .apps: return .indigo
+        case .startup: return .red
+        case .photos: return .yellow
+        case .organize: return Color(red: 0.85, green: 0.47, blue: 0.34)
+        case .compress: return .green
+        case .rename: return .purple
+        case .folderIcons: return .mint
+        case .history: return .gray
+        case .safety: return Color(red: 0.2, green: 0.55, blue: 0.35)
+        }
+    }
+
+    /// Le voci divise in gruppi, come in CleanMyMac.
+    struct MenuSection: Identifiable { var id: String { title }; let title: String; let items: [SidebarItem] }
+    static let groups: [MenuSection] = [
+        MenuSection(title: "Analisi", items: [.overview, .health, .duplicates, .large, .caches, .apps, .startup, .photos]),
+        MenuSection(title: "Riordino", items: [.organize, .rename, .compress, .folderIcons]),
+        MenuSection(title: "Sicurezza", items: [.history, .safety]),
+    ]
+}
+
+/// Barra laterale: intestazione con l'icona, voci a gruppi con icone colorate e spazio recuperabile,
+/// e in fondo lo spazio libero sul disco. Fatta a mano (niente List: su macOS 27 le tabelle si chiudono).
+struct Sidebar: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var selection: SidebarItem?
+    @State private var disk: (free: Int64, total: Int64)?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                header
+                ForEach(SidebarItem.groups) { g in
+                    Text(g.title.uppercased())
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 14)
+                        .padding(.bottom, 4)
+                    ForEach(g.items) { item in
+                        SidebarRow(item: item, selected: (selection ?? .overview) == item, badge: badge(item)) {
+                            selection = item
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 10)
+        }
+        .safeAreaInset(edge: .bottom) { footer }
+        .onAppear(perform: readDisk)
+        .onChange(of: model.report?.date) { _, _ in readDisk() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage ?? NSImage())
+                .resizable()
+                .frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Neatnik").font(.title3.bold())
+                Text("Il tuo Mac in ordine").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 6)
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let d = disk, d.total > 0 {
+                let used = Double(d.total - d.free) / Double(d.total)
+                HStack(spacing: 6) {
+                    Image(systemName: "internaldrive").foregroundStyle(.secondary)
+                    Text("Disco").font(.caption.bold())
+                    Spacer()
+                    Text("\(Fmt.bytes(d.free)) liberi").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.18))
+                        Capsule()
+                            .fill(LinearGradient(colors: used > 0.9 ? [.orange, .red] : [.teal, .blue],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(width: max(6, geo.size.width * used))
+                    }
+                }
+                .frame(height: 6)
+                Text("Usati \(Int((used * 100).rounded()))% di \(Fmt.bytes(d.total))").font(.caption2).foregroundStyle(.secondary)
+            }
+            Text("Versione \(AppInfo.version)").font(.caption2).foregroundStyle(.tertiary)
+        }
+        .padding(12)
+        .background(.bar)
+    }
+
+    /// Lo spazio che si può recuperare, accanto alle voci dell'analisi.
+    private func badge(_ item: SidebarItem) -> String? {
+        guard let r = model.report else { return nil }
+        let bytes: Int64
+        switch item {
+        case .duplicates: bytes = r.duplicatesReclaimable
+        case .large: bytes = r.oldLargeTotal
+        case .caches: bytes = r.cachesTotal + r.leftoversTotal
+        case .apps: bytes = r.unusedAppsTotal
+        default: return nil
+        }
+        return bytes > 0 ? Fmt.bytes(bytes) : nil
+    }
+
+    private func readDisk() {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
+        guard let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: keys), let total = v.volumeTotalCapacity else { return }
+        disk = (Int64(v.volumeAvailableCapacityForImportantUsage ?? 0), Int64(total))
+    }
+}
+
+struct SidebarRow: View {
+    let item: SidebarItem
+    let selected: Bool
+    let badge: String?
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(item.color.gradient)
+                    .frame(width: 24, height: 24)
+                    .overlay(Image(systemName: item.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white))
+                    .shadow(color: item.color.opacity(0.35), radius: selected ? 3 : 0, y: 1)
+                Text(item.rawValue)
+                    .font(.callout.weight(selected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let badge {
+                    Text(badge)
+                        .font(.caption2.weight(.semibold)).monospacedDigit()
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(selected ? Color.white.opacity(0.25) : item.color.opacity(0.15)))
+                        .foregroundStyle(selected ? Color.primary : item.color)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.22) : (hover ? Color.primary.opacity(0.06) : .clear))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+    }
 }
 
 struct ContentView: View {
@@ -44,17 +209,8 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(SidebarItem.allCases, selection: $selection) { item in
-                Label(item.rawValue, systemImage: item.icon).tag(item)
-            }
-            .navigationSplitViewColumnWidth(min: 210, ideal: 230)
-            .safeAreaInset(edge: .bottom) {
-                Text("Neatnik · versione \(AppInfo.version)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-            }
+            Sidebar(selection: $selection)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 240)
         } detail: {
             VStack(spacing: 0) {
                 SafetyBanner()

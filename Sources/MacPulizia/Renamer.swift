@@ -357,13 +357,56 @@ enum Renamer {
     }()
 
     static func compose(_ f: RenFile, style: RenameStyle) -> String {
-        let ext = f.ext
-        let desc = clean(f.desc).isEmpty ? kindWord(ext) : clean(f.desc)
-        let ente = clean(f.ente)
-        let dopo = clean(f.dopo).lowercased()
-        let stem = (ente.isEmpty ? "" : "[\(ente)] ") + desc + (f.date.map { " " + monthFormat.string(from: $0) } ?? "")
+        composeName(RenParts(desc: f.desc, ente: f.ente, date: f.date, dopo: f.dopo, ext: f.ext))
+    }
+
+    /// «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: niente parentesi).
+    static func composeName(_ p: RenParts) -> String {
+        let ext = p.ext
+        let desc = clean(p.desc).isEmpty ? kindWord(ext) : clean(p.desc)
+        let ente = clean(p.ente)
+        let dopo = clean(p.dopo).lowercased()
+        let stem = (ente.isEmpty ? "" : "[\(ente)] ") + desc + (p.date.map { " " + monthFormat.string(from: $0) } ?? "")
             + (dopo.isEmpty ? "" : " " + dopo)
         return ext.isEmpty ? stem : "\(stem).\(ext)"
+    }
+
+    /// Proposta locale del nome nuovo per un file di Organizza (stesse regole di Rinomina).
+    /// nil = file da non rinominare (codice, font, installer, tipo sconosciuto senza estensione).
+    static func localParts(for url: URL, modified: Date?) -> RenParts? {
+        var addedExt = ""
+        if url.pathExtension.isEmpty || url.pathExtension.contains(" ") {
+            guard let sniffed = sniffExtension(url) else { return nil }
+            addedExt = sniffed
+        }
+        let ext = addedExt.isEmpty ? url.pathExtension.lowercased() : addedExt
+        if ["Codice", "Font", "Installer"].contains(Organizer.kindName(ext)) { return nil }
+        var stem = addedExt.isEmpty ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        var bracketEnte: String?
+        if let r = stem.range(of: #"^\s*\[[^\]]+\]\s*"#, options: .regularExpression) {
+            bracketEnte = clean(String(stem[r]).trimmingCharacters(in: CharacterSet(charactersIn: "[] ")))
+            stem = String(stem[r.upperBound...])
+        }
+        let parsed = parse(stem: stem)
+        var date = parsed.date
+        if date == nil { date = embeddedDate(url, ext: ext) }
+        if date == nil {
+            let v = try? url.resourceValues(forKeys: [.creationDateKey])
+            date = [v?.creationDate, modified].compactMap { $0 }.min()
+        }
+        var desc = describe(parsed.rest, ext: ext)
+        var ente = bracketEnte ?? findEnte(in: stem)
+        if ente == nil && ext == "pdf" { ente = findEnte(in: Organizer.excerpt(for: url, maxChars: 1200, ext: ext)) }
+        if let e = ente { desc = removeEnte(e, from: desc, ext: ext) }
+        return RenParts(desc: desc, ente: ente ?? "", date: date, dopo: clean(parsed.after), ext: ext)
+    }
+
+    /// Data scritta da Claude: «AAAA-MM-GG» oppure «AAAA-MM».
+    static func parseDay(_ s: String?) -> Date? {
+        guard let s = s?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        guard let d = dayFormat.date(from: s) ?? monthFormat.date(from: s) else { return nil }
+        let y = Calendar.current.component(.year, from: d)
+        return (1990...(Calendar.current.component(.year, from: Date()) + 1)).contains(y) ? d : nil
     }
 
     /// Calcola i nuovi nomi, evitando doppioni nella stessa cartella (aggiunge « 2», « 3»…).
