@@ -114,6 +114,7 @@ enum SelfTest {
         compressTest()
         renameTest()
         extrasTest()
+        organizeExtrasTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -142,6 +143,93 @@ enum SelfTest {
     }
 
     /// Salute del Mac, app all'avvio e icone delle cartelle.
+    /// Organizza 1.1: regole, cartella scelta (anche sottocartelle), nome nuovo, file recenti, scambio con Claude.
+    static func organizeExtrasTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE Organizza 1.1: \(t)"); exit(1) }
+        let old = Date().addingTimeInterval(-86_400 * 30)
+        func make(_ u: URL, _ text: String, oldDate: Bool = true) {
+            try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? text.write(to: u, atomically: true, encoding: .utf8)
+            if oldDate { try? fm.setAttributes([.modificationDate: old], ofItemAtPath: u.path) }
+        }
+
+        // 1. Regole (come Hazel): maiuscole e accenti non contano, il tipo sì.
+        let r = OrgRule(contiene: "Enegan, bollétta", tipo: "Documenti", macro: "7. PERSONALE", mini: "Bollette casa", ente: "Enegan")
+        let f1 = OrgFile(id: 0, url: URL(fileURLWithPath: "/tmp/Fattura ENEGAN luglio.pdf"), size: 1, modified: nil, kind: "Documenti", macro: "A", mini: "B")
+        let f2 = OrgFile(id: 1, url: URL(fileURLWithPath: "/tmp/BOLLETTA acqua.pdf"), size: 1, modified: nil, kind: "Documenti", macro: "A", mini: "B")
+        let f3 = OrgFile(id: 2, url: URL(fileURLWithPath: "/tmp/enegan.jpg"), size: 1, modified: nil, kind: "Immagini", macro: "A", mini: "B")
+        guard r.matches(f1), r.matches(f2), !r.matches(f3) else { fail("regole") }
+        var off = r; off.attiva = false
+        guard !off.matches(f1), OrgRules.first(for: f1, in: [off, r])?.id == r.id else { fail("regola spenta") }
+        guard OrgRules.suggestedTerm(for: f1) == "Fattura" || OrgRules.suggestedTerm(for: f1) == "ENEGAN" || !OrgRules.suggestedTerm(for: f1).isEmpty else { fail("parola suggerita") }
+        print("Regole ok: \(r.summary)")
+
+        // 2. File recenti (come Sparkle): restano dove sono.
+        let dl = OrgFolder.downloads.url
+        let fresh = dl.appendingPathComponent("pt-appena-scaricato.txt")
+        make(fresh, "nuovo")
+        let withRecent = Organizer.collect(in: dl, keepRecentDays: 3)
+        let without = Organizer.collect(in: dl, keepRecentDays: 0)
+        guard !withRecent.files.contains(where: { $0.name == fresh.lastPathComponent }), withRecent.skippedRecent >= 1,
+              without.files.contains(where: { $0.name == fresh.lastPathComponent }) else { fail("file recenti") }
+        try? fm.removeItem(at: fresh)
+        print("File recenti lasciati dove sono: ok")
+
+        // 3. Cartella scelta, anche nelle sottocartelle, con nome nuovo.
+        let root = OrgFolder.documents.url.appendingPathComponent("pt-scelta")
+        try? fm.removeItem(at: root)
+        let a = root.appendingPathComponent("fattura enegan.pdf")
+        let b = root.appendingPathComponent("Sub/b.txt")
+        let c = root.appendingPathComponent("X/Y/c.txt")
+        make(a, "fattura"); make(b, "b"); make(c, "c")
+        let col = Organizer.collectCustom(root: root, recursive: true, inside: true)
+        guard col.files.count == 3,
+              let fa = col.files.first(where: { $0.rel == "fattura enegan.pdf" }),
+              let fb = col.files.first(where: { $0.rel == "Sub/b.txt" }), fb.macro == "Sub", fb.mini == "",
+              let fc = col.files.first(where: { $0.rel == "X/Y/c.txt" }), fc.macro == "X", fc.mini == "Y" else {
+            fail("raccolta cartella scelta: \(col.files.map { "\($0.rel)=\($0.place)" })")
+        }
+        guard Organizer.existingTopics(in: root)["X"] == ["Y"] else { fail("cartelle esistenti nella cartella scelta") }
+
+        // Scambio con Claude: inventario con i nomi, proposta con cartella e nome.
+        let target = HandoffTarget.custom(root, destination: root)
+        guard case .success(let inv) = ChatHandoff.export(files: col.files, target: target, withExcerpt: false, rename: true, rules: [r]),
+              let invText = try? String(contentsOf: inv, encoding: .utf8),
+              invText.contains("cartella-scelta"), invText.contains("\"rinomina\" : true"), invText.contains("Enegan"),
+              invText.contains("Sub/b.txt") else { fail("inventario della cartella scelta") }
+        let proposal = #"{"versione":2,"cartella":"pt-scelta","assegnazioni":[{"percorso":"fattura enegan.pdf","macro":"Bollette","mini":"Luce","descrizione":"Luce","ente":"Enegan","data":"2024-07-03","dopo":"Fattura"},{"percorso":"Sub/b.txt","macro":"X","mini":"Y"}]}"#
+        try? proposal.write(to: target.proposalURL, atomically: true, encoding: .utf8)
+        var files = col.files
+        var noGroups: [SimilarGroup] = []
+        var noDirs: [OrgDir] = []
+        guard case .success(let imp) = ChatHandoff.importProposal(from: target.proposalURL, into: &files, similar: &noGroups, dirs: &noDirs, target: target),
+              imp.applied == 2, imp.renamed == 1,
+              let ia = files.first(where: { $0.id == fa.id }), ia.place == "Bollette › Luce", ia.newName.hasPrefix("[Enegan] Luce 2024-07"),
+              ia.newName.hasSuffix(".pdf") else { fail("importazione con nome nuovo \(files.map { $0.newName })") }
+        print("Nome nuovo di Claude: \(ia.newName)")
+
+        let op = UUID()
+        let res = Organizer.apply(files, source: root, dest: root, recursive: true, operationID: op, progress: { _, _ in })
+        let landed = root.appendingPathComponent("Bollette/Luce/" + ia.newName)
+        guard res.failed.isEmpty, res.moved.count == 2, fm.fileExists(atPath: landed.path),
+              fm.fileExists(atPath: root.appendingPathComponent("X/Y/b.txt").path), fm.fileExists(atPath: c.path),
+              !fm.fileExists(atPath: root.appendingPathComponent("Sub").path) else {
+            fail("spostamento nella cartella scelta \(res.failed.map { $0.reason }) \(res.moved.map { $0.trashPath })")
+        }
+        // Fuori dalla cartella scelta: rifiutato.
+        let outside = OrgFile(id: 9, url: OrgFolder.desktop.url.appendingPathComponent("x.txt"), size: 1, modified: nil, kind: "Altro", macro: "A", mini: "B")
+        guard Organizer.refusalReason(outside, source: root, dest: root, recursive: true) != nil,
+              Organizer.refusalReason(outside, source: Safety.home, dest: root, recursive: true) != nil else { fail("file fuori dalla cartella accettato") }
+        for e in res.moved.reversed() {
+            if let err = Cleaner.restore(e) { fail("ripristino \(e.name): \(err)") }
+        }
+        guard fm.fileExists(atPath: a.path), fm.fileExists(atPath: b.path), fm.fileExists(atPath: c.path) else { fail("ripristino cartella scelta") }
+        try? fm.removeItem(at: root)
+        try? fm.removeItem(at: ChatHandoff.folder)
+        print("Cartella scelta, nome nuovo e ripristino ok")
+    }
+
     static func extrasTest() {
         let fm = FileManager.default
         let b = Health.battery()

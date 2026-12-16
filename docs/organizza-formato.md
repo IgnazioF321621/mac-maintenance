@@ -167,3 +167,38 @@ Claude risponde con `proposta-rinomina.json`:
 
 L'app compone il nome «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
 aggiungendo « 2», « 3» e rinomina solo dopo l'approvazione. Ogni cambio si annulla da «Cronologia e ripristino».
+
+## Cartella scelta (Neatnik 1.1)
+
+Con «Altra cartella…» si riordina una cartella qualsiasi (es. `Documenti/7. PERSONALE/Banche`).
+L'app scrive `inventario-cartella.json` con `"versione": 2`, `"modalita": "cartella-scelta"`, `"destinazione"`
+(la cartella stessa oppure Documenti) e `"argomentiEsistenti"` (le sottocartelle che ci sono già, due livelli).
+Ogni file ha `percorso` relativo alla cartella scelta (con «Anche i file nelle sottocartelle» può essere `Sub/x.pdf`).
+
+Claude risponde con `proposta-cartella.json`:
+
+```json
+{ "versione": 2, "cartella": "Banche",
+  "assegnazioni": [ { "percorso": "estratto 03.pdf", "macro": "BAPR", "mini": "Estratti conto" } ] }
+```
+
+I file già nella cartella giusta (stessa macro e mini) non vengono toccati.
+
+## Riordino + Rinomina insieme (Neatnik 1.1)
+
+Se in Organizza è accesa «Proponi anche il nome nuovo», l'inventario ha `"rinomina": true` e per ogni file
+`nomeLocale` (la proposta dell'app). Ogni assegnazione può avere anche i campi di Rinomina:
+
+```json
+{ "percorso": "Download/fattura 3.pdf", "macro": "7. PERSONALE", "mini": "Bollette casa",
+  "descrizione": "Luce", "ente": "Enegan", "data": "2024-07-03", "dopo": "Fattura" }
+```
+
+L'app sposta e rinomina in un solo passaggio; il ripristino da Cronologia rimette nome e posto di prima.
+
+## Regole personali (Neatnik 1.1)
+
+Le regole stanno in `~/Library/Application Support/Pulizia Mac/regole-organizza.json`
+(`contiene`, `tipo`, `macro`, `mini`, `ente`, `descrizione`, `attiva`). Valgono quando la destinazione è Documenti,
+si provano in ordine (vince la prima) e battono la proposta locale e quella di Claude; i file spostati a mano restano
+dove li hai messi. Nell'inventario arrivano come `"regole"` (testo) e, per i file che le rispettano, `"regola"`.

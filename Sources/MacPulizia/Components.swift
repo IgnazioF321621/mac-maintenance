@@ -106,7 +106,7 @@ struct InfoBox: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(0.08)))
         // Larghezza minima: senza, macOS calcola l'altezza minima con il testo
         // "a una lettera per riga" e la finestra diventa altissima.
-        .frame(minWidth: 480)
+        .frame(minWidth: 400)
     }
 }
 

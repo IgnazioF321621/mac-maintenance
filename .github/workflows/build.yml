@@ -11,9 +11,9 @@ permissions:
 
 jobs:
   build:
-    # Mac M1 di GitHub: sui Mac Intel (macchine virtuali senza grafica) la prova dell'interfaccia si blocca.
+    # Mac M1 di GitHub (macos-26: macos-15 è spesso senza macchine libere, macos-14 non c’è più). Sui Mac Intel (macchine virtuali senza grafica) la prova dell'interfaccia si blocca.
     # L'app è comunque universale (M1 e Intel).
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +35,8 @@ jobs:
           test "$before" = "$after" && echo "Nessun file toccato"
 
       - name: Autotest dell'interfaccia
+        # Sui Mac Intel di GitHub manca la grafica (Metal): questa prova gira solo sui Mac M1.
+        if: runner.arch == 'ARM64'
         run: |
           "build/Neatnik.app/Contents/MacOS/MacPulizia" --ui-test > ui-test.log 2>&1 || { cat ui-test.log; exit 1; }
           cat ui-test.log
@@ -44,9 +46,13 @@ jobs:
           fi
 
       - name: Schermate in modalità scura
+        # Sui Mac Intel di GitHub manca la grafica (Metal): questa prova gira solo sui Mac M1.
+        if: runner.arch == 'ARM64'
         run: '"build/Neatnik.app/Contents/MacOS/MacPulizia" --ui-test --dark > /dev/null 2>&1 || true'
 
       - name: Schermate nel registro (per il controllo)
+        # Sui Mac Intel di GitHub manca la grafica (Metal): questa prova gira solo sui Mac M1.
+        if: runner.arch == 'ARM64'
         run: |
           for f in build/screens/*.png; do
             sips -Z 900 "$f" --out "$f.small.png" > /dev/null

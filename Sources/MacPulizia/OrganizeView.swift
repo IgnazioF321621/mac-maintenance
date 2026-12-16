@@ -1,65 +1,82 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
+
+/// Dove scegliere la cartella di arrivo: per alcuni file o per una cartella esistente spostata intera.
+enum PickTarget: Identifiable {
+    case files([Int])
+    case dir(Int)
+    var id: String {
+        switch self {
+        case .files(let ids): return "f" + ids.map(String.init).joined(separator: ",")
+        case .dir(let id): return "d\(id)"
+        }
+    }
+}
+
+struct RuleDraft: Identifiable {
+    let id = UUID()
+    var rule: OrgRule
+    var isNew: Bool
+}
 
 struct OrganizeView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var org: OrganizerModel
     @State private var keyText = ""
     @State private var showKeyHelp = false
+    @State private var showPanel = true
+    @State private var picking: PickTarget?
+    @State private var ruleDraft: RuleDraft?
+    @State private var renamingID: Int?
+    @State private var renameText = ""
+    @State private var showRules = true
+    @State private var dropKey: String?
+
+    private var ready: Bool { org.phase != .idle && org.phase != .collecting }
 
     var body: some View {
-        LazyList {
-            VStack(alignment: .leading, spacing: 12) {
-                hero
-                InfoBox(icon: "folder.badge.gearshape",
-                        text: org.unified
-                        ? "Archivio unico: i file sparsi di Download, Scrivania e Documenti, e le cartelle che hai già in Download e Scrivania, finiscono tutti in Documenti, in sottocartelle per argomento (es. Casa › Bollette). Gli argomenti uguali si uniscono e nessun file viene sovrascritto. Dei file simili scegli tu quale tenere: gli altri vanno nel Cestino. Prima vedi l'anteprima, poi decidi tu, e tutto si annulla da «Cronologia e ripristino»."
-                        : "Riordina i file sparsi di una sola cartella in sottocartelle per argomento: un macro-argomento (es. Lavoro) e uno più preciso (es. Clienti Rossi). Prima vedi l'anteprima, poi decidi tu. I file vengono solo spostati, mai eliminati, e ogni spostamento si annulla da «Cronologia e ripristino». Le cartelle già esistenti restano come sono.")
+        HStack(spacing: 0) {
+            LazyList {
+                VStack(alignment: .leading, spacing: 12) {
+                    hero
+                    InfoBox(icon: "folder.badge.gearshape", text: introText)
+                    sourceBar
+                    optionsBar
+                    rulesBox
 
-                HStack(spacing: 12) {
-                    Picker("Cartella", selection: $org.folder) {
-                        ForEach([OrgFolder.all] + OrgFolder.sources) { Text($0.label).tag($0) }
+                    if let msg = org.message {
+                        InfoBox(icon: "info.circle", text: msg, tint: msg.contains("non") ? .orange : .green)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 470)
-                    .disabled(busy)
-                    Button {
-                        org.collect(log: model.log)
-                    } label: {
-                        Label(org.phase == .idle ? "Prepara la proposta" : "Ricomincia", systemImage: "wand.and.stars")
+                    if let r = org.lastResult {
+                        InfoBox(icon: "checkmark.circle",
+                                text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano. Motivi: \(Dictionary(grouping: r.failed, by: { $0.reason }).map { "\($0.key) (\($0.value.count), es. \($0.value[0].item.url.lastPathComponent))" }.sorted().joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
+                                tint: .green)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(busy)
-                    if busy {
-                        ProgressView().controlSize(.small)
-                        Text(org.progress).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+
+                    if ready {
+                        chatBox
+                        // Claude diretto dall'app (chiave API a pagamento): sospeso su richiesta di Ignazio.
+                        // Il codice resta: per riattivarlo basta mettere `showAPIKeyOption = true`.
+                        if Self.showAPIKeyOption { claudeBox }
                     }
                 }
 
-                if let msg = org.message {
-                    InfoBox(icon: "info.circle", text: msg, tint: msg.contains("non") ? .orange : .green)
-                }
-                if let r = org.lastResult {
-                    InfoBox(icon: "checkmark.circle",
-                            text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano. Motivi: \(Dictionary(grouping: r.failed, by: { $0.reason }).map { "\($0.key) (\($0.value.count), es. \($0.value[0].item.url.lastPathComponent))" }.sorted().joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
-                            tint: .green)
-                }
-
-                if org.phase != .idle && org.phase != .collecting {
-                    chatBox
-                    // Claude diretto dall'app (chiave API a pagamento): sospeso su richiesta di Ignazio.
-                    // Il codice resta: per riattivarlo basta mettere `showAPIKeyOption = true`.
-                    if Self.showAPIKeyOption { claudeBox }
+                if ready {
+                    previewSection
                 }
             }
-
-            if org.phase != .idle && org.phase != .collecting {
-                previewSection
+            .safeAreaInset(edge: .bottom) {
+                if ready && !org.selection.isEmpty { selectionBar }
+            }
+            if ready && showPanel {
+                Divider()
+                DestinationPanel(org: org, onNewRule: { newRule(for: nil) })
+                    .frame(width: 240)
             }
         }
-        .onChange(of: org.folder) { _, _ in
-            if !busy { org.files = []; org.similar = []; org.phase = .idle; org.lastResult = nil; org.message = nil }
-        }
+        .onChange(of: org.customInside) { _, _ in org.reset() }
+        .onChange(of: org.customRecursive) { _, _ in org.reset() }
         .sheet(isPresented: Binding(get: { org.show != nil },
                                     set: { if !$0 && !(org.show?.mode == .live && org.show?.finished == false) { org.closeShow() } })) {
             if let s = org.show {
@@ -69,14 +86,252 @@ struct OrganizeView: View {
                     .interactiveDismissDisabled(s.mode == .live)
             }
         }
+        .background(
+            Color.clear.sheet(item: $picking) { p in
+                DestinationPicker(org: org, title: pickTitle(p)) { macro, mini in
+                    switch p {
+                    case .files(let ids): org.assign(ids: ids, macro: macro, mini: mini)
+                    case .dir(let id): org.assignDir(id, macro: macro, mini: mini)
+                    }
+                }
+            }
+        )
+        .background(
+            Color.clear.sheet(item: $ruleDraft) { d in
+                RuleEditor(org: org, rule: d.rule, isNew: d.isNew)
+            }
+        )
+        .alert("Nome nuovo", isPresented: Binding(get: { renamingID != nil }, set: { if !$0 { renamingID = nil } })) {
+            TextField("[Ente] Descrizione AAAA-MM", text: $renameText)
+            Button("Salva") { if let id = renamingID { org.setName(id: id, to: renameText) }; renamingID = nil }
+            Button("Torna alla proposta") { if let id = renamingID { org.setName(id: id, to: "") }; renamingID = nil }
+            Button("Annulla", role: .cancel) { renamingID = nil }
+        } message: {
+            Text("Scrivi il nome come preferisci, per esempio «[Enegan] Luce 2024-07 Fattura». L'estensione si aggiunge da sola.")
+        }
         .alert(confirmTitle, isPresented: $org.showApplyConfirm) {
             Button("Annulla", role: .cancel) {}
             Button("Procedi") { org.apply(into: model) }
         } message: {
-            Text(org.unified
-                 ? "I file andranno in Documenti, nelle cartelle per argomento\(org.toTrash.isEmpty ? "" : ", e \(org.toTrash.count) file simili andranno nel Cestino"). Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino»."
-                 : "Verranno create le sottocartelle dentro «\(org.folder.rawValue)». Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino».")
+            Text(confirmText)
         }
+    }
+
+    private var introText: String {
+        if org.custom != nil {
+            return org.customInside
+                ? "Riordina la cartella che hai scelto: i file vanno in sottocartelle per argomento dentro di lei. Puoi cambiare la cartella di ogni file a mano, trascinarlo sulla cartella giusta o creare una sottocartella nuova. Tutto si annulla da «Cronologia e ripristino»."
+                : "I file della cartella che hai scelto vanno nell'archivio Documenti, nelle tue cartelle per argomento. Puoi cambiare la cartella di ogni file a mano o trascinarlo. Tutto si annulla da «Cronologia e ripristino»."
+        }
+        return org.unified
+            ? "Archivio unico: i file sparsi di Download, Scrivania e Documenti, e le cartelle che hai già in Download e Scrivania, finiscono tutti in Documenti, in sottocartelle per argomento. Correggi a mano o trascina i file sulla cartella giusta, e crea sottocartelle nuove al volo. Dei file simili scegli tu quale tenere. Tutto si annulla da «Cronologia e ripristino»."
+            : "Riordina i file sparsi di una sola cartella in sottocartelle per argomento. Prima vedi l'anteprima e la correggi a mano, poi decidi tu. I file vengono solo spostati, mai eliminati, e ogni spostamento si annulla da «Cronologia e ripristino»."
+    }
+
+    private var confirmText: String {
+        let names = org.renameCount > 0 ? " \(org.renameCount) file prenderanno il nome nuovo." : ""
+        if org.unified {
+            return "I file andranno in Documenti, nelle cartelle per argomento\(org.toTrash.isEmpty ? "" : ", e \(org.toTrash.count) file simili andranno nel Cestino").\(names) Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino»."
+        }
+        return "Le sottocartelle verranno create dentro «\(org.destName)».\(names) Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino»."
+    }
+
+    private func pickTitle(_ p: PickTarget) -> String {
+        switch p {
+        case .files(let ids):
+            if ids.count == 1, let f = org.file(id: ids[0]) { return "Dove va «\(f.name)»?" }
+            return "Dove vanno questi \(ids.count) file?"
+        case .dir(let id):
+            return "Dove va la cartella «\(org.dirs.first { $0.id == id }?.name ?? "")»?"
+        }
+    }
+
+    // MARK: Scelta della cartella
+
+    private var sourceBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Picker("Cartella", selection: Binding<OrgFolder?>(get: { org.custom == nil ? org.folder : nil },
+                                                                  set: { if let f = $0 { org.useFolder(f) } })) {
+                    ForEach([OrgFolder.all] + OrgFolder.sources) { Text($0.label).tag(Optional($0)) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 440)
+                .disabled(busy)
+                Button {
+                    org.chooseCustomFolder()
+                } label: {
+                    Label("Altra cartella…", systemImage: "folder.badge.plus")
+                }
+                .disabled(busy)
+                .help("Scegli una cartella qualsiasi da riordinare, per esempio Documenti › 7. PERSONALE › Banche")
+                Spacer(minLength: 0)
+            }
+            if let c = org.custom {
+                HStack(spacing: 10) {
+                    Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
+                    Text(Fmt.shortPath(c)).font(.callout.bold()).lineLimit(1).truncationMode(.head)
+                    Button {
+                        org.useFolder(org.folder)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Torna alle cartelle fisse")
+                    .disabled(busy)
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 14) {
+                    Picker("Le cartelle per argomento vanno", selection: $org.customInside) {
+                        Text("dentro questa cartella").tag(true)
+                        Text("nell'archivio Documenti").tag(false)
+                    }
+                    .fixedSize()
+                    .disabled(busy)
+                    Toggle("Anche i file nelle sottocartelle", isOn: $org.customRecursive)
+                        .disabled(busy)
+                        .help("Prende anche i file già dentro le sottocartelle: quelli già al posto giusto restano dove sono")
+                }
+                .font(.callout)
+            }
+            HStack(spacing: 12) {
+                Button {
+                    org.collect(log: model.log)
+                } label: {
+                    Label(org.phase == .idle ? "Prepara la proposta" : "Ricomincia", systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy)
+                if busy {
+                    ProgressView().controlSize(.small)
+                    Text(org.progress).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+    }
+
+    private var optionsBar: some View {
+        HStack(spacing: 18) {
+            Toggle(isOn: $org.alsoRename) {
+                Label("Proponi anche il nome nuovo", systemImage: "character.cursor.ibeam")
+            }
+            .help("Riordino + Rinomina insieme: «[Ente] Descrizione AAAA-MM», come nella sezione Rinomina")
+            .disabled(busy)
+            if org.usesRecent {
+                Picker(selection: $org.recentDays) {
+                    Text("nessuno").tag(0)
+                    Text("1 giorno").tag(1)
+                    Text("3 giorni").tag(3)
+                    Text("7 giorni").tag(7)
+                    Text("14 giorni").tag(14)
+                } label: {
+                    Label("Lascia i file arrivati negli ultimi", systemImage: "clock.badge")
+                }
+                .fixedSize()
+                .disabled(busy)
+                .help("I file appena scaricati o salvati restano in Download e Scrivania (come «Recenti»)")
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+    }
+
+    // MARK: Regole personali
+
+    private var rulesBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button {
+                    withAnimation { showRules.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: showRules ? "chevron.down" : "chevron.right").font(.caption.bold())
+                        Label("Le tue regole (\(org.rules.count))", systemImage: "list.bullet.rectangle").font(.headline)
+                    }
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                Button {
+                    newRule(for: nil)
+                } label: {
+                    Label("Nuova regola", systemImage: "plus")
+                }
+                .controlSize(.small)
+            }
+            if showRules {
+                if org.rules.isEmpty {
+                    Text("Le regole sistemano da sole i file che riconosci al volo. Esempio: «il nome contiene Enegan» → 7. PERSONALE › Bollette casa. Si applicano ogni volta, prima di Claude.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if ready && !org.rulesActive {
+                        Text("Le regole valgono quando la destinazione è Documenti.").font(.caption).foregroundStyle(.orange)
+                    }
+                    ForEach(org.rules) { r in ruleRow(r) }
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.purple.opacity(0.25)))
+    }
+
+    private func ruleRow(_ r: OrgRule) -> some View {
+        HStack(spacing: 8) {
+            Toggle("", isOn: Binding(get: { r.attiva }, set: { v in var x = r; x.attiva = v; org.upsert(x) }))
+                .labelsHidden().toggleStyle(.checkbox)
+            Text(r.summary).lineLimit(1).truncationMode(.tail).foregroundStyle(r.attiva ? .primary : .secondary)
+            Spacer()
+            if ready {
+                let n = org.matching(r).count
+                Text(n == 1 ? "1 file" : "\(n) file").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            Button { org.moveRule(r.id, by: -1) } label: { Image(systemName: "arrow.up") }
+                .buttonStyle(.borderless).help("Più importante (le regole si provano in ordine)")
+                .disabled(org.rules.first?.id == r.id)
+            Button { org.moveRule(r.id, by: 1) } label: { Image(systemName: "arrow.down") }
+                .buttonStyle(.borderless).help("Meno importante")
+                .disabled(org.rules.last?.id == r.id)
+            Button { ruleDraft = RuleDraft(rule: r, isNew: false) } label: { Image(systemName: "pencil") }
+                .buttonStyle(.borderless).help("Modifica")
+            Button { org.deleteRule(r.id) } label: { Image(systemName: "trash") }
+                .buttonStyle(.borderless).help("Elimina la regola (i file non vengono toccati)")
+        }
+        .font(.callout)
+    }
+
+    /// Nuova regola: vuota, oppure partendo da un file (parola del nome e cartella attuale).
+    private func newRule(for f: OrgFile?) {
+        if let f {
+            ruleDraft = RuleDraft(rule: OrgRule(contiene: OrgRules.suggestedTerm(for: f), tipo: "", macro: f.macro, mini: f.mini,
+                                                ente: f.ren?.ente ?? "", descrizione: ""), isNew: true)
+        } else {
+            ruleDraft = RuleDraft(rule: OrgRule(contiene: "", macro: "", mini: ""), isNew: true)
+        }
+    }
+
+    // MARK: Barra della selezione
+
+    private var selectionBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+            Text(org.selection.count == 1 ? "1 file selezionato" : "\(org.selection.count) file selezionati").font(.headline)
+            Text("Trascinali su una cartella, oppure:").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button {
+                picking = .files(Array(org.selection).sorted())
+            } label: {
+                Label("Sposta in…", systemImage: "arrowshape.turn.up.right")
+            }
+            .buttonStyle(.borderedProminent)
+            Button("Crea una regola") {
+                if let id = org.selection.sorted().first { newRule(for: org.file(id: id)) }
+            }
+            Button("Deseleziona") { org.selection = [] }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 
     // MARK: Intestazione
@@ -99,7 +354,7 @@ struct OrganizeView: View {
                 HStack(spacing: 6) {
                     heroStep(1, "Raccogli")
                     heroArrow
-                    heroStep(2, "Proposta")
+                    heroStep(2, "Proposta e ritocchi")
                     heroArrow
                     heroStep(3, "Anteprima animata")
                     heroArrow
@@ -137,7 +392,8 @@ struct OrganizeView: View {
         return "Spostare \(org.included.count) file" + (t > 0 ? " e mettere \(t) simili nel Cestino?" : "?")
     }
 
-    private var busy: Bool { [.collecting, .asking, .applying].contains(org.phase) }
+    private var busy: Bool { org.busy }
+
 
     // MARK: Claude in chat (abbonamento)
 
@@ -235,17 +491,23 @@ struct OrganizeView: View {
     @ViewBuilder
     private var previewSection: some View {
         let tree = org.tree
+        let canApply = !busy && !(org.included.isEmpty && (!org.unified || org.toTrash.isEmpty))
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Anteprima: \(org.files.count - org.toTrash.count) file in \(tree.count) argomenti").font(.title3.bold())
                 Spacer()
                 Button {
+                    withAnimation { showPanel.toggle() }
+                } label: {
+                    Label(showPanel ? "Nascondi cartelle" : "Cartelle di arrivo", systemImage: "sidebar.right")
+                }
+                .help("Il pannello delle cartelle di arrivo, su cui trascinare i file")
+                Button {
                     org.startPreview()
                 } label: {
-                    Label("Guarda l'anteprima animata", systemImage: "play.circle.fill")
+                    Label("Anteprima animata", systemImage: "play.circle.fill")
                 }
-                .controlSize(.large)
-                .disabled(busy || (org.included.isEmpty && (!org.unified || org.toTrash.isEmpty)))
+                .disabled(!canApply)
                 .help("Mostra con un'animazione dove andrà ogni file. Non sposta niente.")
                 Button {
                     org.showApplyConfirm = true
@@ -254,16 +516,29 @@ struct OrganizeView: View {
                           systemImage: "folder.badge.plus")
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(busy || (org.included.isEmpty && (!org.unified || org.toTrash.isEmpty)))
+                .disabled(!canApply)
             }
-            Text(org.claudeUsed ? "Proposta di Claude. Togli la spunta ai file che vuoi lasciare dove sono."
-                                : "Proposta locale (tipo di file, parole nel nome, anno). Togli la spunta ai file che vuoi lasciare dove sono.")
-                .font(.caption).foregroundStyle(.secondary)
-            if org.skippedCloud + org.skippedOther > 0 {
-                Text("Saltati: \(org.skippedCloud) file solo in iCloud, \(org.skippedOther) file in uso, temporanei o di sistema.")
+            Text((org.claudeUsed ? "Proposta di Claude" : "Proposta locale (tipo di file, parole nel nome, anno)")
+                 + (org.rules.contains { $0.attiva } && org.rulesActive ? " e delle tue regole" : "")
+                 + ". Trascina i file sulle cartelle (qui o nel pannello a destra), oppure clicca il nome per selezionarne più di uno. Togli la spunta ai file da lasciare dove sono.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if org.alreadyPlaced > 0 {
+                Text("\(org.alreadyPlaced) file sono già al loro posto, con il loro nome: non verranno toccati.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if org.unified && Archive.documentsInICloud {
+            if org.skippedRecent > 0 {
+                Text("\(org.skippedRecent) file arrivati negli ultimi \(org.recentDays == 1 ? "giorno" : "\(org.recentDays) giorni") restano dove sono.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if org.skippedCloud + org.skippedOther > 0 {
+                Text("Saltati: \(org.skippedCloud) file solo in iCloud, \(org.skippedOther) file in uso, temporanei, di sistema o di progetti.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if org.tooMany {
+                Text("La cartella ha più di \(Renamer.maxFiles) file: ne mostro solo una parte. Scegli una sottocartella più precisa.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if org.rulesActive && Archive.documentsInICloud {
                 Text("Documenti è sincronizzata con iCloud Drive: i file spostati lì verranno caricati su iCloud e useranno spazio iCloud.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -296,46 +571,138 @@ struct OrganizeView: View {
             }
             .padding(.top, 14)
             ForEach(node.minis) { sub in
-                HStack(spacing: 8) {
-                    Image(systemName: "folder").foregroundStyle(.secondary)
-                    Text(sub.mini).font(.subheadline.bold())
-                    Text("\(sub.indices.count + sub.dirIndices.count)").font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(.leading, 22)
-                .padding(.top, 6)
+                miniHeader(macro: node.macro, sub: sub)
                 ForEach(sub.dirIndices, id: \.self) { di in
-                    if org.dirs.indices.contains(di) {
-                        HStack(spacing: 8) {
-                            Toggle("", isOn: Binding(get: { org.dirs.indices.contains(di) && org.dirs[di].include },
-                                                     set: { if org.dirs.indices.contains(di) { org.dirs[di].include = $0 } }))
-                                .labelsHidden().toggleStyle(.checkbox)
-                            Image(systemName: "folder.fill").foregroundStyle(.orange)
-                            Text(org.dirs[di].rel).lineLimit(1).truncationMode(.middle)
-                            Text("cartella intera").font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(org.dirs[di].fileCount) file · \(Fmt.bytes(org.dirs[di].size))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                            RevealButton(url: org.dirs[di].url)
-                        }
-                        .padding(.leading, 44)
-                        .padding(.vertical, 2)
-                    }
+                    if org.dirs.indices.contains(di) { dirRow(di) }
                 }
                 ForEach(sub.indices, id: \.self) { i in
-                    HStack(spacing: 8) {
-                        Toggle("", isOn: Binding(get: { org.files.indices.contains(i) && org.files[i].include },
-                                                 set: { if org.files.indices.contains(i) { org.files[i].include = $0 } }))
-                            .labelsHidden().toggleStyle(.checkbox)
-                        FileIcon(url: org.files[i].url)
-                        Text(org.files[i].display).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Text(Fmt.bytes(org.files[i].size)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        RevealButton(url: org.files[i].url)
-                    }
-                    .padding(.leading, 44)
-                    .padding(.vertical, 2)
+                    if org.files.indices.contains(i) { fileRow(i) }
                 }
             }
         }
+    }
+
+    private func miniHeader(macro: String, sub: OrganizerModel.MiniNode) -> some View {
+        let key = macro + "\u{1}" + sub.mini
+        let ids = sub.indices.filter { org.files.indices.contains($0) }.map { org.files[$0].id }
+        return HStack(spacing: 8) {
+            Image(systemName: dropKey == key ? "folder.fill.badge.plus" : "folder").foregroundStyle(dropKey == key ? Color.accentColor : .secondary)
+            Text(sub.mini.isEmpty ? "(direttamente in \(macro))" : sub.mini).font(.subheadline.bold())
+            Text("\(sub.indices.count + sub.dirIndices.count)").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            if !ids.isEmpty {
+                Button(Set(ids).isSubset(of: org.selection) ? "Deseleziona" : "Seleziona tutti") {
+                    if Set(ids).isSubset(of: org.selection) { org.selection.subtract(ids) } else { org.selection.formUnion(ids) }
+                }
+                .buttonStyle(.link).font(.caption)
+            }
+        }
+        .padding(.leading, 22)
+        .padding(.vertical, 4)
+        .padding(.trailing, 6)
+        .background(RoundedRectangle(cornerRadius: 6).fill(dropKey == key ? Color.accentColor.opacity(0.15) : .clear))
+        .padding(.top, 4)
+        .dropDestination(for: String.self) { items, _ in
+            org.drop(items, macro: macro, mini: sub.mini)
+        } isTargeted: { on in
+            if on { dropKey = key } else if dropKey == key { dropKey = nil }
+        }
+    }
+
+    private func dirRow(_ di: Int) -> some View {
+        let d = org.dirs[di]
+        return HStack(spacing: 8) {
+            Toggle("", isOn: Binding(get: { org.dirs.indices.contains(di) && org.dirs[di].include },
+                                     set: { if org.dirs.indices.contains(di) { org.dirs[di].include = $0 } }))
+                .labelsHidden().toggleStyle(.checkbox)
+            Image(systemName: "folder.fill").foregroundStyle(.orange)
+            Text(d.rel).lineLimit(1).truncationMode(.middle)
+            Text("cartella intera").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Text("\(d.fileCount) file · \(Fmt.bytes(d.size))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            Button {
+                picking = .dir(d.id)
+            } label: {
+                Image(systemName: "arrowshape.turn.up.right")
+            }
+            .buttonStyle(.borderless)
+            .help("Scegli dove va questa cartella")
+            RevealButton(url: d.url)
+        }
+        .padding(.leading, 44)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .draggable(org.dragPayload(dir: d.id)) {
+            Label(d.name, systemImage: "folder.fill").padding(6).background(RoundedRectangle(cornerRadius: 6).fill(.background))
+        }
+    }
+
+    private func fileRow(_ i: Int) -> some View {
+        let f = org.files[i]
+        let selected = org.selection.contains(f.id)
+        let n = selected ? org.selection.count : 1
+        return HStack(spacing: 8) {
+            Toggle("", isOn: Binding(get: { org.files.indices.contains(i) && org.files[i].include },
+                                     set: { if org.files.indices.contains(i) { org.files[i].include = $0 } }))
+                .labelsHidden().toggleStyle(.checkbox)
+            FileIcon(url: f.url)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(f.display).lineLimit(1).truncationMode(.middle)
+                if f.renamed {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.turn.down.right")
+                        Text(f.newName).lineLimit(1).truncationMode(.middle)
+                        if f.nameEdited { Text("a mano").foregroundStyle(.secondary) }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { org.toggleSelection(f.id) }
+            if let r = f.rule { badge("regola: \(r)", .purple) }
+            if f.manual { badge("a mano", .blue) }
+            if f.byClaude && f.rule == nil && !f.manual { Image(systemName: "sparkles").font(.caption).foregroundStyle(.orange) }
+            Spacer()
+            Text(Fmt.bytes(f.size)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            Button {
+                picking = .files(selected ? Array(org.selection).sorted() : [f.id])
+            } label: {
+                Image(systemName: "arrowshape.turn.up.right")
+            }
+            .buttonStyle(.borderless)
+            .help("Scegli dove va")
+            Menu {
+                Button("Sposta in…") { picking = .files([f.id]) }
+                if org.alsoRename {
+                    Button("Cambia il nome…") { renameText = f.targetName; renamingID = f.id }
+                }
+                Button("Crea una regola da questo file…") { newRule(for: f) }
+                Divider()
+                Button("Mostra nel Finder") { AppModel.revealInFinder(f.url) }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+        .padding(.leading, 40)
+        .padding(.trailing, 4)
+        .padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor.opacity(0.16) : .clear))
+        .draggable(org.dragPayload(for: f.id)) {
+            Label(n == 1 ? f.name : "\(n) file", systemImage: n == 1 ? "doc.fill" : "doc.on.doc.fill")
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.2)))
+        }
+    }
+
+    private func badge(_ text: String, _ color: Color) -> some View {
+        Text(text).font(.caption2.bold()).lineLimit(1)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Capsule().fill(color.opacity(0.15)))
+            .foregroundStyle(color)
     }
 
     private func macroCount(_ node: OrganizerModel.MacroNode) -> Int {
