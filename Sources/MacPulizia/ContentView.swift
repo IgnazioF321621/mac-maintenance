@@ -67,33 +67,29 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// Barra laterale: intestazione con l'icona, voci a gruppi con icone colorate e spazio recuperabile,
-/// e in fondo lo spazio libero sul disco. Fatta a mano (niente List: su macOS 27 le tabelle si chiudono).
+/// e in fondo lo spazio libero sul disco. Qui la List va bene: è la stessa barra statica usata fino alla 1.0.2
+/// senza problemi (i crash di macOS 27 riguardano le liste di dati che cambiano, non questa).
 struct Sidebar: View {
     @EnvironmentObject var model: AppModel
     @Binding var selection: SidebarItem?
     @State private var disk: (free: Int64, total: Int64)?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                header
-                ForEach(SidebarItem.groups) { g in
-                    Text(g.title.uppercased())
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.top, 14)
-                        .padding(.bottom, 4)
+        // List standard di macOS: con uno ScrollView fatto a mano, su macOS 27 i clic finivano sulla voce sopra.
+        List(selection: $selection) {
+            header
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+            ForEach(SidebarItem.groups) { g in
+                Section(g.title) {
                     ForEach(g.items) { item in
-                        SidebarRow(item: item, selected: (selection ?? .overview) == item, badge: badge(item)) {
-                            selection = item
-                        }
+                        SidebarLabel(item: item, badge: badge(item))
+                            .tag(item)
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 10)
         }
+        .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) { footer }
         .onAppear(perform: readDisk)
         .onChange(of: model.report?.date) { _, _ in readDisk() }
@@ -163,169 +159,26 @@ struct Sidebar: View {
     }
 }
 
-struct SidebarRow: View {
+/// Una voce della barra laterale: icona colorata, nome e spazio recuperabile.
+struct SidebarLabel: View {
     let item: SidebarItem
-    let selected: Bool
     let badge: String?
-    let action: () -> Void
-    @State private var hover = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(item.color.gradient)
-                    .frame(width: 24, height: 24)
-                    .overlay(Image(systemName: item.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white))
-                    .shadow(color: item.color.opacity(0.35), radius: selected ? 3 : 0, y: 1)
-                Text(item.rawValue)
-                    .font(.callout.weight(selected ? .semibold : .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if let badge {
-                    Text(badge)
-                        .font(.caption2.weight(.semibold)).monospacedDigit()
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(selected ? Color.white.opacity(0.25) : item.color.opacity(0.15)))
-                        .foregroundStyle(selected ? Color.primary : item.color)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.22) : (hover ? Color.primary.opacity(0.06) : .clear))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-    }
-}
-
-struct ContentView: View {
-    @EnvironmentObject var model: AppModel
-    @State private var selection: SidebarItem? = .overview
-
-    var body: some View {
-        NavigationSplitView {
-            Sidebar(selection: $selection)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 240)
-        } detail: {
-            VStack(spacing: 0) {
-                SafetyBanner()
-                if model.isScanning {
-                    ScanProgressBar()
-                }
-                detailView
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !model.selected.isEmpty {
-                    SelectionBar()
-                }
-            }
-            .sheet(isPresented: $model.showReview) {
-                ReviewSheet().environmentObject(model)
-            }
-            .navigationTitle((selection ?? .overview).rawValue)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    if model.isScanning {
-                        Button {
-                            model.cancelScan()
-                        } label: {
-                            Label("Interrompi", systemImage: "stop.circle")
-                        }
-                    } else {
-                        Button {
-                            model.startScan()
-                        } label: {
-                            Label(model.report == nil ? "Avvia analisi" : "Rifai analisi", systemImage: "magnifyingglass")
-                        }
-                        .help("Analizza il Mac senza modificare nulla")
-                    }
-                }
+        HStack(spacing: 9) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(item.color.gradient)
+                .frame(width: 24, height: 24)
+                .overlay(Image(systemName: item.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white))
+            Text(item.rawValue).lineLimit(1)
+            Spacer(minLength: 4)
+            if let badge {
+                Text(badge)
+                    .font(.caption2.weight(.semibold)).monospacedDigit()
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(item.color.opacity(0.18)))
             }
         }
-    }
-
-    @ViewBuilder
-    private var detailView: some View {
-        switch selection ?? .overview {
-        case .overview: OverviewView()
-        case .duplicates: DuplicatesView()
-        case .large: LargeFilesView()
-        case .caches: CachesView()
-        case .apps: AppsView()
-        case .photos: PhotosView()
-        case .organize: OrganizeView(org: model.organizer)
-        case .compress: CompressView(comp: model.compressor)
-        case .rename: RenameView(ren: model.renamer)
-        case .health: HealthView()
-        case .startup: StartupView()
-        case .folderIcons: FolderIconsView()
-        case .history: HistoryView()
-        case .safety: SafetyView()
-        }
-    }
-}
-
-struct SafetyBanner: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.shield")
-            Text("Nulla viene toccato senza la tua conferma. Ciò che scegli va nel Cestino e si può ripristinare da «Cronologia e ripristino».")
-                .font(.callout)
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color.green.opacity(0.15))
-    }
-}
-
-struct ScanProgressBar: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        HStack(spacing: 12) {
-            ProgressView().controlSize(.small)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.phase).font(.callout.bold())
-                Text(model.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color.accentColor.opacity(0.08))
-    }
-}
-
-struct SelectionBar: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
-            Text("\(model.selected.count) elementi selezionati · \(Fmt.bytes(model.selectedSize))").font(.headline)
-            Spacer()
-            Button("Deseleziona tutto") { model.selected.removeAll() }
-            Button {
-                model.openReview()
-            } label: {
-                Label("Rivedi e sposta nel Cestino…", systemImage: "trash")
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(model.isScanning || model.isCleaning)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
-}
-
-enum AppInfo {
-    static var version: String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        return "\(v) (\(b))"
+        .padding(.vertical, 2)
     }
 }
