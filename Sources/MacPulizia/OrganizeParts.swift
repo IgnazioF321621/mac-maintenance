@@ -436,3 +436,82 @@ struct RuleEditor: View {
         .frame(width: 620, height: 600)
     }
 }
+
+// MARK: Passi guidati (Organizza 1.3)
+
+/// Il numero tondo di un passo: verde con la spunta quando è fatto.
+struct StepBadge: View {
+    let n: Int
+    var done = false
+    var active = true
+    var body: some View {
+        ZStack {
+            Circle().fill(done ? Color.green : (active ? Color.accentColor : Color.secondary.opacity(0.35)))
+                .frame(width: 26, height: 26)
+            if done {
+                Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white)
+            } else {
+                Text("\(n)").font(.callout.bold()).foregroundStyle(.white)
+            }
+        }
+    }
+}
+
+/// Un riquadro per ogni passo: numero, titolo e quello che serve per farlo.
+struct StepCard<Content: View>: View {
+    let n: Int
+    let title: String
+    let note: String?
+    let done: Bool
+    let active: Bool
+    let content: Content
+
+    init(n: Int, title: String, note: String? = nil, done: Bool = false, active: Bool = true,
+         @ViewBuilder content: () -> Content) {
+        self.n = n; self.title = title; self.note = note; self.done = done; self.active = active
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            StepBadge(n: n, done: done, active: active)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(title).font(.headline).foregroundStyle(active || done ? .primary : .secondary)
+                    if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+                }
+                .padding(.top, 3)
+                if active || done { content }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(active && !done ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08)))
+    }
+}
+
+/// La frase da scrivere a Claude in chat, con il pulsante «Copia».
+struct ChatPhrase: View {
+    let text: String
+    @State private var copied = false
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "bubble.left.fill").foregroundStyle(Color.accentColor)
+            Text("«\(text)»").font(.callout.italic()).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                copied = true
+            } label: {
+                Label(copied ? "Copiata" : "Copia", systemImage: copied ? "checkmark" : "doc.on.doc")
+            }
+            .controlSize(.small)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.08)))
+    }
+}

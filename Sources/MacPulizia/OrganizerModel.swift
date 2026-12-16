@@ -200,8 +200,17 @@ final class OrganizerModel: ObservableObject {
     func reset() {
         guard !busy else { return }
         files = []; similar = []; dirs = []; selection = []; extraTopics = [:]
-        phase = .idle; lastResult = nil; message = nil; claudeUsed = false
+        phase = .idle; lastResult = nil; message = nil; claudeUsed = false; exportedURL = nil
     }
+
+    /// La frase da scrivere a Claude nella chat del progetto dopo «Chiedi a Claude».
+    var chatPhrase: String {
+        let what = unified ? "l'elenco per l'archivio unico" : (custom != nil ? "l'elenco della cartella scelta «\(sourceName)»" : "l'elenco della cartella \(sourceName)")
+        return "Ho esportato \(what)\(alsoRename ? ", con i nomi nuovi" : ""), preparami la proposta"
+    }
+
+    /// C'è già una proposta di Claude per questa cartella (scritta prima)?
+    var proposalExists: Bool { FileManager.default.fileExists(atPath: target.proposalURL.path) }
 
     var busy: Bool { [.collecting, .asking, .applying].contains(phase) || naming }
 
@@ -212,6 +221,7 @@ final class OrganizerModel: ObservableObject {
         message = nil
         lastResult = nil
         claudeUsed = false
+        exportedURL = nil
         similar = []
         dirs = []
         selection = []
@@ -519,7 +529,6 @@ final class OrganizerModel: ObservableObject {
     func exportForChat() {
         let snapshot = files, t = target, withExcerpt = includeExcerpt, groups = similar, folders = dirs
         let names = alsoRename, activeRules = rulesActive ? rules : []
-        let name = sourceName, all = unified, isCustom = custom != nil
         progress = "Preparo l'elenco per Claude…"
         Task.detached(priority: .userInitiated) {
             let r = ChatHandoff.export(files: snapshot, target: t, withExcerpt: withExcerpt, similar: groups, dirs: folders,
@@ -530,8 +539,7 @@ final class OrganizerModel: ObservableObject {
                 switch r {
                 case .success(let url):
                     self.exportedURL = url
-                    let what = all ? "l'elenco per l'archivio unico" : (isCustom ? "l'elenco della cartella scelta «\(name)»" : "l'elenco della cartella \(name)")
-                    self.message = "Elenco pronto: \(Fmt.shortPath(url)). Ora scrivi a Claude nella chat del progetto: «Ho esportato \(what)\(names ? ", con i nomi nuovi" : ""), preparami la proposta». Quando Claude ha finito, clicca «Importa la proposta di Claude»."
+                    self.message = nil
                 case .failure(let e):
                     self.message = "Non sono riuscito a scrivere l'elenco: \(e.text)"
                 }
@@ -545,6 +553,7 @@ final class OrganizerModel: ObservableObject {
         switch r {
         case .success(let res):
             claudeUsed = res.applied > 0
+            exportedURL = nil
             if res.renamed > 0 && !alsoRename {
                 // I nomi di Claude ci sono già: accendo «anche i nomi» senza ricalcolare quelli locali sopra i suoi.
                 UserDefaults.standard.set(true, forKey: "organizza.rinomina")

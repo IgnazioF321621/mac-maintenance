@@ -221,7 +221,9 @@ enum Archive {
     /// Riusa il nome di un argomento esistente se cambia solo per maiuscole/accenti.
     static func matchExisting(_ macro: String, _ mini: String, _ topics: [String: [String]]) -> (String, String) {
         func same(_ a: String, _ b: String) -> Bool {
-            a.compare(b, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) == .orderedSame
+            // Anche se una cartella ha uno spazio in più all'inizio o alla fine (es. «eBike »).
+            a.trimmingCharacters(in: .whitespaces).compare(b.trimmingCharacters(in: .whitespaces),
+                                                           options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) == .orderedSame
         }
         guard let m = topics.keys.first(where: { same($0, macro) }) else { return (macro, mini) }
         let n = topics[m]?.first(where: { same($0, mini) }) ?? mini
