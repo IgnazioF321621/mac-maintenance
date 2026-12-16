@@ -67,33 +67,29 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// Barra laterale: intestazione con l'icona, voci a gruppi con icone colorate e spazio recuperabile,
-/// e in fondo lo spazio libero sul disco. Fatta a mano (niente List: su macOS 27 le tabelle si chiudono).
+/// e in fondo lo spazio libero sul disco. Qui la List va bene: è la stessa barra statica usata fino alla 1.0.2
+/// senza problemi (i crash di macOS 27 riguardano le liste di dati che cambiano, non questa).
 struct Sidebar: View {
     @EnvironmentObject var model: AppModel
     @Binding var selection: SidebarItem?
     @State private var disk: (free: Int64, total: Int64)?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                header
-                ForEach(SidebarItem.groups) { g in
-                    Text(g.title.uppercased())
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.top, 14)
-                        .padding(.bottom, 4)
+        // List standard di macOS: con uno ScrollView fatto a mano, su macOS 27 i clic finivano sulla voce sopra.
+        List(selection: $selection) {
+            header
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+            ForEach(SidebarItem.groups) { g in
+                Section(g.title) {
                     ForEach(g.items) { item in
-                        SidebarRow(item: item, selected: (selection ?? .overview) == item, badge: badge(item)) {
-                            selection = item
-                        }
+                        SidebarLabel(item: item, badge: badge(item))
+                            .tag(item)
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 10)
         }
+        .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) { footer }
         .onAppear(perform: readDisk)
         .onChange(of: model.report?.date) { _, _ in readDisk() }
@@ -163,43 +159,27 @@ struct Sidebar: View {
     }
 }
 
-struct SidebarRow: View {
+/// Una voce della barra laterale: icona colorata, nome e spazio recuperabile.
+struct SidebarLabel: View {
     let item: SidebarItem
-    let selected: Bool
     let badge: String?
-    let action: () -> Void
-    @State private var hover = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(item.color.gradient)
-                    .frame(width: 24, height: 24)
-                    .overlay(Image(systemName: item.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white))
-                    .shadow(color: item.color.opacity(0.35), radius: selected ? 3 : 0, y: 1)
-                Text(item.rawValue)
-                    .font(.callout.weight(selected ? .semibold : .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if let badge {
-                    Text(badge)
-                        .font(.caption2.weight(.semibold)).monospacedDigit()
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(selected ? Color.white.opacity(0.25) : item.color.opacity(0.15)))
-                        .foregroundStyle(selected ? Color.primary : item.color)
-                }
+        HStack(spacing: 9) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(item.color.gradient)
+                .frame(width: 24, height: 24)
+                .overlay(Image(systemName: item.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white))
+            Text(item.rawValue).lineLimit(1)
+            Spacer(minLength: 4)
+            if let badge {
+                Text(badge)
+                    .font(.caption2.weight(.semibold)).monospacedDigit()
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(item.color.opacity(0.18)))
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.22) : (hover ? Color.primary.opacity(0.06) : .clear))
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
+        .padding(.vertical, 2)
     }
 }
 
