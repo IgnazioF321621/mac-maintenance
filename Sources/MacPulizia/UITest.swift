@@ -143,7 +143,7 @@ enum UITest {
         // Riordino animato: anteprima a metà e alla fine.
         let org = model.organizer
         let show = MoveShow(mode: .preview, toMove: Array(org.included.prefix(80)), toTrash: Array(org.toTrash.prefix(6)),
-                            unified: true, folder: .all, byClaude: true)
+                            unified: true, sourceName: "Tutte", byClaude: true)
         let showWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
                                   styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         showWindow.contentView = NSHostingView(rootView: MoveShowView(show: show, onApply: {}, onClose: {}))
