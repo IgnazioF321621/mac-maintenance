@@ -202,3 +202,32 @@ Le regole stanno in `~/Library/Application Support/Pulizia Mac/regole-organizza.
 (`contiene`, `tipo`, `macro`, `mini`, `ente`, `descrizione`, `attiva`). Valgono quando la destinazione è Documenti,
 si provano in ordine (vince la prima) e battono la proposta locale e quella di Claude; i file spostati a mano restano
 dove li hai messi. Nell'inventario arrivano come `"regole"` (testo) e, per i file che le rispettano, `"regola"`.
+
+## Cartelle doppie in Documenti (Neatnik 1.2)
+
+In Organizza › «Unisci cartelle doppie in Documenti» › «Esporta la mappa per Claude» l'app scrive
+`~/PuliziaMac/organizza/mappa-documenti.json` (sola lettura, nessun file aperto):
+
+```json
+{ "versione": 1, "tipo": "mappa", "cartella": "/Users/…/Documents", "troncata": false,
+  "cartelle": [ { "percorso": "7. PERSONALE/Igna/Banche", "livello": 3, "file": 42, "dimensione": 12345678,
+                  "sottocartelle": 2, "esempi": ["estratto 03.pdf"], "soloICloud": 5, "progetto": null } ] }
+```
+
+- Cartelle fino a 4 livelli (al massimo 4000); `file` e `dimensione` contano anche le sottocartelle.
+- `progetto: true` = cartella di programmi/siti: non va toccata.
+
+Claude risponde con `proposta-mappa.json`:
+
+```json
+{ "versione": 1, "tipo": "mappa", "operazioni": [
+  { "da": "7. PERSONALE/Igna/Banche", "a": "4. FINANZA E FISCO/Banche", "modo": "unisci", "motivo": "Stesso argomento" },
+  { "da": "Cartella Medica", "a": "7. PERSONALE/Salute", "modo": "sposta" } ] }
+```
+
+- Percorsi relativi a Documenti, come nella mappa (`a` può essere una cartella nuova).
+- Se `a` esiste, i contenuti si uniscono file per file con le stesse sottocartelle; se un nome c'è già il file
+  arrivato prende « 2» (mai sovrascritto). Se `a` non esiste, `da` si sposta intera (serve anche per rinominare).
+- Operazioni in ordine; rifiutate: percorsi con `..`, fuori da Documenti, `a` dentro `da`, progetti, cartelle protette.
+- Le cartelle rimaste vuote vanno nel Cestino. Ogni spostamento è in Cronologia (categoria «Unisci cartelle»).
+- I file solo su iCloud si spostano così come sono (restano su iCloud).
