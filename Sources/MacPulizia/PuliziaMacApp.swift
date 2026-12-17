@@ -275,8 +275,22 @@ enum SelfTest {
                                                          target: t, keepSub: true) else { fail("importazione mini vuoto") }
         let d2 = Organizer.destinationDir(c.files[0], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
         if d2 != "Atleti/2008" { fail("mini vuoto: \(d2)") }
+        // Cartella anno direttamente nella cartella scelta + macro = ente e mini vuoto: «2009/x.pdf» → «Sky TV/2009».
+        let yr = root.appendingPathComponent("2009/sky marzo.pdf")
+        try? fm.createDirectory(at: yr.deletingLastPathComponent(), withIntermediateDirectories: true)
+        fm.createFile(atPath: yr.path, contents: Data("sky".utf8))
+        try? fm.setAttributes([.modificationDate: old], ofItemAtPath: yr.path)
+        var c3 = Organizer.collectCustom(root: root, recursive: true, inside: true)
+        let prop3 = #"{"versione":2,"cartella":"profonda-test","assegnazioni":[{"percorso":"2009/sky marzo.pdf","macro":"Sky TV","mini":""}]}"#
+        try? prop3.write(to: t.proposalURL, atomically: true, encoding: .utf8)
+        guard case .success = ChatHandoff.importProposal(from: t.proposalURL, into: &c3.files, similar: &noGroups, dirs: &noDirs,
+                                                         target: t, keepSub: true),
+              let iy = c3.files.firstIndex(where: { $0.name == "sky marzo.pdf" }) else { fail("importazione anno") }
+        let d3 = Organizer.destinationDir(c3.files[iy], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
+        if d3 != "Sky TV/2009" { fail("cartella anno persa: \(d3)") }
         try? fm.removeItem(at: t.proposalURL)
         try? fm.removeItem(at: root)
+        print("Cartelle profonde: \(d3) ok")
         print("Cartelle profonde: anni e mesi mantenuti (\(d0)), sottocartella di Claude ripulita (\(d1)) ok")
     }
 

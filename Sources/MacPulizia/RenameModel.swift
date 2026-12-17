@@ -188,13 +188,16 @@ final class RenameModel: ObservableObject {
     func exportForChat() {
         let snapshot = files, withExcerpt = includeExcerpt, rootPath = root.path, st = style
         progress = "Preparo l'elenco per Claude…"
-        Task.detached(priority: .userInitiated) {
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let ex = withExcerpt ? Organizer.excerpts(snapshot.map { ($0.url, $0.ext) }, ocr: true, progress: { d, n in
+                Task { @MainActor [weak self] in self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
+            }) : []
             let inv = Inventory(versione: 1, tipo: "rinomina", cartella: rootPath, stile: st.rawValue,
                                 creato: ISO8601DateFormatter().string(from: Date()), istruzioni: Self.instructions,
-                                file: snapshot.map { f in
+                                file: snapshot.enumerated().map { k, f in
                                     InvFile(percorso: f.rel, nome: f.name, tipo: f.kind,
                                             data: f.date.map { Renamer.dayFormat.string(from: $0) }, fonteData: f.dateSource,
-                                            estratto: withExcerpt ? Organizer.excerpt(for: f.url, ext: f.ext, ocr: true) : nil, propostaLocale: f.desc, enteLocale: f.ente, dopoLocale: f.dopo)
+                                            estratto: withExcerpt ? ex[k] : nil, propostaLocale: f.desc, enteLocale: f.ente, dopoLocale: f.dopo)
                                 })
             var err: String?
             do {

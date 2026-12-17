@@ -288,6 +288,18 @@ enum Organizer {
         return String(collapsed.prefix(maxChars))
     }
 
+    /// Gli estratti di tanti file insieme, in parallelo, con l'avanzamento (le scansioni con l'OCR richiedono 1-2 secondi l'una).
+    static func excerpts(_ items: [(URL, String?)], ocr: Bool, progress: ((Int, Int) -> Void)? = nil) -> [String] {
+        final class Box: @unchecked Sendable { var out: [String]; var done = 0; let lock = NSLock(); init(_ n: Int) { out = Array(repeating: "", count: n) } }
+        let n = items.count, box = Box(n)
+        DispatchQueue.concurrentPerform(iterations: n) { i in
+            let e = autoreleasepool { excerpt(for: items[i].0, ext: items[i].1, ocr: ocr) }
+            box.lock.lock(); box.out[i] = e; box.done += 1; let d = box.done; box.lock.unlock()
+            if d % 5 == 0 || d == n { progress?(d, n) }
+        }
+        return box.out
+    }
+
     static func cleanTopic(_ s: String, fallback: String) -> String {
         var t = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
             .replacingOccurrences(of: "\\", with: "-").replacingOccurrences(of: "..", with: ".")
@@ -328,6 +340,13 @@ enum Organizer {
     static func cleanSub(_ s: String) -> String {
         s.split(separator: "/").map { cleanTopic(String($0), fallback: "") }
             .filter { !$0.isEmpty && $0 != "." && $0 != ".." }.joined(separator: "/")
+    }
+
+    /// Le cartelle del percorso a partire dal primo anno (es. «Pagamenti/2009/03/x.pdf» → «2009/03»).
+    static func yearTail(_ rel: String) -> String {
+        let dirs = rel.split(separator: "/").dropLast().map(String.init)
+        guard let k = dirs.firstIndex(where: { $0.range(of: #"^(19|20)\d\d$"#, options: .regularExpression) != nil }) else { return "" }
+        return cleanSub(dirs[k...].joined(separator: "/"))
     }
 
     static func destinationDir(_ f: OrgFile, dest: URL) -> URL {

@@ -567,7 +567,10 @@ final class OrganizerModel: ObservableObject {
         progress = "Preparo l'elenco per Claude…"
         Task.detached(priority: .userInitiated) {
             let r = ChatHandoff.export(files: snapshot, target: t, withExcerpt: withExcerpt, similar: groups, dirs: folders,
-                                       rename: names, rules: activeRules, truncated: truncated, keepSub: keepSub)
+                                       rename: names, rules: activeRules, truncated: truncated, keepSub: keepSub,
+                                       progress: { d, n in
+                                           Task { @MainActor [weak self] in self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
+                                       })
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.progress = ""
