@@ -215,8 +215,10 @@ struct PreviewSheet: View {
         defer { try? h.close() }
         var hasher = SHA256()
         while true {
-            guard let d = try? h.read(upToCount: 1 << 20) else { return nil }
-            if d.isEmpty { break }
+            // A fine file read(upToCount:) restituisce nil oppure dati vuoti: in entrambi i casi ho finito.
+            let d: Data?
+            do { d = try h.read(upToCount: 1 << 20) } catch { return nil }
+            guard let d, !d.isEmpty else { break }
             hasher.update(data: d)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
