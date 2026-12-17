@@ -8,6 +8,7 @@ struct RenameView: View {
     @State private var editText = ""
     @State private var editEnte = ""
     @State private var editDopo = ""
+    @State private var kinds: Set<FileKind> = []
 
     static let teal = Color(red: 0.16, green: 0.55, blue: 0.62)
     static let indigo = Color(red: 0.33, green: 0.36, blue: 0.78)
@@ -179,10 +180,19 @@ struct RenameView: View {
         .padding(.top, 16)
         .padding(.bottom, 6)
 
-        ForEach(ren.files) { f in
+        if !ren.files.isEmpty {
+            KindFilterBar(chosen: $kinds, urls: ren.files.map(\.url), visible: shownFiles.map(\.url))
+                .padding(.bottom, 6)
+        }
+
+        ForEach(shownFiles) { f in
             row(f)
             RowDivider()
         }
+    }
+
+    private var shownFiles: [RenFile] {
+        kinds.isEmpty ? ren.files : ren.files.filter { FileKind.matches($0.url, kinds) }
     }
 
     private func row(_ f: RenFile) -> some View {
@@ -237,6 +247,8 @@ struct RenameView: View {
                 .buttonStyle(.borderless)
                 .help("Correggi la descrizione")
                 .disabled(ren.busy)
+            PreviewButton(url: f.url)
+            BasketButton(url: f.url)
             RevealButton(url: f.url)
         }
         .padding(.vertical, 4)

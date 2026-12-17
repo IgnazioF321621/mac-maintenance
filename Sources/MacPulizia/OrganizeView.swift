@@ -65,6 +65,7 @@ struct OrganizeView: View {
     @State private var renamingID: Int?
     @State private var renameText = ""
     @State private var dropKey: String?
+    @State private var kinds: Set<FileKind> = []
     @AppStorage("organizza.scheda") private var tabRaw = OrgTab.riordina.rawValue
 
     private var tab: OrgTab { OrgTab(rawValue: tabRaw) ?? .riordina }
@@ -409,6 +410,9 @@ struct OrganizeView: View {
                 Label("Sposta in…", systemImage: "arrowshape.turn.up.right")
             }
             .buttonStyle(.borderedProminent)
+            if org.selection.count > 1 {
+                CompareButton(urls: org.selection.sorted().compactMap { org.file(id: $0)?.url })
+            }
             Button("Crea una regola") {
                 if let id = org.selection.sorted().first { newRule(for: org.file(id: id)) }
             }
@@ -600,7 +604,12 @@ struct OrganizeView: View {
         }
         .padding(.top, 16)
 
-        if org.unified && !org.dirs.isEmpty {
+        if !org.files.isEmpty {
+            KindFilterBar(chosen: $kinds, urls: org.files.map(\.url), visible: visibleURLs(tree))
+                .padding(.top, 10)
+        }
+
+        if org.unified && !org.dirs.isEmpty && kinds.isEmpty {
             dirsSection
         }
         if org.unified && !org.similar.isEmpty {
@@ -609,22 +618,38 @@ struct OrganizeView: View {
 
         ForEach(tree) { node in
             let count = macroCount(node)
-            HStack(spacing: 8) {
-                Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
-                Text(node.macro).font(.headline)
-                Text("\(count) file").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.top, 14)
-            ForEach(node.minis) { sub in
-                miniHeader(macro: node.macro, sub: sub)
-                ForEach(sub.dirIndices, id: \.self) { di in
-                    if org.dirs.indices.contains(di) { dirRow(di) }
+            if kinds.isEmpty || node.minis.contains(where: { !visible($0).isEmpty }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
+                    Text(node.macro).font(.headline)
+                    Text("\(count) file").font(.caption).foregroundStyle(.secondary)
                 }
-                ForEach(sub.indices, id: \.self) { i in
-                    if org.files.indices.contains(i) { fileRow(i) }
+                .padding(.top, 14)
+            }
+            ForEach(node.minis) { sub in
+                let shown = visible(sub)
+                if kinds.isEmpty || !shown.isEmpty {
+                    miniHeader(macro: node.macro, sub: sub)
+                }
+                if kinds.isEmpty {
+                    ForEach(sub.dirIndices, id: \.self) { di in
+                        if org.dirs.indices.contains(di) { dirRow(di) }
+                    }
+                }
+                ForEach(shown, id: \.self) { i in
+                    fileRow(i)
                 }
             }
         }
+    }
+
+    /// I file di una sottocartella che passano il filtro per tipo.
+    private func visible(_ sub: OrganizerModel.MiniNode) -> [Int] {
+        sub.indices.filter { org.files.indices.contains($0) && FileKind.matches(org.files[$0].url, kinds) }
+    }
+
+    private func visibleURLs(_ tree: [OrganizerModel.MacroNode]) -> [URL] {
+        tree.flatMap { $0.minis.flatMap { visible($0).map { org.files[$0].url } } }
     }
 
     private func miniHeader(macro: String, sub: OrganizerModel.MiniNode) -> some View {
@@ -710,6 +735,8 @@ struct OrganizeView: View {
             if f.byClaude && f.rule == nil && !f.manual { Image(systemName: "sparkles").font(.caption).foregroundStyle(.orange) }
             Spacer()
             Text(Fmt.bytes(f.size)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            PreviewButton(url: f.url)
+            BasketButton(url: f.url)
             Button {
                 picking = .files(selected ? Array(org.selection).sorted() : [f.id])
             } label: {
@@ -813,6 +840,7 @@ struct OrganizeView: View {
                     Image(systemName: g.byClaude ? "sparkles" : "doc.on.doc").foregroundStyle(Color.accentColor)
                     Text(g.reason).font(.subheadline.bold()).lineLimit(2)
                     Spacer()
+                    CompareButton(urls: g.members.compactMap { org.file(id: $0)?.url })
                     choice(group: g.id, keep: nil, selected: g.keep == nil, label: "Tienili tutti")
                 }
                 ForEach(g.members, id: \.self) { fid in
@@ -831,6 +859,7 @@ struct OrganizeView: View {
                             } else if g.keep == fid {
                                 Text("Tieni").font(.caption.bold()).foregroundStyle(.green)
                             }
+                            PreviewButton(url: f.url)
                             RevealButton(url: f.url)
                         }
                         .padding(.leading, 8)

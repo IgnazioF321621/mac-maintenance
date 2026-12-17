@@ -4,6 +4,7 @@ struct DuplicatesView: View {
     @EnvironmentObject var model: AppModel
     @State private var shown = 50
     @State private var expanded: Set<UUID> = []
+    @State private var kinds: Set<FileKind> = []
 
     var body: some View {
         if let r = model.report {
@@ -17,24 +18,34 @@ struct DuplicatesView: View {
                         Button("Seleziona tutte le copie (tiene quella «Da tenere»)") { model.selectAllCopies() }
                         Button("Nessuna") { model.deselect(r.duplicates.flatMap { $0.files.map { $0.url } }) }
                     }
-                    Text("In ogni gruppo resta sempre almeno una copia: l'app non ti lascia selezionarle tutte.")
+                    Text("In ogni gruppo resta sempre almeno una copia: l'app non ti lascia selezionarle tutte. Hai un dubbio? Clicca «Confronta» per vedere le copie affiancate, o l'occhio per guardare un file.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if !r.duplicates.isEmpty {
+                        KindFilterBar(chosen: $kinds, urls: r.duplicates.compactMap { $0.files.first?.url },
+                                      visible: groups(r).flatMap { $0.files.map(\.url) })
+                            .padding(.top, 4)
+                    }
                 }
                 if r.duplicates.isEmpty {
                     Text("Nessun doppione trovato (file da 512 KB in su).").foregroundStyle(.secondary).padding(.top, 12)
                 }
-                ForEach(r.duplicates.prefix(shown)) { group in
+                ForEach(groups(r).prefix(shown)) { group in
                     DuplicateGroupView(group: group, isExpanded: expanded.contains(group.id)) {
                         expanded.insert(group.id)
                     }
                 }
-                if r.duplicates.count > shown {
+                if groups(r).count > shown {
                     Button("Mostra altri 50 gruppi") { shown += 50 }.padding(.top, 12)
                 }
             }
         } else {
             NeedsScanView()
         }
+    }
+
+    /// I gruppi del tipo scelto (in un gruppo i file sono identici, quindi basta guardare il primo).
+    private func groups(_ r: ScanReport) -> [DuplicateGroup] {
+        kinds.isEmpty ? r.duplicates : r.duplicates.filter { g in g.files.first.map { FileKind.matches($0.url, kinds) } ?? false }
     }
 }
 
@@ -52,6 +63,7 @@ struct DuplicateGroupView: View {
                 Text("\(group.files.count) copie da \(Fmt.bytes(group.size)) · si recuperano \(Fmt.bytes(group.reclaimable))")
                     .font(.headline)
                 Spacer()
+                CompareButton(urls: group.files.map(\.url))
                 Button("Seleziona le copie") { model.selectCopies(of: group) }
                     .controlSize(.small)
             }
