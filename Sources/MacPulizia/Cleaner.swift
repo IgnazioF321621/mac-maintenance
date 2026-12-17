@@ -12,6 +12,7 @@ enum CleanupCategory: String, Codable, CaseIterable {
     case appData = "Dati delle app"
     case similar = "File simili"
     case compressed = "Compressione"
+    case converted = "Conversione"
 }
 
 struct CleanupItem: Identifiable, Hashable {

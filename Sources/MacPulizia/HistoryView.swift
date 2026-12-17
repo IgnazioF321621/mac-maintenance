@@ -15,6 +15,7 @@ struct HistoryView: View {
         if entries.contains(where: { $0.category == "Rinomina" }) { return "Rinomina" }
         if entries.contains(where: { $0.category == "Avvio" }) { return "App all'avvio" }
         if entries.contains(where: { $0.category == CleanupCategory.compressed.rawValue }) { return "Compressione" }
+        if entries.contains(where: { $0.category == CleanupCategory.converted.rawValue }) { return "Conversione" }
         return "Pulizia"
     }
 

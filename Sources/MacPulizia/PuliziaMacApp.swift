@@ -1,5 +1,7 @@
 import SwiftUI
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 struct PuliziaMacApp: App {
     @StateObject private var model = AppModel()
@@ -117,6 +119,7 @@ enum SelfTest {
         organizeExtrasTest()
         mergeTest()
         previewTest()
+        convertTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -233,6 +236,72 @@ enum SelfTest {
     }
 
     /// Unisci cartelle doppie: mappa, proposta, controlli, unione senza sovrascrivere, Cestino e ripristino.
+    /// Converti: fax TIFF con estensione .efx → PDF, BMP → JPEG, RTF → PDF, formato chiuso segnalato, conversione e ripristino.
+    static func convertTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE Converti: \(t)"); exit(1) }
+        let root = Safety.home.appendingPathComponent("Documents/converti-test", isDirectory: true)
+        try? fm.removeItem(at: root)
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        func picture(gray: Bool, w: Int, h: Int) -> CGImage {
+            let cs = gray ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateDeviceRGB()
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                                bitmapInfo: gray ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue)!
+            ctx.setFillColor(gray ? CGColor(gray: 1, alpha: 1) : CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.setFillColor(gray ? CGColor(gray: 0, alpha: 1) : CGColor(red: 0.9, green: 0.4, blue: 0.1, alpha: 1))
+            for k in stride(from: 0, to: h, by: 40) { ctx.fill(CGRect(x: 30, y: k, width: w - 60, height: 12)) }
+            return ctx.makeImage()!
+        }
+        // Fax di 2 pagine (TIFF in bianco e nero) salvato come .efx
+        let fax = root.appendingPathComponent("fax vecchio.efx")
+        let d = CGImageDestinationCreateWithURL(fax as CFURL, UTType.tiff.identifier as CFString, 2, nil)!
+        for _ in 0..<2 {
+            CGImageDestinationAddImage(d, picture(gray: true, w: 1728, h: 1100),
+                                       [kCGImagePropertyDPIWidth: 204, kCGImagePropertyDPIHeight: 98] as CFDictionary)
+        }
+        guard CGImageDestinationFinalize(d) else { fail("fax di prova") }
+        let bmp = root.appendingPathComponent("foto.bmp")
+        let b = CGImageDestinationCreateWithURL(bmp as CFURL, UTType.bmp.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(b, picture(gray: false, w: 900, h: 600), nil)
+        guard CGImageDestinationFinalize(b) else { fail("bmp di prova") }
+        fm.createFile(atPath: root.appendingPathComponent("chiuso.efx").path, contents: Data([0x45, 0x46, 0x58, 0x00] + [UInt8](repeating: 7, count: 400)))
+        try? #"{\rtf1\ansi{\fonttbl\f0 Helvetica;}\f0\fs24 Lettera di prova.\par Seconda riga.}"#.write(to: root.appendingPathComponent("lettera.rtf"), atomically: true, encoding: .utf8)
+        fm.createFile(atPath: root.appendingPathComponent("foto.jpg").path, contents: Data("non interessa".utf8))
+
+        var found = Converter.find(in: root, recursive: true)
+        let byName = { (n: String) in found.items.firstIndex { $0.url.lastPathComponent == n } }
+        guard let iFax = byName("fax vecchio.efx"), let iBmp = byName("foto.bmp"), let iClosed = byName("chiuso.efx"),
+              let iRtf = byName("lettera.rtf") else { fail("file non trovati: \(found.items.map { $0.url.lastPathComponent })") }
+        if byName("foto.jpg") != nil { fail("un JPEG non va proposto") }
+        if found.items[iFax].target != .pdf { fail("il fax .efx (TIFF) deve diventare PDF: \(found.items[iFax].what)") }
+        if found.items[iBmp].target != .jpeg { fail("la BMP deve diventare JPEG") }
+        if found.items[iClosed].target != nil || found.items[iClosed].why.isEmpty { fail("il formato chiuso va solo segnalato") }
+        for i in [iFax, iBmp] {
+            guard let r = Converter.prepare(found.items[i]) else { fail("prova di conversione \(found.items[i].url.lastPathComponent)") }
+            found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2
+        }
+        guard let pdf = CGPDFDocument(found.items[iFax].tmp! as CFURL), pdf.numberOfPages == 2 else { fail("il PDF del fax non ha 2 pagine") }
+        guard let r = MainActor.assumeIsolated({ Converter.prepareDocument(found.items[iRtf]) }) else { fail("RTF → PDF") }
+        found.items[iRtf].tmp = r.0; found.items[iRtf].newSize = r.1; found.items[iRtf].target = r.2
+        print("Converti: fax \(Fmt.bytes(found.items[iFax].size)) → \(Fmt.bytes(found.items[iFax].newSize ?? 0)), BMP \(Fmt.bytes(found.items[iBmp].size)) → \(Fmt.bytes(found.items[iBmp].newSize ?? 0)), RTF → PDF \(Fmt.bytes(r.1))")
+        var entries: [LogEntry] = []
+        for i in [iFax, iBmp, iRtf] {
+            let (e, err) = Converter.apply(found.items[i], operationID: UUID())
+            guard let e else { fail("conversione \(found.items[i].url.lastPathComponent): \(err ?? "")") }
+            entries.append(e)
+        }
+        for n in ["fax vecchio.pdf", "lettera.pdf"] where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("manca \(n)") }
+        if !fm.fileExists(atPath: root.appendingPathComponent("foto (2).jpg").path) { fail("la BMP convertita non doveva sovrascrivere foto.jpg") }
+        for n in ["fax vecchio.efx", "foto.bmp", "lettera.rtf"] where fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("originale non nel Cestino: \(n)") }
+        for e in entries { if let err = Cleaner.restore(e) { fail("ripristino: \(err)") } }
+        for n in ["fax vecchio.efx", "foto.bmp", "lettera.rtf"] where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("non ripristinato \(n)") }
+        for n in ["fax vecchio.pdf", "foto (2).jpg", "lettera.pdf"] where fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("convertito rimasto dopo il ripristino: \(n)") }
+        try? fm.removeItem(at: root)
+        try? fm.removeItem(at: Converter.workDir)
+        print("Converti: riconoscimento dal contenuto, JPEG/PDF, Cestino e ripristino ok")
+    }
+
     static func previewTest() {
         func fail(_ t: String) -> Never { print("ERRORE Anteprima: \(t)"); exit(1) }
         let kinds: [(String, FileKind)] = [("a.pdf", .pdf), ("b.JPG", .immagini), ("c.heic", .immagini), ("d.mov", .video),

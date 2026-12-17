@@ -11,6 +11,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     case photos = "Foto"
     case organize = "Organizza"
     case compress = "Comprimi"
+    case convert = "Converti"
     case rename = "Rinomina"
     case folderIcons = "Icone cartelle"
     case history = "Cronologia e ripristino"
@@ -28,6 +29,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .photos: return "photo.on.rectangle"
         case .organize: return "folder.badge.gearshape"
         case .compress: return "arrow.down.right.and.arrow.up.left"
+        case .convert: return "arrow.triangle.2.circlepath"
         case .rename: return "character.cursor.ibeam"
         case .health: return "heart.text.square"
         case .startup: return "power.circle"
@@ -50,6 +52,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .photos: return .yellow
         case .organize: return Color(red: 0.85, green: 0.47, blue: 0.34)
         case .compress: return .green
+        case .convert: return .cyan
         case .rename: return .purple
         case .folderIcons: return .mint
         case .history: return .gray
@@ -61,7 +64,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     struct MenuSection: Identifiable { var id: String { title }; let title: String; let items: [SidebarItem] }
     static let groups: [MenuSection] = [
         MenuSection(title: "Analisi", items: [.overview, .health, .duplicates, .large, .caches, .apps, .startup, .photos]),
-        MenuSection(title: "Riordino", items: [.organize, .rename, .compress, .folderIcons]),
+        MenuSection(title: "Riordino", items: [.organize, .rename, .compress, .convert, .folderIcons]),
         MenuSection(title: "Sicurezza", items: [.history, .safety]),
     ]
 }
@@ -246,6 +249,7 @@ struct ContentView: View {
         case .photos: PhotosView()
         case .organize: OrganizeView(org: model.organizer)
         case .compress: CompressView(comp: model.compressor)
+        case .convert: ConvertView(conv: model.converter)
         case .rename: RenameView(ren: model.renamer)
         case .health: HealthView()
         case .startup: StartupView()
