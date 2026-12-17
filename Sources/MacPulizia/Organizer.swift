@@ -330,6 +330,13 @@ enum Organizer {
             .filter { !$0.isEmpty && $0 != "." && $0 != ".." }.joined(separator: "/")
     }
 
+    /// Le cartelle del percorso a partire dal primo anno (es. «Pagamenti/2009/03/x.pdf» → «2009/03»).
+    static func yearTail(_ rel: String) -> String {
+        let dirs = rel.split(separator: "/").dropLast().map(String.init)
+        guard let k = dirs.firstIndex(where: { $0.range(of: #"^(19|20)\d\d$"#, options: .regularExpression) != nil }) else { return "" }
+        return cleanSub(dirs[k...].joined(separator: "/"))
+    }
+
     static func destinationDir(_ f: OrgFile, dest: URL) -> URL {
         var d = dest.appendingPathComponent(f.macro, isDirectory: true)
         for c in ([f.mini] + f.sub.split(separator: "/").map(String.init)) where c != ".." && c != "." && !c.isEmpty {

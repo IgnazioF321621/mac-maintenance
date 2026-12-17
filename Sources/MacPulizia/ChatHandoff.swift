@@ -265,6 +265,9 @@ enum ChatHandoff {
                     files[i].sub = Organizer.cleanSub(sc)
                 } else if !keepSub && (files[i].macro != macro || files[i].mini != mini) {
                     files[i].sub = ""
+                } else if keepSub && files[i].sub.isEmpty {
+                    // «2009/x.pdf» → «Sky TV/2009/x.pdf»: le cartelle anno in cui sta già il file restano sotto il nuovo argomento.
+                    files[i].sub = Organizer.yearTail(files[i].rel)
                 }
                 files[i].macro = macro
                 files[i].mini = mini
