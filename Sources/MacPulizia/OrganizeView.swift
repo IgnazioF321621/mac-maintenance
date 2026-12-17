@@ -240,7 +240,7 @@ struct OrganizeView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(busy || org.files.isEmpty)
-                Toggle("Fagli leggere l'inizio di PDF e testi", isOn: $org.includeExcerpt)
+                Toggle("Fagli leggere l'inizio di PDF, testi e scansioni", isOn: $org.includeExcerpt)
                     .font(.caption)
                 Spacer()
                 if org.proposalExists {

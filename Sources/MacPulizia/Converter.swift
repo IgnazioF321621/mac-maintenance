@@ -85,10 +85,11 @@ enum Converter {
         if head.starts(with: Array("%PDF".utf8)) {
             return Item(id: id, url: u, size: size, what: "PDF con un'altra estensione", target: .pdf)
         }
-        // Fax eFax (.efx): intestazione chiusa seguita da normali JPEG, una per pagina.
+        // Fax eFax (.efx): intestazione chiusa seguita da normali JPEG (pagine intere o strisce).
         if let pages = efxPages(u), !pages.isEmpty {
+            let single = pages.count == 1 && pages[0].count == 1
             return Item(id: id, url: u, size: size, what: "Fax eFax" + (pages.count > 1 ? ", \(pages.count) pagine" : ""),
-                        target: pages.count > 1 ? .pdf : .jpeg)
+                        target: single ? .jpeg : .pdf)
         }
         if let src = CGImageSourceCreateWithURL(u as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
            let type = CGImageSourceGetType(src) as String?, CGImageSourceGetCount(src) > 0 {
@@ -147,14 +148,14 @@ enum Converter {
             return (dst, item.size, .pdf)
         }
         if let pages = efxPages(item.url), !pages.isEmpty {
-            if pages.count == 1 {
-                // Una pagina: il JPEG che c'è dentro, così com'è (nessuna perdita di qualità).
+            if pages.count == 1 && pages[0].count == 1 {
+                // Una pagina in un solo JPEG: lo si tiene così com'è (nessuna perdita di qualità).
                 let dst = base.appendingPathExtension("jpg")
-                guard (try? pages[0].write(to: dst)) != nil else { return nil }
+                guard (try? pages[0][0].data.write(to: dst)) != nil else { return nil }
                 return (dst, fileSize(dst), .jpeg)
             }
             let dst = base.appendingPathExtension("pdf")
-            guard writePDF(jpegPages: pages, to: dst) else { return nil }
+            guard writePDF(efxPages: pages, to: dst) else { return nil }
             return (dst, fileSize(dst), .pdf)
         }
         if let src = CGImageSourceCreateWithURL(item.url as CFURL, nil), CGImageSourceGetCount(src) > 0 {
@@ -216,7 +217,8 @@ enum Converter {
     static let efxMagic: [UInt8] = [0xDC, 0xFE, 0x88, 0xBD]
 
     /// Le pagine JPEG contenute in un .efx (o .jfx). nil = non è un fax eFax o non contiene immagini leggibili.
-    static func efxPages(_ u: URL) -> [Data]? {
+    /// Tutte le JPEG contenute nel fax, nell'ordine: possono essere pagine intere o strisce di una pagina.
+    static func efxStrips(_ u: URL) -> [Data]? {
         let ext = u.pathExtension.lowercased()
         let head = firstBytes(u, 4)
         guard head == efxMagic || ext == "efx" || ext == "jfx" else { return nil }
@@ -229,6 +231,50 @@ enum Converter {
             return d
         }
         return pages.isEmpty ? nil : pages
+    }
+
+    struct Strip { let data: Data; let img: CGImage; let w: Double; let h: Double }   // misure in punti
+
+    static func strip(_ d: Data) -> Strip? {
+        guard let provider = CGDataProvider(data: d as CFData),
+              let img = CGImage(jpegDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        let p = CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) } as? [CFString: Any] ?? [:]
+        let dx = max(36, p[kCGImagePropertyDPIWidth] as? Double ?? 72)
+        let dy = max(36, p[kCGImagePropertyDPIHeight] as? Double ?? dx)
+        return Strip(data: d, img: img, w: Double(img.width) * 72 / dx, h: Double(img.height) * 72 / dy)
+    }
+
+    /// Le pagine del fax: eFax spesso salva una pagina come tante strisce JPEG una sotto l'altra.
+    /// Le strisce larghe uguali si impilano finché la pagina arriva a misura A4 (altezza ≈ 1,41 × larghezza).
+    static func efxPages(_ u: URL) -> [[Strip]]? {
+        guard let datas = efxStrips(u) else { return nil }
+        var pages: [[Strip]] = [], cur: [Strip] = [], curH = 0.0
+        for st in datas.compactMap(strip) {
+            if let first = cur.first {
+                let W = first.w
+                let full = st.h / st.w >= 0.9                      // già una pagina intera
+                if abs(st.w - W) > 2 || full || curH >= W * 1.38 || curH + st.h > W * 1.6 {
+                    pages.append(cur); cur = []; curH = 0
+                }
+            }
+            cur.append(st); curH += st.h
+        }
+        if !cur.isEmpty { pages.append(cur) }
+        return pages.isEmpty ? nil : pages
+    }
+
+    /// Una pagina ricomposta come immagine (per l'OCR).
+    static func efxPageImage(_ page: [Strip]) -> CGImage? {
+        guard let first = page.first else { return nil }
+        if page.count == 1 { return first.img }
+        let w = first.img.width, h = page.reduce(0) { $0 + $1.img.height }
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        var y = h
+        for st in page { y -= st.img.height; ctx.draw(st.img, in: CGRect(x: 0, y: y, width: st.img.width, height: st.img.height)) }
+        return ctx.makeImage()
     }
 
     /// I JPEG «di primo livello» dentro un blocco di byte: si seguono i segmenti del JPEG (così le miniature
@@ -281,24 +327,24 @@ enum Converter {
     }
 
     /// Più pagine JPEG in un PDF, senza ricomprimerle. Senza risoluzione indicata, la pagina è larga come un A4.
-    static func writePDF(jpegPages: [Data], to dst: URL) -> Bool {
+    /// Ogni pagina del fax diventa una pagina del PDF; le strisce si mettono una sotto l'altra, senza ricomprimerle.
+    static func writePDF(efxPages pages: [[Strip]], to dst: URL) -> Bool {
         guard let ctx = CGContext(dst as CFURL, mediaBox: nil, nil) else { return false }
-        var pages = 0
-        for d in jpegPages {
-            guard let provider = CGDataProvider(data: d as CFData),
-                  let img = CGImage(jpegDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-            else { continue }
-            let props = CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) } as? [CFString: Any] ?? [:]
-            let dpi = props[kCGImagePropertyDPIWidth] as? Double ?? 72
-            let scale = dpi > 72 ? 72 / dpi : 595 / Double(img.width)
-            var box = CGRect(x: 0, y: 0, width: Double(img.width) * scale, height: Double(img.height) * scale)
+        var count = 0
+        for page in pages {
+            guard let first = page.first else { continue }
+            // Senza risoluzione scritta nel file si porta la larghezza ad A4.
+            let k = first.w == Double(first.img.width) ? 595 / first.w : 1
+            let W = first.w * k, H = page.reduce(0) { $0 + $1.h } * k
+            var box = CGRect(x: 0, y: 0, width: W, height: H)
             ctx.beginPage(mediaBox: &box)
-            ctx.draw(img, in: box)
+            var y = H
+            for st in page { y -= st.h * k; ctx.draw(st.img, in: CGRect(x: 0, y: y, width: st.w * k, height: st.h * k)) }
             ctx.endPage()
-            pages += 1
+            count += 1
         }
         ctx.closePDF()
-        return pages > 0
+        return count > 0
     }
 
     static func writeJPEG(_ src: CGImageSource, to dst: URL) -> Bool {

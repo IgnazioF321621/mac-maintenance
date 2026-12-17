@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ImageIO
+import CoreText
 import UniformTypeIdentifiers
 
 struct PuliziaMacApp: App {
@@ -121,6 +122,7 @@ enum SelfTest {
         previewTest()
         convertTest()
         deepFolderTest()
+        ocrTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -279,6 +281,44 @@ enum SelfTest {
     }
 
     /// Converti: fax TIFF con estensione .efx → PDF, BMP → JPEG, RTF → PDF, formato chiuso segnalato, conversione e ripristino.
+    /// 1.7.2: le scansioni (immagini e PDF senza testo) si leggono col riconoscimento del testo di macOS.
+    static func ocrTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE Scansioni: \(t)"); exit(1) }
+        let root = Safety.home.appendingPathComponent("Documents/ocr-test", isDirectory: true)
+        try? fm.removeItem(at: root)
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let w = 1700, h = 900
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        let font = CTFontCreateWithName("Helvetica" as CFString, 72, nil)
+        for (i, line) in ["Compenso istruttore", "Mese di marzo 2024", "Totale euro 350"].enumerated() {
+            let attr = NSAttributedString(string: line, attributes: [.font: font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0, green: 0, blue: 0, alpha: 1)])
+            ctx.textPosition = CGPoint(x: 80, y: h - 180 - i * 200)
+            CTLineDraw(CTLineCreateWithAttributedString(attr), ctx)
+        }
+        let img = ctx.makeImage()!
+        let jpg = root.appendingPathComponent("scansione compenso.jpg")
+        let d = CGImageDestinationCreateWithURL(jpg as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(d, img, nil)
+        guard CGImageDestinationFinalize(d) else { fail("scrittura JPEG") }
+        let pdf = root.appendingPathComponent("scansione compenso.pdf")
+        var box = CGRect(x: 0, y: 0, width: 595, height: 315)
+        let pc = CGContext(pdf as CFURL, mediaBox: &box, nil)!
+        pc.beginPDFPage(nil); pc.draw(img, in: box); pc.endPDFPage(); pc.closePDF()
+        func ok(_ t: String) -> Bool { let l = t.lowercased(); return l.contains("marzo") && l.contains("2024") && l.contains("compenso") }
+        let plain = Organizer.excerpt(for: jpg)
+        guard plain.isEmpty else { fail("senza OCR l'immagine non va letta") }
+        let tj = Organizer.excerpt(for: jpg, ocr: true)
+        guard ok(tj) else { fail("JPEG letto: «\(tj)»") }
+        let tp = Organizer.excerpt(for: pdf, ocr: true)
+        guard ok(tp) else { fail("PDF scansionato letto: «\(tp)»") }
+        try? fm.removeItem(at: root)
+        print("Scansioni: JPEG «\(tj)» e PDF «\(tp)» letti ok")
+    }
+
     static func convertTest() {
         let fm = FileManager.default
         func fail(_ t: String) -> Never { print("ERRORE Converti: \(t)"); exit(1) }
@@ -322,6 +362,10 @@ enum SelfTest {
         let header = Data(Converter.efxMagic + [0x02, 0, 0, 0] + [UInt8](repeating: 0x11, count: 1970))
         fm.createFile(atPath: root.appendingPathComponent("efax una pagina.efx").path, contents: header + page)
         fm.createFile(atPath: root.appendingPathComponent("efax due pagine.efx").path, contents: header + page + Data([0, 0]) + page)
+        // Pagina salvata a strisce (come gli estratti conto Clarima): 8 strisce = 1 pagina A4, poi 3 strisce della seconda.
+        var striped = header
+        for k in 0..<11 { striped += jpegData(picture(gray: k % 2 == 0, w: 1728, h: 300)) + Data([0]) }
+        fm.createFile(atPath: root.appendingPathComponent("efax a strisce.efx").path, contents: striped)
 
         var found = Converter.find(in: root, recursive: true)
         let byName = { (n: String) in found.items.firstIndex { $0.url.lastPathComponent == n } }
@@ -335,7 +379,12 @@ enum SelfTest {
         if found.items[iE1].target != .jpeg || found.items[iE2].target != .pdf { fail("fax eFax: \(found.items[iE1].what) / \(found.items[iE2].what)") }
         guard let e1 = Converter.prepare(found.items[iE1]), e1.1 == Int64(page.count) else { fail("eFax 1 pagina → JPEG identico") }
         guard let e2 = Converter.prepare(found.items[iE2]), let e2pdf = CGPDFDocument(e2.0 as CFURL), e2pdf.numberOfPages == 2 else { fail("eFax 2 pagine → PDF") }
+        guard let iE3 = byName("efax a strisce.efx"), found.items[iE3].target == .pdf,
+              let e3 = Converter.prepare(found.items[iE3]), let e3pdf = CGPDFDocument(e3.0 as CFURL), e3pdf.numberOfPages == 2,
+              let r1 = e3pdf.page(at: 1)?.getBoxRect(.mediaBox), r1.height / r1.width > 1.3, r1.height / r1.width < 1.5
+        else { fail("eFax a strisce: le 11 strisce devono fare 2 pagine, la prima A4") }
         print("Converti: fax eFax → JPEG \(Fmt.bytes(e1.1)) e PDF di 2 pagine \(Fmt.bytes(e2.1))")
+        print("Converti: eFax a strisce → 2 pagine (prima \(Int(r1.width))×\(Int(r1.height)) pt)")
         for i in [iFax, iBmp] {
             guard let r = Converter.prepare(found.items[i]) else { fail("prova di conversione \(found.items[i].url.lastPathComponent)") }
             found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2

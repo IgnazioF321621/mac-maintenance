@@ -268,16 +268,21 @@ enum Organizer {
 
     static let textExtensions: Set<String> = ["txt", "md", "csv", "json", "html", "xml", "rtf", "yml", "yaml", "log"]
 
-    static func excerpt(for url: URL, maxChars: Int = 300, ext: String? = nil) -> String {
+    /// ocr: legge anche le scansioni (immagini e PDF senza testo) col riconoscimento del testo di macOS.
+    static func excerpt(for url: URL, maxChars: Int = 300, ext: String? = nil, ocr: Bool = false) -> String {
         if Safety.isCloudOnly(url) { return "" }
         let ext = ext ?? url.pathExtension.lowercased()
         var raw = ""
         if ext == "pdf" {
-            raw = PDFDocument(url: url)?.page(at: 0)?.string ?? ""
+            let page = PDFDocument(url: url)?.page(at: 0)
+            raw = page?.string ?? ""
+            if ocr, let page, raw.filter({ $0.isLetter || $0.isNumber }).count < 20 { raw = OCR.text(of: page) }
         } else if textExtensions.contains(ext), let h = try? FileHandle(forReadingFrom: url) {
             defer { try? h.close() }
             let data = (try? h.read(upToCount: 4096)) ?? Data()
             raw = String(decoding: data, as: UTF8.self)
+        } else if ocr, OCR.imageExts.contains(ext) || ext.isEmpty {
+            raw = OCR.text(ofImageAt: url)
         }
         let collapsed = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         return String(collapsed.prefix(maxChars))

@@ -511,7 +511,7 @@ final class OrganizerModel: ObservableObject {
                 for i in working.indices {
                     let name = working[i].name
                     await MainActor.run { [weak self] in self?.progress = "Leggo le prime righe: \(name)" }
-                    working[i].excerpt = Organizer.excerpt(for: working[i].url)
+                    working[i].excerpt = Organizer.excerpt(for: working[i].url, ocr: true)
                 }
             }
             let client = ClaudeClient(apiKey: key)
