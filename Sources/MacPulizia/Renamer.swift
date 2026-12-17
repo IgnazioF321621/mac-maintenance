@@ -409,32 +409,68 @@ enum Renamer {
         return (1990...(Calendar.current.component(.year, from: Date()) + 1)).contains(y) ? d : nil
     }
 
-    /// Calcola i nuovi nomi, evitando doppioni nella stessa cartella (aggiunge « 2», « 3»…).
+    /// «Bolletta 2024-07.pdf», 2 → «Bolletta 2024-07 2.pdf».
+    static func numbered(_ name: String, _ n: Int) -> String {
+        let ext = (name as NSString).pathExtension
+        let base = (name as NSString).deletingPathExtension
+        return ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)"
+    }
+
+    /// Chiave per confrontare i nomi come fa macOS (maiuscole e accenti scritti in modi diversi sono lo stesso nome).
+    static func nameKey(_ n: String) -> String { n.precomposedStringWithCanonicalMapping.lowercased() }
+
+    /// Calcola i nuovi nomi. Se più file della stessa cartella prendono lo stesso nome, li numera tutti
+    /// in ordine di data: « 1», « 2», « 3»… Se il nome è già di un file che resta com'è, si parte da « 2».
     static func assignNames(_ files: inout [RenFile], style: RenameStyle) {
         let fm = FileManager.default
-        var taken: [String: Set<String>] = [:]   // cartella → nomi occupati (minuscolo)
+        var taken: [String: Set<String>] = [:]   // cartella → nomi occupati da file che restano
         let renaming = Set(files.filter { $0.include }.map { $0.url.path.lowercased() })
-        func key(_ n: String) -> String { n.precomposedStringWithCanonicalMapping.lowercased() }
+        var wanted: [Int: String] = [:]
+        var groups: [String: [Int]] = [:]
+        var order: [String] = []
         for i in files.indices {
-            let dir = files[i].url.deletingLastPathComponent()
-            if taken[dir.path] == nil {
-                let existing = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
-                taken[dir.path] = Set(existing.filter { !renaming.contains(dir.appendingPathComponent($0).path.lowercased()) }.map(key))
+            let dir = files[i].url.deletingLastPathComponent().path
+            if taken[dir] == nil {
+                let existing = (try? fm.contentsOfDirectory(atPath: dir)) ?? []
+                taken[dir] = Set(existing.filter { !renaming.contains((dir as NSString).appendingPathComponent($0).lowercased()) }.map(nameKey))
             }
             guard files[i].include else {
-                taken[dir.path]?.insert(key(files[i].name)); files[i].newName = files[i].name; continue
+                taken[dir]?.insert(nameKey(files[i].name)); files[i].newName = files[i].name; continue
             }
-            let wanted = compose(files[i], style: style)
-            var candidate = wanted
-            var n = 2
-            let ext = (wanted as NSString).pathExtension
-            let base = (wanted as NSString).deletingPathExtension
-            while taken[dir.path]?.contains(key(candidate)) == true {
-                candidate = ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)"
+            let w = compose(files[i], style: style)
+            wanted[i] = w
+            let g = dir + "\u{1}" + nameKey(w)
+            if groups[g] == nil { order.append(g) }
+            groups[g, default: []].append(i)
+        }
+        // Prima i file che hanno già il nome giusto (es. «X 1», «X 2» di un giro precedente): tengono il loro.
+        var done = Set<String>()
+        for g in order {
+            guard let idx = groups[g], idx.count == 1, let i = idx.first, let w = wanted[i],
+                  nameKey(w) == nameKey(files[i].name) else { continue }
+            taken[files[i].url.deletingLastPathComponent().path]?.insert(nameKey(w))
+            files[i].newName = w
+            done.insert(g)
+        }
+        for g in order where !done.contains(g) {
+            guard let idx = groups[g], let first = idx.first, let w = wanted[first] else { continue }
+            let dir = files[first].url.deletingLastPathComponent().path
+            let sorted = idx.sorted {
+                (files[$0].date ?? .distantFuture, files[$0].name) < (files[$1].date ?? .distantFuture, files[$1].name)
+            }
+            // Occupato da un file che resta, o c'è già una serie «X 1», «X 2»: si continua la numerazione.
+            let clash = taken[dir]?.contains(nameKey(w)) == true || taken[dir]?.contains(nameKey(numbered(w, 1))) == true
+            if sorted.count == 1 && !clash {
+                taken[dir]?.insert(nameKey(w)); files[first].newName = w; continue
+            }
+            var n = clash ? 2 : 1
+            for i in sorted {
+                var c = numbered(w, n)
+                while taken[dir]?.contains(nameKey(c)) == true { n += 1; c = numbered(w, n) }
+                taken[dir]?.insert(nameKey(c))
+                files[i].newName = c
                 n += 1
             }
-            taken[dir.path]?.insert(key(candidate))
-            files[i].newName = candidate
         }
     }
 
@@ -444,9 +480,34 @@ enum Renamer {
         let fm = FileManager.default
         var result = CleanupResult()
         let date = Date()
-        for (i, f) in files.enumerated() {
-            progress(i, f.name)
+        // Scambi di numero (es. «X 2» → «X 1» mentre «X 1» → «X 2»): chi deve prendere un nome ancora occupato
+        // da un altro file di questo giro passa prima da un nome temporaneo, così nessuno prende « (2)».
+        let batch = Set(files.filter { !$0.unchanged }.map { $0.url.path.lowercased() })
+        var parked: [URL: URL] = [:]   // originale → temporaneo
+        for f in files where !f.unchanged {
+            let dest = f.url.deletingLastPathComponent().appendingPathComponent(f.newName).path.lowercased()
+            guard dest != f.url.path.lowercased(), batch.contains(dest) else { continue }
+            let tmp = f.url.deletingLastPathComponent().appendingPathComponent(".neatnik-\(UUID().uuidString)")
+            if (try? fm.moveItem(at: f.url, to: tmp)) != nil { parked[f.url] = tmp }
+        }
+        // Prima chi libera i nomi, poi chi era parcheggiato.
+        let sequence = files.indices.filter { parked[files[$0].url] == nil } + files.indices.filter { parked[files[$0].url] != nil }
+        for (step, i) in sequence.enumerated() {
+            let f = files[i]
+            progress(step, f.name)
             let item = CleanupItem(url: f.url, size: f.size, category: .largeFile, reason: f.newName)
+            if let tmp = parked[f.url] {
+                let dest = Organizer.uniqueDestination(f.url.deletingLastPathComponent(), name: f.newName)
+                do {
+                    try fm.moveItem(at: tmp, to: dest)
+                    result.moved.append(LogEntry(operationID: operationID, date: date, originalPath: f.url.path,
+                                                 trashPath: dest.path, size: f.size, category: "Rinomina"))
+                } catch {
+                    if !fm.fileExists(atPath: f.url.path) { try? fm.moveItem(at: tmp, to: f.url) }
+                    result.failed.append(FailedItem(item: item, reason: error.localizedDescription))
+                }
+                continue
+            }
             guard !f.unchanged else { continue }
             if Safety.isProtected(f.url) || refusal(forRoot: f.url.deletingLastPathComponent()) != nil {
                 result.failed.append(FailedItem(item: item, reason: "Cartella protetta")); continue

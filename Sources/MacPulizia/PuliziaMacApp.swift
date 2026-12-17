@@ -392,15 +392,36 @@ enum SelfTest {
         withDopo.dopo = "Saldo"
         if Renamer.compose(withDopo, style: .enteFirst) != "Contratto affitto 2023-01 saldo.docx" { fail("parola dopo la data") }
         if got["uno.md"] == got["Uno (1).MD"] { fail("due file con lo stesso nome nuovo") }
+        // Stesso nome nuovo: si numerano tutti, « 1» e « 2», non solo il secondo.
+        let unos = Set([got["uno.md"] ?? "", got["Uno (1).MD"] ?? ""])
+        if unos != ["Uno 2023-01 1.md", "Uno 2023-01 2.md"] { fail("numerazione dei nomi uguali: \(unos.sorted())") }
         let r = Renamer.apply(c.files.filter { !$0.unchanged }, operationID: UUID()) { _, _ in }
         if !r.failed.isEmpty { fail("non rinominati: \(r.failed.map { $0.reason })") }
         for e in r.moved where !fm.fileExists(atPath: e.trashPath) { fail("manca \(e.trashPath)") }
+        // Rifacendo la proposta, i file già numerati restano come sono (niente « 1 1» o scambi).
+        var again = Renamer.collect(root: root, recursive: true)
+        Renamer.assignNames(&again.files, style: .enteFirst)
+        for f in again.files where f.name.hasPrefix("Uno 2023-01") && !f.unchanged { fail("\(f.name) cambierebbe in \(f.newName)") }
+        // Scambio: «X 2» deve diventare «X 1» e viceversa, senza « (2)».
+        let swapDir = root.appendingPathComponent("scambio", isDirectory: true)
+        try? fm.createDirectory(at: swapDir, withIntermediateDirectories: true)
+        fm.createFile(atPath: swapDir.appendingPathComponent("a.txt").path, contents: Data("A".utf8))
+        fm.createFile(atPath: swapDir.appendingPathComponent("b.txt").path, contents: Data("B".utf8))
+        var sw = Renamer.collect(root: swapDir, recursive: false)
+        guard sw.files.count == 2 else { fail("scambio: file non raccolti (\(sw.files.count))") }
+        sw.files[0].newName = "b.txt"; sw.files[1].newName = "a.txt"
+        let swapped = Renamer.apply(sw.files, operationID: UUID()) { _, _ in }
+        let after = Set((try? fm.contentsOfDirectory(atPath: swapDir.path)) ?? [])
+        if !swapped.failed.isEmpty || after != ["a.txt", "b.txt"] { fail("scambio di nomi: \(after.sorted())") }
+        let movedContent = try? String(contentsOf: swapDir.appendingPathComponent(sw.files[0].newName), encoding: .utf8)
+        if movedContent != (sw.files[0].name == "a.txt" ? "A" : "B") { fail("scambio: contenuto sbagliato") }
+        try? fm.removeItem(at: swapDir)
         for e in r.moved { if let err = Cleaner.restore(e) { fail("ripristino: \(err)") } }
         for n in names + ["Ginevra - CI Fronte"] where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("non ripristinato \(n)") }
         if Renamer.refusal(forRoot: Safety.home) == nil || Renamer.refusal(forRoot: URL(fileURLWithPath: "/Applications")) == nil
             || Renamer.refusal(forRoot: Safety.home.appendingPathComponent("Library/Mobile Documents")) == nil { fail("cartelle protette") }
         try? fm.removeItem(at: root)
-        print("Rinomina ok: \(r.moved.count) file rinominati e ripristinati")
+        print("Rinomina ok: \(r.moved.count) file rinominati e ripristinati, nomi uguali numerati 1, 2, scambio ok")
     }
 
     /// Archivio unico: raccolta dalle tre cartelle, file simili, proposta v2, spostamento in Documenti e ripristino.
