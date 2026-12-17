@@ -17,6 +17,10 @@ final class OrganizerModel: ObservableObject {
     @Published var recentDays: Int = UserDefaults.standard.object(forKey: "organizza.giorniRecenti") as? Int ?? 3 {
         didSet { UserDefaults.standard.set(recentDays, forKey: "organizza.giorniRecenti") }
     }
+    /// Cartelle profonde: le sottocartelle sotto mini (anni, mesi…) restano com'erano quando il file cambia argomento.
+    @Published var keepSubfolders: Bool = UserDefaults.standard.object(forKey: "organizza.sottocartelle") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(keepSubfolders, forKey: "organizza.sottocartelle") }
+    }
     /// Riordino + Rinomina insieme.
     @Published var alsoRename: Bool = UserDefaults.standard.bool(forKey: "organizza.rinomina") {
         didSet {
@@ -239,6 +243,9 @@ final class OrganizerModel: ObservableObject {
     /// C'è già una proposta di Claude per questa cartella (scritta prima)?
     var proposalExists: Bool { FileManager.default.fileExists(atPath: target.proposalURL.path) }
 
+    /// Ci sono file in sottocartelle sotto mini (cartelle profonde)?
+    var hasSubfolders: Bool { files.contains { !$0.sub.isEmpty } }
+
     var busy: Bool { [.collecting, .asking, .applying].contains(phase) || naming }
 
     // MARK: 1. Raccolta e regole locali
@@ -360,7 +367,7 @@ final class OrganizerModel: ObservableObject {
         for i in files.indices where set.contains(files[i].id) {
             files[i].macro = m
             files[i].mini = n
-            files[i].sub = ""
+            if !keepSubfolders { files[i].sub = "" }
             files[i].manual = true
             files[i].rule = nil
             // Un file di una cartella «intera» spostato a mano esce dalla cartella e va per conto suo.
@@ -465,7 +472,7 @@ final class OrganizerModel: ObservableObject {
                                                r.mini.isEmpty ? "" : Organizer.cleanTopic(r.mini, fallback: "Vari"), topics)
             files[i].macro = m
             files[i].mini = n
-            files[i].sub = ""
+            if !keepSubfolders { files[i].sub = "" }
             files[i].rule = r.contiene
             if alsoRename, var parts = files[i].ren, !files[i].nameEdited {
                 if !r.ente.isEmpty { parts.ente = Renamer.clean(r.ente) }
@@ -556,10 +563,11 @@ final class OrganizerModel: ObservableObject {
     func exportForChat() {
         let snapshot = files, t = target, withExcerpt = includeExcerpt, groups = similar, folders = dirs
         let names = alsoRename, activeRules = rulesActive ? rules : []
+        let truncated = tooMany, keepSub = keepSubfolders
         progress = "Preparo l'elenco per Claude…"
         Task.detached(priority: .userInitiated) {
             let r = ChatHandoff.export(files: snapshot, target: t, withExcerpt: withExcerpt, similar: groups, dirs: folders,
-                                       rename: names, rules: activeRules)
+                                       rename: names, rules: activeRules, truncated: truncated, keepSub: keepSub)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.progress = ""
@@ -576,7 +584,8 @@ final class OrganizerModel: ObservableObject {
 
     func importFromChat() {
         let t = target
-        let r = ChatHandoff.importProposal(from: t.proposalURL, into: &files, similar: &similar, dirs: &dirs, target: t)
+        let r = ChatHandoff.importProposal(from: t.proposalURL, into: &files, similar: &similar, dirs: &dirs, target: t,
+                                           keepSub: keepSubfolders)
         switch r {
         case .success(let res):
             claudeUsed = res.applied > 0
