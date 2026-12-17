@@ -416,6 +416,19 @@ enum SelfTest {
         let movedContent = try? String(contentsOf: swapDir.appendingPathComponent(sw.files[0].newName), encoding: .utf8)
         if movedContent != (sw.files[0].name == "a.txt" ? "A" : "B") { fail("scambio: contenuto sbagliato") }
         try? fm.removeItem(at: swapDir)
+        // «X» accanto a «X 2» (vecchia numerazione): il primo diventa «X 1», il secondo resta.
+        let pairDir = root.appendingPathComponent("coppia", isDirectory: true)
+        try? fm.createDirectory(at: pairDir, withIntermediateDirectories: true)
+        for n in ["Nota 2023-01.md", "Nota 2023-01 2.md"] {
+            fm.createFile(atPath: pairDir.appendingPathComponent(n).path, contents: Data(n.utf8))
+        }
+        var pair = Renamer.collect(root: pairDir, recursive: false)
+        Renamer.assignNames(&pair.files, style: .enteFirst)
+        let pairNames = Dictionary(uniqueKeysWithValues: pair.files.map { ($0.name, $0.newName) })
+        if pairNames["Nota 2023-01.md"] != "Nota 2023-01 1.md" || pairNames["Nota 2023-01 2.md"] != "Nota 2023-01 2.md" {
+            fail("coppia X / X 2: \(pairNames)")
+        }
+        try? fm.removeItem(at: pairDir)
         for e in r.moved { if let err = Cleaner.restore(e) { fail("ripristino: \(err)") } }
         for n in names + ["Ginevra - CI Fronte"] where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("non ripristinato \(n)") }
         if Renamer.refusal(forRoot: Safety.home) == nil || Renamer.refusal(forRoot: URL(fileURLWithPath: "/Applications")) == nil

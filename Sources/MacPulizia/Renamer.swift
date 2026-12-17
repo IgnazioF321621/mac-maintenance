@@ -443,12 +443,25 @@ enum Renamer {
             if groups[g] == nil { order.append(g) }
             groups[g, default: []].append(i)
         }
+        // Nomi già presenti per cartella (chi resta + chi ha già il nome giusto), per riconoscere le serie «X 1», «X 2».
+        var present = taken
+        for g in order {
+            guard let idx = groups[g], idx.count == 1, let i = idx.first, let w = wanted[i],
+                  nameKey(w) == nameKey(files[i].name) else { continue }
+            present[files[i].url.deletingLastPathComponent().path, default: []].insert(nameKey(w))
+        }
+        func series(_ dir: String, _ w: String) -> Bool {
+            present[dir]?.contains(nameKey(numbered(w, 1))) == true || present[dir]?.contains(nameKey(numbered(w, 2))) == true
+        }
         // Prima i file che hanno già il nome giusto (es. «X 1», «X 2» di un giro precedente): tengono il loro.
+        // Un «X» senza numero accanto a «X 2» invece diventa «X 1».
         var done = Set<String>()
         for g in order {
             guard let idx = groups[g], idx.count == 1, let i = idx.first, let w = wanted[i],
                   nameKey(w) == nameKey(files[i].name) else { continue }
-            taken[files[i].url.deletingLastPathComponent().path]?.insert(nameKey(w))
+            let dir = files[i].url.deletingLastPathComponent().path
+            if series(dir, w) { continue }
+            taken[dir]?.insert(nameKey(w))
             files[i].newName = w
             done.insert(g)
         }
@@ -458,9 +471,9 @@ enum Renamer {
             let sorted = idx.sorted {
                 (files[$0].date ?? .distantFuture, files[$0].name) < (files[$1].date ?? .distantFuture, files[$1].name)
             }
-            // Occupato da un file che resta, o c'è già una serie «X 1», «X 2»: si continua la numerazione.
-            let clash = taken[dir]?.contains(nameKey(w)) == true || taken[dir]?.contains(nameKey(numbered(w, 1))) == true
-            if sorted.count == 1 && !clash {
+            // Il nome senza numero è di un file che resta com'è: lui vale come «1», gli altri partono da «2».
+            let clash = taken[dir]?.contains(nameKey(w)) == true
+            if sorted.count == 1 && !clash && !series(dir, w) {
                 taken[dir]?.insert(nameKey(w)); files[first].newName = w; continue
             }
             var n = clash ? 2 : 1
