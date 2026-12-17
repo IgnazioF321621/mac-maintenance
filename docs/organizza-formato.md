@@ -30,7 +30,7 @@ Ci sono due modalità:
       "tipo": "Documenti",
       "dimensione": 120344,
       "modificato": "2026-03",
-      "estratto": "prime ~300 lettere del testo (facoltativo)",
+      "estratto": "prime ~300 lettere del testo, anche delle scansioni lette con l'OCR di macOS (facoltativo)",
       "propostaLocale": "Casa / Bollette"
     }
   ],
@@ -112,7 +112,7 @@ Ci sono due modalità:
       "tipo": "Documenti",
       "dimensione": 120344,
       "modificato": "2026-03",
-      "estratto": "prime ~300 lettere del testo (facoltativo)",
+      "estratto": "prime ~300 lettere del testo, anche delle scansioni lette con l'OCR di macOS (facoltativo)",
       "propostaLocale": "Amministrazione / Fatture"
     }
   ]

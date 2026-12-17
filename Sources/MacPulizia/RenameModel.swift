@@ -194,7 +194,7 @@ final class RenameModel: ObservableObject {
                                 file: snapshot.map { f in
                                     InvFile(percorso: f.rel, nome: f.name, tipo: f.kind,
                                             data: f.date.map { Renamer.dayFormat.string(from: $0) }, fonteData: f.dateSource,
-                                            estratto: withExcerpt ? Organizer.excerpt(for: f.url, ext: f.ext) : nil, propostaLocale: f.desc, enteLocale: f.ente, dopoLocale: f.dopo)
+                                            estratto: withExcerpt ? Organizer.excerpt(for: f.url, ext: f.ext, ocr: true) : nil, propostaLocale: f.desc, enteLocale: f.ente, dopoLocale: f.dopo)
                                 })
             var err: String?
             do {

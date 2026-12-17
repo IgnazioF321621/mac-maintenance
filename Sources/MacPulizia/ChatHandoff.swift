@@ -177,7 +177,7 @@ enum ChatHandoff {
                 file: listed.map { f in
                     InventoryFile(percorso: target.byPath ? f.display : nil, nome: f.name, tipo: f.kind, dimensione: f.size,
                                   modificato: f.modified.map { $0.formatted(.iso8601.year().month()) },
-                                  estratto: withExcerpt ? Organizer.excerpt(for: f.url) : nil,
+                                  estratto: withExcerpt ? Organizer.excerpt(for: f.url, ocr: true) : nil,
                                   propostaLocale: "\(f.macro) / \(f.mini)",
                                   nomeLocale: rename && f.ren != nil ? f.targetName : nil,
                                   regola: f.rule,

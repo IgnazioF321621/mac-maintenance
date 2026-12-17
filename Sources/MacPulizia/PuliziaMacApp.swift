@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ImageIO
+import CoreText
 import UniformTypeIdentifiers
 
 struct PuliziaMacApp: App {
@@ -121,6 +122,7 @@ enum SelfTest {
         previewTest()
         convertTest()
         deepFolderTest()
+        ocrTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -279,6 +281,44 @@ enum SelfTest {
     }
 
     /// Converti: fax TIFF con estensione .efx → PDF, BMP → JPEG, RTF → PDF, formato chiuso segnalato, conversione e ripristino.
+    /// 1.7.2: le scansioni (immagini e PDF senza testo) si leggono col riconoscimento del testo di macOS.
+    static func ocrTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE Scansioni: \(t)"); exit(1) }
+        let root = Safety.home.appendingPathComponent("Documents/ocr-test", isDirectory: true)
+        try? fm.removeItem(at: root)
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let w = 1700, h = 900
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        let font = CTFontCreateWithName("Helvetica" as CFString, 72, nil)
+        for (i, line) in ["Compenso istruttore", "Mese di marzo 2024", "Totale euro 350"].enumerated() {
+            let attr = NSAttributedString(string: line, attributes: [.font: font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0, green: 0, blue: 0, alpha: 1)])
+            ctx.textPosition = CGPoint(x: 80, y: h - 180 - i * 200)
+            CTLineDraw(CTLineCreateWithAttributedString(attr), ctx)
+        }
+        let img = ctx.makeImage()!
+        let jpg = root.appendingPathComponent("scansione compenso.jpg")
+        let d = CGImageDestinationCreateWithURL(jpg as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(d, img, nil)
+        guard CGImageDestinationFinalize(d) else { fail("scrittura JPEG") }
+        let pdf = root.appendingPathComponent("scansione compenso.pdf")
+        var box = CGRect(x: 0, y: 0, width: 595, height: 315)
+        let pc = CGContext(pdf as CFURL, mediaBox: &box, nil)!
+        pc.beginPDFPage(nil); pc.draw(img, in: box); pc.endPDFPage(); pc.closePDF()
+        func ok(_ t: String) -> Bool { let l = t.lowercased(); return l.contains("marzo") && l.contains("2024") && l.contains("compenso") }
+        let plain = Organizer.excerpt(for: jpg)
+        guard plain.isEmpty else { fail("senza OCR l'immagine non va letta") }
+        let tj = Organizer.excerpt(for: jpg, ocr: true)
+        guard ok(tj) else { fail("JPEG letto: «\(tj)»") }
+        let tp = Organizer.excerpt(for: pdf, ocr: true)
+        guard ok(tp) else { fail("PDF scansionato letto: «\(tp)»") }
+        try? fm.removeItem(at: root)
+        print("Scansioni: JPEG «\(tj)» e PDF «\(tp)» letti ok")
+    }
+
     static func convertTest() {
         let fm = FileManager.default
         func fail(_ t: String) -> Never { print("ERRORE Converti: \(t)"); exit(1) }

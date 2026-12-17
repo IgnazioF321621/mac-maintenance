@@ -109,7 +109,7 @@ struct RenameView: View {
             Label("Nomi più precisi con Claude in chat (gratis, con il tuo abbonamento)", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
             Text("1. Clicca «Esporta per Claude».\n2. Nella chat del progetto scrivi: «Ho esportato l'elenco da rinominare, preparami i nomi».\n3. Quando Claude ha finito, clicca «Importa i nomi di Claude» e controlla l'anteprima.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
-            Toggle("Includi le prime righe dei PDF e dei file di testo (più preciso)", isOn: $ren.includeExcerpt)
+            Toggle("Includi le prime righe di PDF, testi e scansioni (più preciso)", isOn: $ren.includeExcerpt)
             HStack {
                 Button { ren.exportForChat() } label: { Label("Esporta per Claude", systemImage: "square.and.arrow.up") }
                     .disabled(ren.busy)
