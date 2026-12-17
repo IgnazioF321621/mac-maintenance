@@ -310,6 +310,18 @@ enum SelfTest {
         fm.createFile(atPath: root.appendingPathComponent("chiuso.efx").path, contents: Data([0x45, 0x46, 0x58, 0x00] + [UInt8](repeating: 7, count: 400)))
         try? #"{\rtf1\ansi{\fonttbl\f0 Helvetica;}\f0\fs24 Lettera di prova.\par Seconda riga.}"#.write(to: root.appendingPathComponent("lettera.rtf"), atomically: true, encoding: .utf8)
         fm.createFile(atPath: root.appendingPathComponent("foto.jpg").path, contents: Data("non interessa".utf8))
+        // Fax eFax veri: intestazione chiusa (dc fe 88 bd…) seguita dai JPEG delle pagine.
+        func jpegData(_ img: CGImage) -> Data {
+            let m = NSMutableData()
+            let dd = CGImageDestinationCreateWithData(m as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)!
+            CGImageDestinationAddImage(dd, img, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+            _ = CGImageDestinationFinalize(dd)
+            return m as Data
+        }
+        let page = jpegData(picture(gray: false, w: 1253, h: 1744))
+        let header = Data(Converter.efxMagic + [0x02, 0, 0, 0] + [UInt8](repeating: 0x11, count: 1970))
+        fm.createFile(atPath: root.appendingPathComponent("efax una pagina.efx").path, contents: header + page)
+        fm.createFile(atPath: root.appendingPathComponent("efax due pagine.efx").path, contents: header + page + Data([0, 0]) + page)
 
         var found = Converter.find(in: root, recursive: true)
         let byName = { (n: String) in found.items.firstIndex { $0.url.lastPathComponent == n } }
@@ -319,6 +331,11 @@ enum SelfTest {
         if found.items[iFax].target != .pdf { fail("il fax .efx (TIFF) deve diventare PDF: \(found.items[iFax].what)") }
         if found.items[iBmp].target != .jpeg { fail("la BMP deve diventare JPEG") }
         if found.items[iClosed].target != nil || found.items[iClosed].why.isEmpty { fail("il formato chiuso va solo segnalato") }
+        guard let iE1 = byName("efax una pagina.efx"), let iE2 = byName("efax due pagine.efx") else { fail("fax eFax non trovati") }
+        if found.items[iE1].target != .jpeg || found.items[iE2].target != .pdf { fail("fax eFax: \(found.items[iE1].what) / \(found.items[iE2].what)") }
+        guard let e1 = Converter.prepare(found.items[iE1]), e1.1 == Int64(page.count) else { fail("eFax 1 pagina → JPEG identico") }
+        guard let e2 = Converter.prepare(found.items[iE2]), let e2pdf = CGPDFDocument(e2.0 as CFURL), e2pdf.numberOfPages == 2 else { fail("eFax 2 pagine → PDF") }
+        print("Converti: fax eFax → JPEG \(Fmt.bytes(e1.1)) e PDF di 2 pagine \(Fmt.bytes(e2.1))")
         for i in [iFax, iBmp] {
             guard let r = Converter.prepare(found.items[i]) else { fail("prova di conversione \(found.items[i].url.lastPathComponent)") }
             found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2
