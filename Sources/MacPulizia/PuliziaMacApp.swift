@@ -405,8 +405,10 @@ enum SelfTest {
         // Scambio: «X 2» deve diventare «X 1» e viceversa, senza « (2)».
         let swapDir = root.appendingPathComponent("scambio", isDirectory: true)
         try? fm.createDirectory(at: swapDir, withIntermediateDirectories: true)
-        fm.createFile(atPath: swapDir.appendingPathComponent("a.txt").path, contents: Data("A".utf8))
-        fm.createFile(atPath: swapDir.appendingPathComponent("b.txt").path, contents: Data("B".utf8))
+        for (n, t) in [("a.txt", "A"), ("b.txt", "B")] {
+            fm.createFile(atPath: swapDir.appendingPathComponent(n).path, contents: Data(t.utf8))
+            try? fm.setAttributes([.modificationDate: old, .creationDate: old], ofItemAtPath: swapDir.appendingPathComponent(n).path)
+        }
         var sw = Renamer.collect(root: swapDir, recursive: false)
         guard sw.files.count == 2 else { fail("scambio: file non raccolti (\(sw.files.count))") }
         sw.files[0].newName = "b.txt"; sw.files[1].newName = "a.txt"
@@ -421,6 +423,7 @@ enum SelfTest {
         try? fm.createDirectory(at: pairDir, withIntermediateDirectories: true)
         for n in ["Nota 2023-01.md", "Nota 2023-01 2.md"] {
             fm.createFile(atPath: pairDir.appendingPathComponent(n).path, contents: Data(n.utf8))
+            try? fm.setAttributes([.modificationDate: old, .creationDate: old], ofItemAtPath: pairDir.appendingPathComponent(n).path)
         }
         var pair = Renamer.collect(root: pairDir, recursive: false)
         Renamer.assignNames(&pair.files, style: .enteFirst)
