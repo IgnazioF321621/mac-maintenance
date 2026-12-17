@@ -266,6 +266,13 @@ enum SelfTest {
         let d1 = Organizer.destinationDir(c.files[1], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
         if d0 != "Banca/Assegni/Emessi/2008/05_mag" { fail("sottocartelle perse: \(d0)") }
         if d1 != "Banca/Assegni/2009/01" { fail("sottocartella di Claude: \(d1)") }
+        // Mini vuoto = direttamente nella macro: niente «Vari» o cartelle doppie dentro l'anno.
+        let prop2 = #"{"versione":2,"cartella":"profonda-test","assegnazioni":[{"percorso":"Pagamenti/AssegniBancari/Emessi/2008/05_mag/assegno 12.pdf","macro":"Atleti","mini":"","sottocartella":"2008"}]}"#
+        try? prop2.write(to: t.proposalURL, atomically: true, encoding: .utf8)
+        guard case .success = ChatHandoff.importProposal(from: t.proposalURL, into: &c.files, similar: &noGroups, dirs: &noDirs,
+                                                         target: t, keepSub: true) else { fail("importazione mini vuoto") }
+        let d2 = Organizer.destinationDir(c.files[0], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
+        if d2 != "Atleti/2008" { fail("mini vuoto: \(d2)") }
         try? fm.removeItem(at: t.proposalURL)
         try? fm.removeItem(at: root)
         print("Cartelle profonde: anni e mesi mantenuti (\(d0)), sottocartella di Claude ripulita (\(d1)) ok")

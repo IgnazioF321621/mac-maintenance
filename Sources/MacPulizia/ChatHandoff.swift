@@ -256,7 +256,8 @@ enum ChatHandoff {
         for a in p.assegnazioni {
             guard let i = find(percorso: a.percorso, nome: a.nome) else { r.unknown.append(a.percorso ?? a.nome ?? "?"); continue }
             var macro = Organizer.cleanTopic(a.macro, fallback: "Da smistare")
-            var mini = Organizer.cleanTopic(a.mini, fallback: "Vari")
+            // Mini vuoto = il file va direttamente nella macro (es. «Atleti/2024», senza un altro «Atleti» o «Vari» dentro).
+            var mini = a.mini.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : Organizer.cleanTopic(a.mini, fallback: "Vari")
             (macro, mini) = Archive.matchExisting(macro, mini, topics)
             // Un file che hai spostato a mano resta dove l'hai messo.
             if !files[i].manual {
