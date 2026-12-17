@@ -81,6 +81,8 @@ struct RenParts {
 }
 
 enum Organizer {
+    /// Massimo di file per un riordino (cartella scelta con le sottocartelle).
+    static let maxFiles = 8000
     static let skipExtensions: Set<String> = ["crdownload", "part", "download", "tmp", "partial", "opdownload"]
     static let skipNames: Set<String> = [".DS_Store", ".localized", "Icon\r"]
 
@@ -174,7 +176,7 @@ enum Organizer {
                 if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
                 if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue }
                 if isRecent(v, days: keepRecentDays) { out.skippedRecent += 1; continue }
-                if out.files.count >= Renamer.maxFiles { out.tooMany = true; return out }
+                if out.files.count >= maxFiles { out.tooMany = true; return out }
                 let path = url.standardizedFileURL.path
                 let rel = path.hasPrefix(rootPath + "/") ? String(path.dropFirst(rootPath.count + 1)) : url.lastPathComponent
                 let comps = rel.split(separator: "/").map(String.init)
@@ -317,6 +319,12 @@ enum Organizer {
     }
 
     /// <dest>/<macro>/<mini>/<sub…> (mini vuoto = direttamente nella macro).
+    /// "2008/05_mag" ripulito: niente "..", niente ":" e parti vuote tolte.
+    static func cleanSub(_ s: String) -> String {
+        s.split(separator: "/").map { cleanTopic(String($0), fallback: "") }
+            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }.joined(separator: "/")
+    }
+
     static func destinationDir(_ f: OrgFile, dest: URL) -> URL {
         var d = dest.appendingPathComponent(f.macro, isDirectory: true)
         for c in ([f.mini] + f.sub.split(separator: "/").map(String.init)) where c != ".." && c != "." && !c.isEmpty {

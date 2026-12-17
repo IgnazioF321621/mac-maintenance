@@ -77,6 +77,10 @@ enum ChatHandoff {
     { "versione": 2, "cartella": "<nome della cartella>", "assegnazioni": [ { "percorso": "<percorso esatto>", "macro": "…", "mini": "…" } ] }
     Le cartelle per argomento si creano in "destinazione". Riusa gli "argomentiEsistenti".
     Se un file è già nella cartella giusta, rimetti la sua macro e mini attuali.
+    CARTELLE PROFONDE: "sottocartella" nell'inventario è dove sta il file sotto mini (es. "Emessi/2008/05_mag").
+    Con "mantieniSottocartelle": true l'app la conserva anche se cambi macro/mini: non appiattire anni e mesi.
+    Per cambiarla scrivi "sottocartella" nell'assegnazione (es. "2008/05", "" = direttamente in mini).
+    "troncato": true = l'elenco non contiene tutti i file della cartella: dillo a Ignazio.
 
     UNA SOLA CARTELLA (inventario-download.json ecc., "versione": 1)
     { "versione": 1, "cartella": "Download", "assegnazioni": [ { "nome": "<nome esatto>", "macro": "Lavoro", "mini": "Clienti Rossi" } ] }
@@ -103,6 +107,8 @@ enum ChatHandoff {
         let propostaLocale: String
         var nomeLocale: String? = nil
         var regola: String? = nil
+        /// Le cartelle sotto macro/mini dove sta ora il file (es. "Emessi/2008/05_mag"), se ce ne sono.
+        var sottocartella: String? = nil
     }
     struct FolderEntry: Codable {
         let percorso: String
@@ -130,10 +136,16 @@ enum ChatHandoff {
         var rinomina: Bool? = nil
         var regolaNomi: String? = nil
         var regole: [String]? = nil
+        /// L'elenco è stato tagliato: la cartella ha più file di quelli elencati.
+        var troncato: Bool? = nil
+        /// Le sottocartelle sotto mini (anni, mesi…) restano com'erano, salvo "sottocartella" nella proposta.
+        var mantieniSottocartelle: Bool? = nil
     }
     struct Assignment: Codable {
         let nome: String?; let percorso: String?; let macro: String; let mini: String
         var descrizione: String? = nil; var ente: String? = nil; var data: String? = nil; var dopo: String? = nil
+        /// Facoltativo: cartelle sotto mini (es. "2008/05_mag"). "" = direttamente in mini.
+        var sottocartella: String? = nil
     }
     struct Proposal: Codable { let versione: Int?; let cartella: String?; let assegnazioni: [Assignment]; let simili: [SimilarEntry]?; let cartelle: [FolderAssignment]? }
 
@@ -146,7 +158,8 @@ enum ChatHandoff {
     }
 
     static func export(files: [OrgFile], target: HandoffTarget, withExcerpt: Bool, similar: [SimilarGroup] = [],
-                       dirs: [OrgDir] = [], rename: Bool = false, rules: [OrgRule] = []) -> Result<URL, HandoffError> {
+                       dirs: [OrgDir] = [], rename: Bool = false, rules: [OrgRule] = [],
+                       truncated: Bool = false, keepSub: Bool = false) -> Result<URL, HandoffError> {
         let fm = FileManager.default
         let unified = target.unified
         do {
@@ -167,8 +180,11 @@ enum ChatHandoff {
                                   estratto: withExcerpt ? Organizer.excerpt(for: f.url) : nil,
                                   propostaLocale: "\(f.macro) / \(f.mini)",
                                   nomeLocale: rename && f.ren != nil ? f.targetName : nil,
-                                  regola: f.rule)
+                                  regola: f.rule,
+                                  sottocartella: f.sub.isEmpty ? nil : f.sub)
                 })
+            if truncated { inv.troncato = true }
+            if keepSub && files.contains(where: { !$0.sub.isEmpty }) { inv.mantieniSottocartelle = true }
             inv.destinazione = target.destination.path
             inv.argomentiEsistenti = target.existingTopics
             if !target.unified && target.byPath { inv.modalita = "cartella-scelta" }
@@ -211,7 +227,7 @@ enum ChatHandoff {
     }
 
     static func importProposal(from url: URL, into files: inout [OrgFile], similar: inout [SimilarGroup],
-                               dirs: inout [OrgDir], target: HandoffTarget) -> Result<ImportResult, HandoffError> {
+                               dirs: inout [OrgDir], target: HandoffTarget, keepSub: Bool = false) -> Result<ImportResult, HandoffError> {
         let unified = target.unified
         guard let data = try? Data(contentsOf: url) else {
             return .failure(HandoffError("Non trovo la proposta di Claude (\(url.lastPathComponent)). Chiedi a Claude di scriverla nella cartella PuliziaMac/organizza."))
@@ -240,11 +256,16 @@ enum ChatHandoff {
         for a in p.assegnazioni {
             guard let i = find(percorso: a.percorso, nome: a.nome) else { r.unknown.append(a.percorso ?? a.nome ?? "?"); continue }
             var macro = Organizer.cleanTopic(a.macro, fallback: "Da smistare")
-            var mini = Organizer.cleanTopic(a.mini, fallback: "Vari")
+            // Mini vuoto = il file va direttamente nella macro (es. «Atleti/2024», senza un altro «Atleti» o «Vari» dentro).
+            var mini = a.mini.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : Organizer.cleanTopic(a.mini, fallback: "Vari")
             (macro, mini) = Archive.matchExisting(macro, mini, topics)
             // Un file che hai spostato a mano resta dove l'hai messo.
             if !files[i].manual {
-                if files[i].macro != macro || files[i].mini != mini { files[i].sub = "" }
+                if let sc = a.sottocartella {
+                    files[i].sub = Organizer.cleanSub(sc)
+                } else if !keepSub && (files[i].macro != macro || files[i].mini != mini) {
+                    files[i].sub = ""
+                }
                 files[i].macro = macro
                 files[i].mini = mini
                 files[i].byClaude = true

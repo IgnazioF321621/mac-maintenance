@@ -120,6 +120,7 @@ enum SelfTest {
         mergeTest()
         previewTest()
         convertTest()
+        deepFolderTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -236,6 +237,47 @@ enum SelfTest {
     }
 
     /// Unisci cartelle doppie: mappa, proposta, controlli, unione senza sovrascrivere, Cestino e ripristino.
+    /// Cartelle profonde: le sottocartelle (anni, mesi) restano quando Claude cambia macro/mini.
+    static func deepFolderTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE cartelle profonde: \(t)"); exit(1) }
+        let root = Safety.home.appendingPathComponent("Documents/profonda-test", isDirectory: true)
+        try? fm.removeItem(at: root)
+        let old = Date(timeIntervalSince1970: 1_673_308_800)
+        for rel in ["Pagamenti/AssegniBancari/Emessi/2008/05_mag/assegno 12.pdf", "Pagamenti/AssegniBancari/Emessi/2009/01_gen/assegno 13.pdf"] {
+            let u = root.appendingPathComponent(rel)
+            try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            fm.createFile(atPath: u.path, contents: Data(rel.utf8))
+            try? fm.setAttributes([.modificationDate: old], ofItemAtPath: u.path)
+        }
+        var c = Organizer.collectCustom(root: root, recursive: true, inside: true)
+        guard c.files.count == 2, c.files.allSatisfy({ $0.macro == "Pagamenti" && $0.mini == "AssegniBancari" && $0.sub.hasPrefix("Emessi/") }) else {
+            fail("raccolta: \(c.files.map { "\($0.macro)|\($0.mini)|\($0.sub)" })")
+        }
+        let t = HandoffTarget.custom(root, destination: root)
+        try? fm.createDirectory(at: ChatHandoff.folder, withIntermediateDirectories: true)
+        let prop = #"{"versione":2,"cartella":"profonda-test","assegnazioni":[{"percorso":"Pagamenti/AssegniBancari/Emessi/2008/05_mag/assegno 12.pdf","macro":"Banca","mini":"Assegni"},{"percorso":"Pagamenti/AssegniBancari/Emessi/2009/01_gen/assegno 13.pdf","macro":"Banca","mini":"Assegni","sottocartella":"2009/../01"}]}"#
+        try? prop.write(to: t.proposalURL, atomically: true, encoding: .utf8)
+        var noGroups: [SimilarGroup] = []
+        var noDirs: [OrgDir] = []
+        guard case .success = ChatHandoff.importProposal(from: t.proposalURL, into: &c.files, similar: &noGroups, dirs: &noDirs,
+                                                         target: t, keepSub: true) else { fail("importazione") }
+        let d0 = Organizer.destinationDir(c.files[0], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
+        let d1 = Organizer.destinationDir(c.files[1], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
+        if d0 != "Banca/Assegni/Emessi/2008/05_mag" { fail("sottocartelle perse: \(d0)") }
+        if d1 != "Banca/Assegni/2009/01" { fail("sottocartella di Claude: \(d1)") }
+        // Mini vuoto = direttamente nella macro: niente «Vari» o cartelle doppie dentro l'anno.
+        let prop2 = #"{"versione":2,"cartella":"profonda-test","assegnazioni":[{"percorso":"Pagamenti/AssegniBancari/Emessi/2008/05_mag/assegno 12.pdf","macro":"Atleti","mini":"","sottocartella":"2008"}]}"#
+        try? prop2.write(to: t.proposalURL, atomically: true, encoding: .utf8)
+        guard case .success = ChatHandoff.importProposal(from: t.proposalURL, into: &c.files, similar: &noGroups, dirs: &noDirs,
+                                                         target: t, keepSub: true) else { fail("importazione mini vuoto") }
+        let d2 = Organizer.destinationDir(c.files[0], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
+        if d2 != "Atleti/2008" { fail("mini vuoto: \(d2)") }
+        try? fm.removeItem(at: t.proposalURL)
+        try? fm.removeItem(at: root)
+        print("Cartelle profonde: anni e mesi mantenuti (\(d0)), sottocartella di Claude ripulita (\(d1)) ok")
+    }
+
     /// Converti: fax TIFF con estensione .efx → PDF, BMP → JPEG, RTF → PDF, formato chiuso segnalato, conversione e ripristino.
     static func convertTest() {
         let fm = FileManager.default

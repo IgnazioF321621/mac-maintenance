@@ -170,6 +170,19 @@ struct OrganizeView: View {
                     Spacer(minLength: 0)
                     Button("Cambia") { org.reset() }.disabled(busy)
                 }
+                if org.tooMany {
+                    Label("La cartella ha più di \(Organizer.maxFiles) file: ne ho presi solo i primi \(org.files.count). Gli altri restano dove sono. Per riordinarli tutti, scegli una sottocartella alla volta.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                if org.hasSubfolders {
+                    Toggle(isOn: $org.keepSubfolders) {
+                        Text("Tieni le sottocartelle (anni, mesi…) quando un file cambia cartella")
+                    }
+                    .font(.callout)
+                    .help("Esempio: «Pagamenti › Assegni › 2008 › 05_mag» spostato in «Banca › Assegni» diventa «Banca › Assegni › 2008 › 05_mag», invece di finire tutto insieme.")
+                    .disabled(busy)
+                }
             } else {
                 sourceBar
                 optionsBar
@@ -583,10 +596,7 @@ struct OrganizeView: View {
                 Text("Saltati: \(org.skippedCloud) file solo in iCloud, \(org.skippedOther) file in uso, temporanei, di sistema o di progetti.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if org.tooMany {
-                Text("La cartella ha più di \(Renamer.maxFiles) file: ne mostro solo una parte. Scegli una sottocartella più precisa.")
-                    .font(.caption).foregroundStyle(.orange)
-            }
+
             if org.rulesActive && Archive.documentsInICloud {
                 Text("Documenti è sincronizzata con iCloud Drive: i file spostati lì verranno caricati su iCloud e useranno spazio iCloud.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -719,6 +729,10 @@ struct OrganizeView: View {
             FileIcon(url: f.url)
             VStack(alignment: .leading, spacing: 1) {
                 Text(f.display).lineLimit(1).truncationMode(.middle)
+                if !f.sub.isEmpty {
+                    Label("dentro: " + f.sub.replacingOccurrences(of: "/", with: " › "), systemImage: "folder")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
                 if f.renamed || numbered[f.id] != nil {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.turn.down.right")

@@ -184,6 +184,13 @@ Claude risponde con `proposta-cartella.json`:
 
 I file già nella cartella giusta (stessa macro e mini) non vengono toccati.
 
+**Cartelle profonde (1.7)**: ogni file ha `"sottocartella"` se sta più in basso di macro/mini
+(es. `Pagamenti/AssegniBancari/Emessi/2008/05_mag/x.pdf` → macro `Pagamenti`, mini `AssegniBancari`,
+sottocartella `Emessi/2008/05_mag`). Con `"mantieniSottocartelle": true` (opzione «Tieni le sottocartelle», attiva di
+serie) la sottocartella resta anche quando Claude cambia macro/mini. Per cambiarla, l'assegnazione può avere
+`"sottocartella": "2008/05"` (stringa vuota = direttamente in mini).
+`"troncato": true` vuol dire che la cartella ha più di 8000 file e l'elenco ne contiene solo una parte.
+
 ## Riordino + Rinomina insieme (Neatnik 1.1)
 
 Se in Organizza è accesa «Proponi anche il nome nuovo», l'inventario ha `"rinomina": true` e per ogni file
