@@ -86,6 +86,8 @@ struct FileRow: View {
             Spacer()
             Text("modificato \(Fmt.date(file.modified))").font(.caption).foregroundStyle(.secondary)
             Text(Fmt.bytes(file.size)).monospacedDigit().frame(width: 80, alignment: .trailing)
+            PreviewButton(url: file.url)
+            BasketButton(url: file.url)
             RevealButton(url: file.url)
         }
         .padding(.vertical, 2)

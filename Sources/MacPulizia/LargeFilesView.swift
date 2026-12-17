@@ -58,6 +58,7 @@ struct LargeFilesView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Text(Fmt.bytes(f.size)).monospacedDigit().frame(width: 90, alignment: .trailing)
                         Text(Fmt.ago(f.lastActivity)).frame(width: 150, alignment: .leading)
+                        PreviewButton(url: f.url).frame(width: 20)
                         RevealButton(url: f.url).frame(width: 20)
                     }
                     .padding(.vertical, 5)

@@ -116,6 +116,7 @@ enum SelfTest {
         extrasTest()
         organizeExtrasTest()
         mergeTest()
+        previewTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -232,6 +233,25 @@ enum SelfTest {
     }
 
     /// Unisci cartelle doppie: mappa, proposta, controlli, unione senza sovrascrivere, Cestino e ripristino.
+    static func previewTest() {
+        func fail(_ t: String) -> Never { print("ERRORE Anteprima: \(t)"); exit(1) }
+        let kinds: [(String, FileKind)] = [("a.pdf", .pdf), ("b.JPG", .immagini), ("c.heic", .immagini), ("d.mov", .video),
+                                           ("e.docx", .documenti), ("f.txt", .documenti), ("g.mp3", .audio), ("h.zip", .archivi),
+                                           ("i.xyz123", .altro)]
+        for (n, k) in kinds where FileKind.of(URL(fileURLWithPath: "/tmp/" + n)) != k { fail("\(n) non è \(k.label)") }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pt-preview")
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let a = dir.appendingPathComponent("a.txt"), b = dir.appendingPathComponent("b.txt"), c = dir.appendingPathComponent("c.txt")
+        try? "uguale".write(to: a, atomically: true, encoding: .utf8)
+        try? "uguale".write(to: b, atomically: true, encoding: .utf8)
+        try? "ugualE".write(to: c, atomically: true, encoding: .utf8)
+        guard PreviewSheet.sameContent([a, b]).hasPrefix("Contenuto identico") else { fail("copie identiche non riconosciute") }
+        guard PreviewSheet.sameContent([a, c]).hasPrefix("Contenuto diverso") else { fail("file diversi presi per uguali") }
+        try? FileManager.default.removeItem(at: dir)
+        print("Anteprima: tipi di file e confronto del contenuto ok")
+    }
+
     static func mergeTest() {
         let fm = FileManager.default
         func fail(_ t: String) -> Never { print("ERRORE Unisci cartelle: \(t)"); exit(1) }

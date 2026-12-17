@@ -186,6 +186,7 @@ struct SidebarLabel: View {
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @State private var selection: SidebarItem? = .overview
+    @ObservedObject private var preview = PreviewCenter.shared
 
     var body: some View {
         NavigationSplitView {
@@ -199,8 +200,14 @@ struct ContentView: View {
                 }
                 detailView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .sheet(item: $preview.request) { r in
+                        PreviewSheet(request: r) { preview.request = nil }
+                    }
                 if !model.selected.isEmpty {
                     SelectionBar()
+                }
+                if !preview.basket.isEmpty {
+                    CompareBar()
                 }
             }
             .sheet(isPresented: $model.showReview) {
