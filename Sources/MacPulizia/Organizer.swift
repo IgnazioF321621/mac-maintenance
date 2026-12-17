@@ -288,6 +288,18 @@ enum Organizer {
         return String(collapsed.prefix(maxChars))
     }
 
+    /// Gli estratti di tanti file insieme, in parallelo, con l'avanzamento (le scansioni con l'OCR richiedono 1-2 secondi l'una).
+    static func excerpts(_ items: [(URL, String?)], ocr: Bool, progress: ((Int, Int) -> Void)? = nil) -> [String] {
+        final class Box: @unchecked Sendable { var out: [String]; var done = 0; let lock = NSLock(); init(_ n: Int) { out = Array(repeating: "", count: n) } }
+        let n = items.count, box = Box(n)
+        DispatchQueue.concurrentPerform(iterations: n) { i in
+            let e = autoreleasepool { excerpt(for: items[i].0, ext: items[i].1, ocr: ocr) }
+            box.lock.lock(); box.out[i] = e; box.done += 1; let d = box.done; box.lock.unlock()
+            if d % 5 == 0 || d == n { progress?(d, n) }
+        }
+        return box.out
+    }
+
     static func cleanTopic(_ s: String, fallback: String) -> String {
         var t = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
             .replacingOccurrences(of: "\\", with: "-").replacingOccurrences(of: "..", with: ".")

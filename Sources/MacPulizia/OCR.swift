@@ -9,13 +9,15 @@ import PDFKit
 enum OCR {
     /// Estensioni che possono essere scansioni.
     static let imageExts: Set<String> = ["jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "bmp", "gif", "jp2", "efx", "jfx"]
-    static let maxSide: CGFloat = 2500
+    static let maxSide: CGFloat = 2000
 
     static func text(in image: CGImage) -> String {
         let req = VNRecognizeTextRequest()
         req.recognitionLevel = .accurate
         req.usesLanguageCorrection = true
         req.recognitionLanguages = ["it-IT", "en-US"]
+        // Serve solo l'inizio del documento: di una pagina verticale si legge la metà alta (il doppio più veloce).
+        if image.height > image.width { req.regionOfInterest = CGRect(x: 0, y: 0.5, width: 1, height: 0.5) }
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do { try handler.perform([req]) } catch { return "" }
         return (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")

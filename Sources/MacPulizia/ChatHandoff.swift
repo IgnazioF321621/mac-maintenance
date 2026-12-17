@@ -159,7 +159,8 @@ enum ChatHandoff {
 
     static func export(files: [OrgFile], target: HandoffTarget, withExcerpt: Bool, similar: [SimilarGroup] = [],
                        dirs: [OrgDir] = [], rename: Bool = false, rules: [OrgRule] = [],
-                       truncated: Bool = false, keepSub: Bool = false) -> Result<URL, HandoffError> {
+                       truncated: Bool = false, keepSub: Bool = false,
+                       progress: ((Int, Int) -> Void)? = nil) -> Result<URL, HandoffError> {
         let fm = FileManager.default
         let unified = target.unified
         do {
@@ -170,14 +171,15 @@ enum ChatHandoff {
             // I file delle cartelle che si possono solo spostare intere non si elencano uno per uno.
             let wholeOnly = Set(dirs.filter { !$0.splittable }.map { $0.id })
             let listed = files.filter { f in f.dirID.map { !wholeOnly.contains($0) } ?? true }
+            let excerpts = withExcerpt ? Organizer.excerpts(listed.map { ($0.url, nil) }, ocr: true, progress: progress) : []
             var inv = Inventory(
                 versione: target.byPath ? 2 : 1, cartella: target.name, percorso: target.path,
                 creato: iso.string(from: Date()),
                 istruzioni: "Scrivi \(target.proposalURL.lastPathComponent) in questa stessa cartella, nel formato descritto in LEGGIMI-per-Claude.txt.",
-                file: listed.map { f in
+                file: listed.enumerated().map { k, f in
                     InventoryFile(percorso: target.byPath ? f.display : nil, nome: f.name, tipo: f.kind, dimensione: f.size,
                                   modificato: f.modified.map { $0.formatted(.iso8601.year().month()) },
-                                  estratto: withExcerpt ? Organizer.excerpt(for: f.url, ocr: true) : nil,
+                                  estratto: withExcerpt ? excerpts[k] : nil,
                                   propostaLocale: "\(f.macro) / \(f.mini)",
                                   nomeLocale: rename && f.ren != nil ? f.targetName : nil,
                                   regola: f.rule,
