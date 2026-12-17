@@ -101,9 +101,36 @@ final class OrganizerModel: ObservableObject {
     func willChange(_ f: OrgFile) -> Bool {
         f.renamed || f.url.deletingLastPathComponent().standardizedFileURL.path != destinationDir(f).standardizedFileURL.path
     }
+    /// Nomi nuovi numerati: se più file prendono lo stesso nome nella stessa cartella di arrivo,
+    /// diventano « 1», « 2»… in ordine di data (come in Rinomina).
+    func numbering(_ list: [OrgFile]) -> [Int: String] {
+        guard alsoRename else { return [:] }
+        var groups: [String: [OrgFile]] = [:]
+        for f in list where !f.newName.isEmpty {
+            groups[destinationDir(f).standardizedFileURL.path.lowercased() + "\u{1}" + Renamer.nameKey(f.newName), default: []].append(f)
+        }
+        var out: [Int: String] = [:]
+        for g in groups.values where g.count > 1 {
+            let sorted = g.sorted { ($0.ren?.date ?? .distantFuture, $0.name) < ($1.ren?.date ?? .distantFuture, $1.name) }
+            for (k, f) in sorted.enumerated() { out[f.id] = Renamer.numbered(f.newName, k + 1) }
+        }
+        return out
+    }
+
+    /// I numeri da mostrare nell'anteprima.
+    var numberedNames: [Int: String] {
+        let d = discardedIDs
+        return numbering(files.filter { !d.contains($0.id) }.map(effective).filter { $0.include })
+    }
+
     var included: [OrgFile] {
         let d = discardedIDs
-        return files.filter { !d.contains($0.id) }.map(effective).filter { $0.include && willChange($0) }
+        let eff = files.filter { !d.contains($0.id) }.map(effective).filter { $0.include }
+        let nums = numbering(eff)
+        return eff.map { f -> OrgFile in
+            guard let n = nums[f.id] else { return f }
+            var x = f; x.newName = n; return x
+        }.filter { willChange($0) }
     }
     /// File già al loro posto (con il loro nome): non si toccano.
     var alreadyPlaced: Int {

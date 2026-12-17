@@ -616,6 +616,7 @@ struct OrganizeView: View {
             similarSection
         }
 
+        let numbered = org.numberedNames
         ForEach(tree) { node in
             let count = macroCount(node)
             if kinds.isEmpty || node.minis.contains(where: { !visible($0).isEmpty }) {
@@ -637,7 +638,7 @@ struct OrganizeView: View {
                     }
                 }
                 ForEach(shown, id: \.self) { i in
-                    fileRow(i)
+                    fileRow(i, numbered: numbered)
                 }
             }
         }
@@ -707,7 +708,7 @@ struct OrganizeView: View {
         }
     }
 
-    private func fileRow(_ i: Int) -> some View {
+    private func fileRow(_ i: Int, numbered: [Int: String] = [:]) -> some View {
         let f = org.files[i]
         let selected = org.selection.contains(f.id)
         let n = selected ? org.selection.count : 1
@@ -718,10 +719,10 @@ struct OrganizeView: View {
             FileIcon(url: f.url)
             VStack(alignment: .leading, spacing: 1) {
                 Text(f.display).lineLimit(1).truncationMode(.middle)
-                if f.renamed {
+                if f.renamed || numbered[f.id] != nil {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.turn.down.right")
-                        Text(f.newName).lineLimit(1).truncationMode(.middle)
+                        Text(numbered[f.id] ?? f.newName).lineLimit(1).truncationMode(.middle)
                         if f.nameEdited { Text("a mano").foregroundStyle(.secondary) }
                     }
                     .font(.caption)
