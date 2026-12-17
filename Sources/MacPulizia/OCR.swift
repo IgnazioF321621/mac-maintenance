@@ -34,13 +34,8 @@ enum OCR {
     }
 
     static func image(at url: URL) -> CGImage? {
-        let src: CGImageSource?
-        if let first = Converter.efxPages(url)?.first {
-            src = CGImageSourceCreateWithData(first as CFData, nil)
-        } else {
-            src = CGImageSourceCreateWithURL(url as CFURL, nil)
-        }
-        guard let src, CGImageSourceGetCount(src) > 0 else { return nil }
+        if let first = Converter.efxPages(url)?.first { return Converter.efxPageImage(first) }
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(src) > 0 else { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                      kCGImageSourceThumbnailMaxPixelSize: Int(maxSide),
                                      kCGImageSourceCreateThumbnailWithTransform: true]

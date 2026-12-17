@@ -362,6 +362,10 @@ enum SelfTest {
         let header = Data(Converter.efxMagic + [0x02, 0, 0, 0] + [UInt8](repeating: 0x11, count: 1970))
         fm.createFile(atPath: root.appendingPathComponent("efax una pagina.efx").path, contents: header + page)
         fm.createFile(atPath: root.appendingPathComponent("efax due pagine.efx").path, contents: header + page + Data([0, 0]) + page)
+        // Pagina salvata a strisce (come gli estratti conto Clarima): 8 strisce = 1 pagina A4, poi 3 strisce della seconda.
+        var striped = header
+        for k in 0..<11 { striped += jpegData(picture(gray: k % 2 == 0, w: 1728, h: 300)) + Data([0]) }
+        fm.createFile(atPath: root.appendingPathComponent("efax a strisce.efx").path, contents: striped)
 
         var found = Converter.find(in: root, recursive: true)
         let byName = { (n: String) in found.items.firstIndex { $0.url.lastPathComponent == n } }
@@ -375,7 +379,12 @@ enum SelfTest {
         if found.items[iE1].target != .jpeg || found.items[iE2].target != .pdf { fail("fax eFax: \(found.items[iE1].what) / \(found.items[iE2].what)") }
         guard let e1 = Converter.prepare(found.items[iE1]), e1.1 == Int64(page.count) else { fail("eFax 1 pagina → JPEG identico") }
         guard let e2 = Converter.prepare(found.items[iE2]), let e2pdf = CGPDFDocument(e2.0 as CFURL), e2pdf.numberOfPages == 2 else { fail("eFax 2 pagine → PDF") }
+        guard let iE3 = byName("efax a strisce.efx"), found.items[iE3].target == .pdf,
+              let e3 = Converter.prepare(found.items[iE3]), let e3pdf = CGPDFDocument(e3.0 as CFURL), e3pdf.numberOfPages == 2,
+              let r1 = e3pdf.page(at: 1)?.getBoxRect(.mediaBox), r1.height / r1.width > 1.3, r1.height / r1.width < 1.5
+        else { fail("eFax a strisce: le 11 strisce devono fare 2 pagine, la prima A4") }
         print("Converti: fax eFax → JPEG \(Fmt.bytes(e1.1)) e PDF di 2 pagine \(Fmt.bytes(e2.1))")
+        print("Converti: eFax a strisce → 2 pagine (prima \(Int(r1.width))×\(Int(r1.height)) pt)")
         for i in [iFax, iBmp] {
             guard let r = Converter.prepare(found.items[i]) else { fail("prova di conversione \(found.items[i].url.lastPathComponent)") }
             found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2
