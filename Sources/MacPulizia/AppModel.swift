@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
     let compressor = CompressModel()
     let renamer = RenameModel()
     let merger = MergeModel()
+    let converter = ConvertModel()
 
     private(set) var candidates: [URL: CleanupItem] = [:]
     private let flag = CancelFlag()

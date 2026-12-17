@@ -1,0 +1,522 @@
+import SwiftUI
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+
+/// «Converti»: formati vecchi o poco comuni → JPEG (foto) o PDF (fax, scansioni, documenti).
+/// Il tipo si riconosce dal contenuto, non dall'estensione (es. un .efx che dentro è un TIFF da fax).
+/// La conversione si prova prima in un file temporaneo, così l'anteprima mostra il peso vero.
+/// Poi il file nuovo va accanto all'originale e l'originale va nel Cestino (si ripristina da Cronologia).
+enum Converter {
+    enum Target: String { case jpeg = "JPEG", pdf = "PDF" }
+
+    struct Item: Identifiable {
+        let id: Int
+        let url: URL
+        let size: Int64
+        /// Cosa c'è dentro, in parole semplici (es. «Fax TIFF, 3 pagine»).
+        var what: String
+        /// nil = non convertibile (il motivo è in `why`).
+        var target: Target?
+        var why: String = ""
+        var tmp: URL?
+        var newSize: Int64?
+        var include = true
+
+        var ext: String { url.pathExtension.lowercased() }
+        var ready: Bool { target != nil && tmp != nil }
+        var saving: Int64 { max(0, size - (newSize ?? size)) }
+    }
+
+    /// Estensioni già comode e leggere: non si propongono.
+    static let modern: Set<String> = ["jpg", "jpeg", "heic", "heif", "png", "pdf", "mov", "mp4", "m4v", "m4a", "mp3", "aac",
+                                      "docx", "xlsx", "pptx", "pages", "numbers", "key", "txt", "md", "csv", "zip", "dmg",
+                                      "pkg", "app", "html", "htm", "json", "xml", "ics", "vcf", "eml", "webloc", "icns", "ico",
+                                      "svg", "epub", "mobi", "srt", "log", "plist"]
+    /// Immagini che macOS legge e che pesano più del necessario.
+    static let imageExts: Set<String> = ["tif", "tiff", "bmp", "gif", "psd", "tga", "jp2", "j2k", "webp", "pict", "pct",
+                                         "pcx", "dib", "sgi", "exr", "pbm", "pgm", "ppm", "dng", "cr2", "nef", "arw", "orf", "raf"]
+    /// Documenti di testo che macOS sa leggere e trasformare in PDF.
+    static let docExts: Set<String> = ["doc", "rtf", "rtfd", "odt", "wordml", "webarchive"]
+    /// Formati vecchi che conviene segnalare anche quando non si possono convertire.
+    static let legacyExts: Set<String> = ["efx", "jfx", "fax", "g3", "g4", "wpd", "wps", "xps", "oxps", "djvu", "djv",
+                                          "mdi", "wri", "sxw", "lwp", "qxd", "pub", "pmd"]
+
+    static let maxFiles = 3000
+    static var workDir: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Neatnik-converti", isDirectory: true)
+    }
+
+    // MARK: Ricerca
+
+    struct Found { var items: [Item] = []; var tooMany = false; var skipped = 0 }
+
+    static func find(in root: URL, recursive: Bool) -> Found {
+        var out = Found()
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .fileSizeKey]
+        var stack = [root]
+        while let dir = stack.popLast() {
+            guard let list = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { continue }
+            for u in list.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
+                let v = try? u.resourceValues(forKeys: Set(keys))
+                if v?.isSymbolicLink == true || Safety.isProtected(u) { continue }
+                if v?.isDirectory == true {
+                    if recursive && v?.isPackage != true && !Renamer.isProject(u) { stack.append(u) }
+                    continue
+                }
+                guard v?.isRegularFile == true else { continue }
+                let ext = u.pathExtension.lowercased()
+                if modern.contains(ext) { continue }
+                if Safety.isCloudOnly(u) { out.skipped += 1; continue }
+                guard let item = inspect(u, id: out.items.count, size: Int64(v?.fileSize ?? 0)) else { continue }
+                out.items.append(item)
+                if out.items.count >= maxFiles { out.tooMany = true; return out }
+            }
+        }
+        return out
+    }
+
+    /// Guarda dentro il file e decide cosa si può fare. nil = non interessa (formato normale che non serve convertire).
+    static func inspect(_ u: URL, id: Int, size: Int64) -> Item? {
+        let ext = u.pathExtension.lowercased()
+        let head = firstBytes(u, 16)
+        // PDF con un'altra estensione: basta dargli il nome giusto.
+        if head.starts(with: Array("%PDF".utf8)) {
+            return Item(id: id, url: u, size: size, what: "PDF con un'altra estensione", target: .pdf)
+        }
+        if let src = CGImageSourceCreateWithURL(u as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+           let type = CGImageSourceGetType(src) as String?, CGImageSourceGetCount(src) > 0 {
+            let pages = CGImageSourceGetCount(src)
+            let t = UTType(type)
+            // Immagini già leggere (JPEG, HEIC, PNG) con un'estensione strana: niente da guadagnare, salvo i fax.
+            if t?.conforms(to: .jpeg) == true || t?.conforms(to: .heic) == true || t?.conforms(to: .png) == true {
+                return imageExts.contains(ext) || legacyExts.contains(ext)
+                    ? Item(id: id, url: u, size: size, what: "Immagine \(t?.preferredFilenameExtension?.uppercased() ?? "")", target: .jpeg)
+                    : nil
+            }
+            if t?.conforms(to: .gif) == true && pages > 1 { return nil }   // GIF animate: restano come sono
+            let name = t?.localizedDescription ?? "Immagine"
+            let bilevel = isBilevel(src)
+            let what = (bilevel ? "Scansione o fax in bianco e nero" : name) + (pages > 1 ? ", \(pages) pagine" : "")
+            return Item(id: id, url: u, size: size, what: what, target: pages > 1 || bilevel ? .pdf : .jpeg)
+        }
+        if docExts.contains(ext) {
+            return Item(id: id, url: u, size: size, what: "Documento \(ext.uppercased())", target: .pdf)
+        }
+        if legacyExts.contains(ext) {
+            var it = Item(id: id, url: u, size: size, what: "File \(ext.uppercased())", target: nil)
+            it.why = ext == "efx" || ext == "jfx"
+                ? "Fax nel formato chiuso di eFax: aprilo con eFax Messenger e salvalo in PDF."
+                : "Formato che macOS non sa leggere: serve il programma originale."
+            return it
+        }
+        return nil
+    }
+
+    static func firstBytes(_ u: URL, _ n: Int) -> [UInt8] {
+        guard let h = try? FileHandle(forReadingFrom: u) else { return [] }
+        defer { try? h.close() }
+        return [UInt8]((try? h.read(upToCount: n)) ?? Data())
+    }
+
+    /// Bianco e nero puro (1 bit) o grigi: tipico di fax e scansioni di documenti.
+    static func isBilevel(_ src: CGImageSource) -> Bool {
+        guard let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return false }
+        let depth = p[kCGImagePropertyDepth] as? Int ?? 8
+        let model = p[kCGImagePropertyColorModel] as? String
+        return depth <= 1 || (model == (kCGImagePropertyColorModelGray as String) && depth <= 8)
+    }
+
+    // MARK: Conversione in un file temporaneo
+
+    /// Converte nella cartella temporanea. Per le immagini a una pagina in bianco e nero prova JPEG e PDF e tiene il più leggero.
+    static func prepare(_ item: Item) -> (URL, Int64, Target)? {
+        guard let target = item.target else { return nil }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+        let base = workDir.appendingPathComponent(UUID().uuidString)
+        if firstBytes(item.url, 4).starts(with: Array("%PDF".utf8)) {
+            let dst = base.appendingPathExtension("pdf")
+            guard (try? fm.copyItem(at: item.url, to: dst)) != nil else { return nil }
+            return (dst, item.size, .pdf)
+        }
+        if let src = CGImageSourceCreateWithURL(item.url as CFURL, nil), CGImageSourceGetCount(src) > 0 {
+            var tries: [(URL, Target)] = []
+            if CGImageSourceGetCount(src) == 1 {
+                let j = base.appendingPathExtension("jpg")
+                if writeJPEG(src, to: j) { tries.append((j, .jpeg)) }
+            }
+            if target == .pdf || CGImageSourceGetCount(src) > 1 || isBilevel(src) {
+                let p = base.appendingPathExtension("pdf")
+                if writePDF(src, to: p) { tries.append((p, .pdf)) }
+            }
+            let sized = tries.map { ($0.0, fileSize($0.0), $0.1) }.filter { $0.1 > 0 }
+            guard let best = sized.min(by: { $0.1 < $1.1 }) else { return nil }
+            for s in sized where s.0 != best.0 { try? fm.removeItem(at: s.0) }
+            return best
+        }
+        return nil
+    }
+
+    /// Documenti (DOC, RTF, ODT…): si impagina in A4 e si stampa in PDF. Va fatto sul thread principale.
+    @MainActor
+    static func prepareDocument(_ item: Item) -> (URL, Int64, Target)? {
+        try? FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        let dst = workDir.appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf")
+        guard let text = try? NSAttributedString(url: item.url, options: [:], documentAttributes: nil), text.length > 0 else { return nil }
+        let info = NSPrintInfo()
+        info.paperSize = NSSize(width: 595, height: 842)
+        info.topMargin = 56; info.bottomMargin = 56; info.leftMargin = 56; info.rightMargin = 56
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isVerticallyCentered = false
+        info.jobDisposition = .save
+        info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = dst
+        let width = info.paperSize.width - info.leftMargin - info.rightMargin
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        view.textStorage?.setAttributedString(text)
+        view.isVerticallyResizable = true
+        view.textContainer?.widthTracksTextView = true
+        if let lm = view.layoutManager, let tc = view.textContainer {
+            lm.ensureLayout(for: tc)
+            let h = lm.usedRect(for: tc).height + 20
+            view.setFrameSize(NSSize(width: width, height: max(h, 100)))
+        }
+        let op = NSPrintOperation(view: view, printInfo: info)
+        op.showsPrintPanel = false
+        op.showsProgressPanel = false
+        guard op.run(), FileManager.default.fileExists(atPath: dst.path) else { return nil }
+        return (dst, fileSize(dst), .pdf)
+    }
+
+    static func fileSize(_ u: URL) -> Int64 {
+        Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+
+    static func writeJPEG(_ src: CGImageSource, to dst: URL) -> Bool {
+        guard let dest = CGImageDestinationCreateWithURL(dst as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        var props = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
+        props[kCGImageDestinationLossyCompressionQuality] = 0.85
+        CGImageDestinationAddImageFromSource(dest, src, 0, props as CFDictionary)
+        return CGImageDestinationFinalize(dest)
+    }
+
+    /// Ogni pagina dell'immagine diventa una pagina del PDF, alla sua misura reale (risoluzione orizzontale e verticale, come nei fax).
+    static func writePDF(_ src: CGImageSource, to dst: URL) -> Bool {
+        guard let ctx = CGContext(dst as CFURL, mediaBox: nil, nil) else { return false }
+        var pages = 0
+        for i in 0..<CGImageSourceGetCount(src) {
+            guard let img = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+            let p = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any] ?? [:]
+            let dpiX = max(36, (p[kCGImagePropertyDPIWidth] as? Double) ?? 72)
+            let dpiY = max(36, (p[kCGImagePropertyDPIHeight] as? Double) ?? dpiX)
+            var box = CGRect(x: 0, y: 0, width: Double(img.width) * 72 / dpiX, height: Double(img.height) * 72 / dpiY)
+            ctx.beginPage(mediaBox: &box)
+            ctx.interpolationQuality = .high
+            ctx.draw(img, in: box)
+            ctx.endPage()
+            pages += 1
+        }
+        ctx.closePDF()
+        return pages > 0
+    }
+
+    // MARK: Conversione vera
+
+    /// Mette il file nuovo accanto all'originale (stesso nome, nuova estensione) e l'originale nel Cestino.
+    static func apply(_ item: Item, operationID: UUID) -> (LogEntry?, String?) {
+        let fm = FileManager.default
+        guard let tmp = item.tmp, let target = item.target, fm.fileExists(atPath: tmp.path) else {
+            return (nil, "La prova di conversione non c'è più: rifai la ricerca.")
+        }
+        guard fm.fileExists(atPath: item.url.path) else { return (nil, "Il file non c'è più") }
+        let dir = item.url.deletingLastPathComponent()
+        let base = item.url.deletingPathExtension().lastPathComponent
+        let ext = target == .jpeg ? "jpg" : "pdf"
+        let dest = Organizer.uniqueDestination(dir, name: base + "." + ext)
+        let original = (try? fm.attributesOfItem(atPath: item.url.path)) ?? [:]
+        do {
+            try fm.moveItem(at: tmp, to: dest)
+        } catch {
+            return (nil, "Non riesco a salvare il file convertito: \(error.localizedDescription)")
+        }
+        Compressor.copyAttributes(from: item.url, to: dest, original: original)
+        let res = Cleaner.run([CleanupItem(url: item.url, size: item.size, category: .converted,
+                                           reason: "Convertito in \(target.rawValue)")], operationID: operationID, progress: { _, _ in })
+        guard var e = res.moved.first else {
+            try? fm.removeItem(at: dest)   // è il file appena creato dall'app
+            return (nil, res.failed.first?.reason ?? "Spostamento nel Cestino non riuscito")
+        }
+        e.replacementPath = dest.path
+        e.newSize = fileSize(dest)
+        return (e, nil)
+    }
+}
+
+// MARK: Modello
+
+final class ConvertModel: ObservableObject {
+    @Published var root: URL = OrgFolder.documents.url
+    @Published var recursive = true
+    @Published var items: [Converter.Item] = []
+    @Published var busy = false
+    @Published var progress = ""
+    @Published var message: String?
+    @Published var searched = false
+    @Published var tooMany = false
+    @Published var skippedCloud = 0
+    @Published var confirm = false
+
+    var chosen: [Converter.Item] { items.filter { $0.include && $0.ready } }
+    var saving: Int64 { chosen.reduce(0) { $0 + $1.saving } }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Cerca qui"
+        panel.message = "Scegli la cartella in cui cercare i file da convertire."
+        panel.directoryURL = root
+        guard panel.runModal() == .OK, let url = panel.url?.standardizedFileURL else { return }
+        if let why = Renamer.refusal(forRoot: url) { message = why; return }
+        root = url
+        items = []; searched = false; message = nil
+    }
+
+    func search() {
+        busy = true
+        message = nil
+        progress = "Cerco i formati vecchi…"
+        clearWork()
+        let root = root, recursive = recursive
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var found = Converter.find(in: root, recursive: recursive)
+            // Prova di conversione delle immagini (in un file temporaneo), così si vede il peso vero.
+            for i in found.items.indices where found.items[i].target != nil && !Converter.docExts.contains(found.items[i].ext) {
+                let text = "Provo \(i + 1) di \(found.items.count) · \(found.items[i].url.lastPathComponent)"
+                await MainActor.run { [weak self] in self?.progress = text }
+                if let r = Converter.prepare(found.items[i]) {
+                    found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2
+                } else {
+                    found.items[i].target = nil
+                    found.items[i].why = "macOS non riesce a leggerlo bene: lo lascio com'è."
+                }
+            }
+            let result = found
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.items = result.items
+                self.tooMany = result.tooMany
+                self.skippedCloud = result.skipped
+                self.prepareDocuments()
+            }
+        }
+    }
+
+    /// I documenti si impaginano sul thread principale, uno alla volta, lasciando respirare l'interfaccia.
+    @MainActor
+    private func prepareDocuments() {
+        Task { @MainActor in
+            let docs = items.indices.filter { items[$0].target != nil && items[$0].tmp == nil }
+            for (k, i) in docs.enumerated() {
+                progress = "Impagino \(k + 1) di \(docs.count) · \(items[i].url.lastPathComponent)"
+                await Task.yield()
+                if let r = Converter.prepareDocument(items[i]) {
+                    items[i].tmp = r.0; items[i].newSize = r.1; items[i].target = r.2
+                } else {
+                    items[i].target = nil
+                    items[i].why = "Non riesco a leggere il documento: lo lascio com'è."
+                }
+            }
+            for i in items.indices where (items[i].newSize ?? 0) >= items[i].size && items[i].ready && items[i].what != "PDF con un'altra estensione" {
+                // Non conviene: il convertito pesa di più. Resta proposto solo se l'originale è un formato chiuso o vecchio.
+                if !Converter.legacyExts.contains(items[i].ext) && !Converter.docExts.contains(items[i].ext) { items[i].include = false }
+            }
+            busy = false
+            progress = ""
+            searched = true
+        }
+    }
+
+    func setInclude(ids: [Int], _ on: Bool) {
+        for i in items.indices where ids.contains(items[i].id) && items[i].ready { items[i].include = on }
+    }
+
+    func apply(into app: AppModel) {
+        let list = chosen
+        guard !list.isEmpty else { return }
+        busy = true
+        let opID = UUID()
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var done: [LogEntry] = []
+            var failed: [(String, String)] = []
+            for (k, it) in list.enumerated() {
+                let text = "Converto \(k + 1) di \(list.count) · \(it.url.lastPathComponent)"
+                await MainActor.run { [weak self] in self?.progress = text }
+                let (e, err) = Converter.apply(it, operationID: opID)
+                if let e { done.append(e) } else { failed.append((it.url.lastPathComponent, err ?? "")) }
+            }
+            let entries = done
+            let bad = failed
+            await MainActor.run { [weak self] in
+                app.log.append(contentsOf: entries)
+                CleanupLog.save(app.log)
+                guard let self else { return }
+                let saved = list.filter { it in entries.contains { $0.originalPath == it.url.path } }.reduce(Int64(0)) { $0 + $1.saving }
+                self.items.removeAll { it in entries.contains { $0.originalPath == it.url.path } }
+                self.busy = false
+                self.progress = ""
+                var text = "Convertiti \(entries.count) file, risparmiati \(Fmt.bytes(saved)). Gli originali sono nel Cestino: per annullare, «Cronologia e ripristino»."
+                if !bad.isEmpty { text += " \(bad.count) non convertiti (es. \(bad[0].0): \(bad[0].1))." }
+                self.message = text
+            }
+        }
+    }
+
+    func clearWork() {
+        try? FileManager.default.removeItem(at: Converter.workDir)
+    }
+}
+
+// MARK: Vista
+
+struct ConvertView: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var conv: ConvertModel
+    @State private var kinds: Set<FileKind> = []
+
+    var body: some View {
+        LazyList {
+            VStack(alignment: .leading, spacing: 12) {
+                InfoBox(icon: "arrow.triangle.2.circlepath",
+                        text: "Trova i file in formati vecchi o poco comuni (fax .efx, TIFF, BMP, DOC, RTF…) e li trasforma nel formato più leggero: JPEG per le foto, PDF per fax, scansioni e documenti. Il tipo si riconosce dal contenuto. Il file nuovo tiene lo stesso nome; l'originale va nel Cestino e si ripristina da «Cronologia e ripristino».")
+                StepCard(n: 1, title: "Dove cerco?", done: conv.searched) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
+                        Text(Fmt.shortPath(conv.root)).font(.callout.bold()).lineLimit(1).truncationMode(.head)
+                        Button("Cambia…") { conv.chooseFolder() }.disabled(conv.busy)
+                        Toggle("Anche nelle sottocartelle", isOn: $conv.recursive).disabled(conv.busy)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.callout)
+                    HStack(spacing: 10) {
+                        Button {
+                            conv.search()
+                        } label: {
+                            Label(conv.searched ? "Cerca di nuovo" : "Cerca i file da convertire", systemImage: "magnifyingglass")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(conv.busy)
+                        if conv.busy {
+                            ProgressView().controlSize(.small)
+                            Text(conv.progress).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                }
+                if let m = conv.message {
+                    InfoBox(icon: m.hasPrefix("Convertiti") ? "checkmark.circle" : "info.circle", text: m,
+                            tint: m.hasPrefix("Convertiti") ? .green : .orange)
+                }
+            }
+            if conv.searched {
+                results
+            }
+        }
+        .alert("Convertire \(conv.chosen.count) file?", isPresented: $conv.confirm) {
+            Button("Annulla", role: .cancel) {}
+            Button("Converti") { conv.apply(into: model) }
+        } message: {
+            Text("Accanto a ogni file nasce la versione JPEG o PDF con lo stesso nome. Gli originali vanno nel Cestino: si ripristinano da «Cronologia e ripristino». Risparmio: \(Fmt.bytes(conv.saving)).")
+        }
+    }
+
+    @ViewBuilder
+    private var results: some View {
+        let shown = conv.items.filter { FileKind.matches($0.url, kinds) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                StepBadge(n: 2, done: false)
+                Text(conv.items.isEmpty ? "Nessun formato vecchio trovato qui 👍" : "Controlla e converti: \(conv.chosen.count) file · risparmi \(Fmt.bytes(conv.saving))")
+                    .font(.title3.bold())
+                Spacer()
+                Button {
+                    conv.confirm = true
+                } label: {
+                    Label("Converti \(conv.chosen.count) file", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(conv.busy || conv.chosen.isEmpty)
+            }
+            if !conv.items.isEmpty {
+                Text("L'occhio mostra il risultato della conversione, così controlli che si legga bene prima di decidere. Togli la spunta ai file da lasciare come sono.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                KindFilterBar(chosen: $kinds, urls: conv.items.map(\.url), visible: shown.map { $0.tmp ?? $0.url })
+            }
+            if conv.skippedCloud > 0 {
+                Text("\(conv.skippedCloud) file sono solo su iCloud: scaricali per poterli convertire.").font(.caption).foregroundStyle(.secondary)
+            }
+            if conv.tooMany {
+                Text("Ci sono più di \(Converter.maxFiles) file: ne mostro solo una parte. Scegli una cartella più piccola.").font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .padding(.top, 16)
+        .padding(.bottom, 6)
+
+        let groups = Dictionary(grouping: shown, by: \.ext).sorted { $0.key < $1.key }
+        ForEach(groups, id: \.key) { g in
+            groupHeader(g.key, g.value)
+            ForEach(g.value) { it in
+                row(it)
+                RowDivider()
+            }
+        }
+    }
+
+    private func groupHeader(_ ext: String, _ list: [Converter.Item]) -> some View {
+        let ready = list.filter(\.ready)
+        let on = ready.filter(\.include)
+        return HStack(spacing: 8) {
+            Toggle("", isOn: Binding(get: { !ready.isEmpty && on.count == ready.count },
+                                     set: { v in conv.setInclude(ids: ready.map(\.id), v) }))
+                .labelsHidden().toggleStyle(.checkbox)
+                .disabled(ready.isEmpty || conv.busy)
+            Text(ext.isEmpty ? "Senza estensione" : ".\(ext)").font(.headline)
+            Text("\(list.count) file · \(ready.count) convertibili").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.top, 14)
+        .padding(.bottom, 4)
+    }
+
+    private func row(_ it: Converter.Item) -> some View {
+        HStack(spacing: 10) {
+            Toggle("", isOn: Binding(get: { it.include && it.ready }, set: { conv.setInclude(ids: [it.id], $0) }))
+                .labelsHidden().toggleStyle(.checkbox)
+                .disabled(!it.ready || conv.busy)
+            FileIcon(url: it.url)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(it.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                if let t = it.target, it.ready {
+                    Text("\(it.what) → \(t.rawValue)").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(it.why.isEmpty ? it.what : "\(it.what) · \(it.why)").font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            if let n = it.newSize, it.ready {
+                Text("\(Fmt.bytes(it.size)) → \(Fmt.bytes(n))")
+                    .font(.caption).monospacedDigit()
+                    .foregroundStyle(n < it.size ? Color.green : Color.secondary)
+            } else {
+                Text(Fmt.bytes(it.size)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            PreviewButton(url: it.tmp ?? it.url)
+            RevealButton(url: it.url)
+        }
+        .padding(.vertical, 3)
+        .opacity(it.ready ? 1 : 0.7)
+    }
+}
