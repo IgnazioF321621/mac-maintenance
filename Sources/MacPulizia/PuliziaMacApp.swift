@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ImageIO
+import PDFKit
 import CoreText
 import UniformTypeIdentifiers
 
@@ -467,6 +468,11 @@ enum SelfTest {
         guard CGImageDestinationFinalize(b) else { fail("bmp di prova") }
         fm.createFile(atPath: root.appendingPathComponent("chiuso.efx").path, contents: Data([0x45, 0x46, 0x58, 0x00] + [UInt8](repeating: 7, count: 400)))
         try? #"{\rtf1\ansi{\fonttbl\f0 Helvetica;}\f0\fs24 Lettera di prova.\par Seconda riga.}"#.write(to: root.appendingPathComponent("lettera.rtf"), atomically: true, encoding: .utf8)
+        let wordText = NSAttributedString(string: "Variazioni legali del contratto\nSeconda pagina di prova.")
+        if let docx = try? wordText.data(from: NSRange(location: 0, length: wordText.length),
+                                         documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]) {
+            try? docx.write(to: root.appendingPathComponent("100606_Variazioni Legali"))
+        } else { fail("non riesco a creare il Word di prova") }
         fm.createFile(atPath: root.appendingPathComponent("foto.jpg").path, contents: Data("non interessa".utf8))
         // Fax eFax veri: intestazione chiusa (dc fe 88 bd…) seguita dai JPEG delle pagine.
         func jpegData(_ img: CGImage) -> Data {
@@ -544,6 +550,15 @@ enum SelfTest {
             found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2
         }
         guard let pdf = CGPDFDocument(found.items[iFax].tmp! as CFURL), pdf.numberOfPages == 2 else { fail("il PDF del fax non ha 2 pagine") }
+        // Word senza estensione (es. «100606_Variazioni Legali»): si riconosce, si legge e diventa PDF.
+        guard let iW = byName("100606_Variazioni Legali"), found.items[iW].sniffed == "docx", found.items[iW].target == .pdf else {
+            fail("Word senza estensione non trovato: \(found.items.map { "\($0.url.lastPathComponent)=\($0.what)" })")
+        }
+        let wText = Organizer.excerpt(for: found.items[iW].url)
+        guard wText.contains("Variazioni legali del contratto") else { fail("testo del Word senza estensione: «\(wText)»") }
+        guard let rw = MainActor.assumeIsolated({ Converter.prepareDocument(found.items[iW]) }),
+              let wpdf = PDFDocument(url: rw.0), (wpdf.page(at: 0)?.string ?? "").contains("Variazioni legali") else { fail("Word senza estensione → PDF") }
+        print("Converti: Word senza estensione riconosciuto, letto («\(wText.prefix(40))») e trasformato in PDF \(Fmt.bytes(rw.1))")
         guard let r = MainActor.assumeIsolated({ Converter.prepareDocument(found.items[iRtf]) }) else { fail("RTF → PDF") }
         found.items[iRtf].tmp = r.0; found.items[iRtf].newSize = r.1; found.items[iRtf].target = r.2
         print("Converti: fax \(Fmt.bytes(found.items[iFax].size)) → \(Fmt.bytes(found.items[iFax].newSize ?? 0)), BMP \(Fmt.bytes(found.items[iBmp].size)) → \(Fmt.bytes(found.items[iBmp].newSize ?? 0)), RTF → PDF \(Fmt.bytes(r.1))")

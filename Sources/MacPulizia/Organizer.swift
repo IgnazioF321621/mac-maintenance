@@ -289,7 +289,9 @@ enum Organizer {
     /// ocr: legge anche le scansioni (immagini e PDF senza testo) col riconoscimento del testo di macOS.
     static func excerpt(for url: URL, maxChars: Int = 300, ext: String? = nil, ocr: Bool = false) -> String {
         if Safety.isCloudOnly(url) { return "" }
-        let ext = ext ?? url.pathExtension.lowercased()
+        var ext = ext ?? Renamer.realExt(url)
+        // Senza estensione: si guarda dentro (es. un Word salvato senza «.docx»).
+        if ext.isEmpty, let k = Renamer.sniffExtension(url) { ext = k }
         var raw = ""
         if ext == "pdf" {
             let page = PDFDocument(url: url)?.page(at: 0)
@@ -299,6 +301,9 @@ enum Organizer {
             defer { try? h.close() }
             let data = (try? h.read(upToCount: 4096)) ?? Data()
             raw = String(decoding: data, as: UTF8.self)
+        } else if Converter.docExts.contains(ext), ext != "webarchive" {
+            // Word, RTF, OpenDocument: si legge il testo (sul Mac, senza aprire Word).
+            raw = String((Converter.readDocument(url, ext: ext)?.string ?? "").prefix(4000))
         } else if ocr, OCR.imageExts.contains(ext) || ext.isEmpty {
             raw = OCR.text(ofImageAt: url)
         }

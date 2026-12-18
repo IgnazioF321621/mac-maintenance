@@ -23,7 +23,9 @@ enum Converter {
         var newSize: Int64?
         var include = true
 
-        var ext: String { Renamer.realExt(url) }
+        /// Tipo riconosciuto dal contenuto quando il file non ha estensione (es. un Word senza «.docx»).
+        var sniffed = ""
+        var ext: String { Renamer.realExt(url).isEmpty ? sniffed : Renamer.realExt(url) }
         var ready: Bool { target != nil && tmp != nil }
         var saving: Int64 { max(0, size - (newSize ?? size)) }
     }
@@ -37,7 +39,7 @@ enum Converter {
     static let imageExts: Set<String> = ["tif", "tiff", "bmp", "gif", "psd", "tga", "jp2", "j2k", "webp", "pict", "pct",
                                          "pcx", "dib", "sgi", "exr", "pbm", "pgm", "ppm", "dng", "cr2", "nef", "arw", "orf", "raf"]
     /// Documenti di testo che macOS sa leggere e trasformare in PDF.
-    static let docExts: Set<String> = ["doc", "rtf", "rtfd", "odt", "wordml", "webarchive"]
+    static let docExts: Set<String> = ["doc", "docx", "rtf", "rtfd", "odt", "wordml", "webarchive"]
     /// Formati vecchi che conviene segnalare anche quando non si possono convertire.
     static let legacyExts: Set<String> = ["efx", "jfx", "fax", "g3", "g4", "wpd", "wps", "xps", "oxps", "djvu", "djv",
                                           "mdi", "wri", "sxw", "lwp", "qxd", "pub", "pmd"]
@@ -126,6 +128,12 @@ enum Converter {
         if docExts.contains(ext) {
             return Item(id: id, url: u, size: size, what: "Documento \(ext.uppercased())", target: .pdf)
         }
+        // Senza estensione: si guarda dentro (Word, RTF, OpenDocument).
+        if ext.isEmpty, let k = Renamer.sniffExtension(u), docExts.contains(k) {
+            var it = Item(id: id, url: u, size: size, what: "Documento \(k.uppercased()) senza estensione", target: .pdf)
+            it.sniffed = k
+            return it
+        }
         if legacyExts.contains(ext) {
             var it = Item(id: id, url: u, size: size, what: "File \(ext.uppercased())", target: nil)
             it.why = ext == "efx" || ext == "jfx"
@@ -192,12 +200,28 @@ enum Converter {
         return nil
     }
 
+    /// Apre un documento di testo; il tipo si dice esplicitamente, così funziona anche senza estensione.
+    static func readDocument(_ url: URL, ext: String) -> NSAttributedString? {
+        var opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
+        switch ext {
+        case "docx": opts[.documentType] = NSAttributedString.DocumentType.officeOpenXML
+        case "doc": opts[.documentType] = NSAttributedString.DocumentType.docFormat
+        case "rtf": opts[.documentType] = NSAttributedString.DocumentType.rtf
+        case "rtfd": opts[.documentType] = NSAttributedString.DocumentType.rtfd
+        case "odt": opts[.documentType] = NSAttributedString.DocumentType.openDocument
+        case "wordml": opts[.documentType] = NSAttributedString.DocumentType.wordML
+        case "webarchive": opts[.documentType] = NSAttributedString.DocumentType.webArchive
+        default: break
+        }
+        return try? NSAttributedString(url: url, options: opts, documentAttributes: nil)
+    }
+
     /// Documenti (DOC, RTF, ODT…): si impagina in A4 e si stampa in PDF. Va fatto sul thread principale.
     @MainActor
     static func prepareDocument(_ item: Item) -> (URL, Int64, Target)? {
         try? FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         let dst = workDir.appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf")
-        guard let text = try? NSAttributedString(url: item.url, options: [:], documentAttributes: nil), text.length > 0 else { return nil }
+        guard let text = readDocument(item.url, ext: item.ext), text.length > 0 else { return nil }
         let info = NSPrintInfo()
         info.paperSize = NSSize(width: 595, height: 842)
         info.topMargin = 56; info.bottomMargin = 56; info.leftMargin = 56; info.rightMargin = 56
