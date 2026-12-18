@@ -541,6 +541,20 @@ enum SelfTest {
             fail("PaperMaster → PDF: \(found.items.map { $0.url.lastPathComponent })")
         }
         if byName("02_Iscrizione_03.11") != nil { fail("un JPEG senza estensione non va convertito (basta Rinomina)") }
+        // PaperMaster con il nome del programma più avanti (0x1A) e 27 strisce di una pagina Letter (come «03 Coni 10 2005-10.03»).
+        var coni = Data([0xDC, 0xFE, 0x8C, 0x68, 0x03, 0, 0, 0, 0xFF, 0xFF, 0xDC, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0x17, 0x01, 0, 0xAC, 0xD2, 0x47])
+            + Data("PaperMaster Pro".utf8) + Data(repeating: 0, count: 1500)
+        for k in 0..<27 { coni += jpegData(picture(gray: true, w: 1275, h: k == 26 ? 13 : 67)) + Data([0, 0]) }
+        let coniURL = root.appendingPathComponent("03 Coni 10 2005-10.03")
+        fm.createFile(atPath: coniURL.path, contents: coni)
+        found = Converter.find(in: root, recursive: true)
+        guard let iC = byName("03 Coni 10 2005-10.03"), found.items[iC].what.hasPrefix("Scansione PaperMaster"),
+              let cPDF = Converter.prepare(found.items[iC]), let cDoc = CGPDFDocument(cPDF.0 as CFURL), cDoc.numberOfPages == 1 else {
+            fail("PaperMaster «Coni» → PDF di 1 pagina: \(found.items.map { "\($0.url.lastPathComponent)=\($0.what)" })")
+        }
+        guard Renamer.sniffExtension(coniURL) == "efx" else { fail("PaperMaster «Coni» non riconosciuto da Rinomina") }
+        try? fm.removeItem(at: cPDF.0); try? fm.removeItem(at: coniURL)
+        print("Converti: PaperMaster «Coni» (27 strisce) → PDF di 1 pagina")
         try? fm.removeItem(at: pmPDF.0)
         try? fm.removeItem(at: pmURL); try? fm.removeItem(at: jpURL)
         found = Converter.find(in: root, recursive: true)
