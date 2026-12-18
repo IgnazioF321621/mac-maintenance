@@ -33,7 +33,7 @@ struct RenameView: View {
                             tint: .green)
                 }
                 if !ren.zipsFound.isEmpty {
-                    ZipBanner(zips: ren.zipsFound, busy: ren.busy,
+                    ZipBanner(zips: ren.zipsFound, busy: ren.busy || !ren.progress.isEmpty,
                               open: { ren.openZips(into: model) }, skip: { ren.zipsSkipped = true })
                 }
                 if ren.phase == .ready && (!ren.files.isEmpty || !ren.folders.isEmpty) { chatBox }

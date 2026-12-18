@@ -76,7 +76,7 @@ enum ZipTool {
     }
 }
 
-/// Riquadro «Ho trovato N file zip: Aprili / Salta».
+/// Riquadro «Ho trovato N file zip: Apri / Salta».
 struct ZipBanner: View {
     let zips: [URL]
     let busy: Bool
@@ -89,7 +89,7 @@ struct ZipBanner: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(zips.count == 1 ? "C'è un file zip: «\(zips[0].lastPathComponent)»" : "Ci sono \(zips.count) file zip")
                     .font(.headline)
-                Text("Dentro possono esserci altri file da sistemare. «Aprili» li estrae in una cartella con lo stesso nome e li aggiunge all'elenco, così li sistemi adesso e non dopo. «Salta» li lascia chiusi.")
+                Text("Dentro possono esserci altri file da sistemare. «Apri» li estrae in una cartella con lo stesso nome e li aggiunge all'elenco, così li sistemi adesso e non dopo. «Salta» li lascia chiusi. I file già letti non si rileggono.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if zips.count > 1 {
                     Text(zips.prefix(4).map { $0.lastPathComponent }.joined(separator: ", ") + (zips.count > 4 ? "…" : ""))
@@ -97,7 +97,7 @@ struct ZipBanner: View {
                 }
             }
             Spacer(minLength: 8)
-            Button(zips.count == 1 ? "Aprilo" : "Aprili") { open() }
+            Button("Apri") { open() }
                 .buttonStyle(.borderedProminent)
                 .disabled(busy)
             Button("Salta") { skip() }

@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Darwin
+import CryptoKit
 
 /// Un gruppo di file simili (es. "x.pdf" e "x (1).pdf", "CV_v2" e "CV_finale").
 /// `keep` è l'id del file da tenere; nil = tienili tutti. Gli altri vanno nel Cestino (annullabile).
@@ -265,13 +266,39 @@ enum Archive {
         }
         var out: [SimilarGroup] = []
         for (key, members) in groups where !key.isEmpty && members.count > 1 {
-            out.append(SimilarGroup(id: out.count, members: members.map { $0.id }, keep: suggestedKeep(members),
-                                    reason: "Stesso nome, con numeri o parole di versione diverse"))
+            // Di norma si tengono tutti: un nome simile non vuol dire stesso contenuto.
+            // Solo se sono copie identiche (stessi byte, SHA-256) se ne propone una da tenere.
+            let same = identical(members)
+            out.append(SimilarGroup(id: out.count, members: members.map { $0.id }, keep: same ? suggestedKeep(members) : nil,
+                                    reason: same ? "Copie identiche (stesso contenuto, byte per byte)"
+                                                 : "Stesso nome, con numeri o parole di versione diverse: il contenuto è diverso"))
         }
         func first(_ g: SimilarGroup) -> String { files.first { $0.id == g.members[0] }?.name ?? "" }
         out.sort { first($0).localizedStandardCompare(first($1)) == .orderedAscending }
         for i in out.indices { out[i] = SimilarGroup(id: i, members: out[i].members, keep: out[i].keep, reason: out[i].reason) }
         return out
+    }
+
+    /// Vero solo se tutti i file hanno la stessa dimensione e lo stesso SHA-256.
+    static func identical(_ members: [OrgFile]) -> Bool {
+        guard members.count > 1, Set(members.map { $0.size }).count == 1 else { return false }
+        let hashes = members.map { contentHash($0.url) }
+        guard !hashes.contains(where: { $0 == nil }) else { return false }
+        return Set(hashes).count == 1
+    }
+
+    static func contentHash(_ url: URL) -> String? {
+        if Safety.isCloudOnly(url) { return nil }
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        var hasher = SHA256()
+        while true {
+            let d: Data?
+            do { d = try h.read(upToCount: 1 << 20) } catch { return nil }
+            guard let d, !d.isEmpty else { break }
+            hasher.update(data: d)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Suggerimento: il più recente (di solito la versione buona); a parità, il più grande.

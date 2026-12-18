@@ -256,10 +256,13 @@ extension AppModel {
             UserDefaults.standard.set(OrgTab.riordina.rawValue, forKey: "organizza.scheda")
             if organizer.useDropped(urls) { organizer.collect(log: log) }
         case .rename:
+            // Cartella trascinata: anche le sottocartelle (1.8.2).
+            if urls.count == 1, FileDrop.isFolder(urls[0]) { renamer.recursive = true }
             renamer.use(urls)
         case .compress:
             compressor.scan(dropped: urls)
         case .convert:
+            converter.recursive = true
             converter.use(urls)
         case .duplicates, .large:
             startFolderScan(urls)

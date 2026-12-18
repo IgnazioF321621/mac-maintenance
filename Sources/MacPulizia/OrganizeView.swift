@@ -78,7 +78,7 @@ struct OrganizeView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     hero
                     if tab == .riordina, !org.zipsFound.isEmpty {
-                        ZipBanner(zips: org.zipsFound, busy: busy,
+                        ZipBanner(zips: org.zipsFound, busy: busy || !org.progress.isEmpty,
                                   open: { org.openZips(into: model) }, skip: { org.zipsSkipped = true })
                     }
                     switch tab {

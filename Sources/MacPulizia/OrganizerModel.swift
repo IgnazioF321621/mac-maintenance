@@ -233,7 +233,9 @@ final class OrganizerModel: ObservableObject {
         if folders.count == 1 && files.isEmpty {
             url = folders[0]
             onlyFiles = nil
-            customRecursive = false
+            // Cartella trascinata: si prendono anche i file delle sottocartelle (1.8.2), altrimenti
+            // una cartella fatta solo di sottocartelle dava «0 file».
+            customRecursive = true
         } else if !files.isEmpty && folders.isEmpty {
             guard let parent = FileDrop.commonParent(files) else { return false }
             url = parent
@@ -734,7 +736,7 @@ final class OrganizerModel: ObservableObject {
             let trashed = Cleaner.run(trash.map { CleanupItem(url: $0.url, size: $0.size, category: .similar, reason: "Simile a un altro file") },
                                       operationID: opID) { i, name in
                 Task { @MainActor [weak self] in
-                    self?.progress = "Cestino \(i + 1) di \(trash.count) · \(name)"
+                    if i % max(1, trash.count / 200) == 0 { self?.progress = "Cestino \(i + 1) di \(trash.count) · \(name)" }
                     live.launch(i)
                 }
                 pace.wait()
@@ -742,7 +744,7 @@ final class OrganizerModel: ObservableObject {
             // 2. Gli altri vanno nel loro argomento.
             let progress: (Int, String) -> Void = { i, name in
                 Task { @MainActor [weak self] in
-                    self?.progress = "Sposto \(i + 1) di \(toMove.count) · \(name)"
+                    if i % max(1, toMove.count / 200) == 0 { self?.progress = "Sposto \(i + 1) di \(toMove.count) · \(name)" }
                     live.launch(trash.count + i)
                 }
                 pace.wait()

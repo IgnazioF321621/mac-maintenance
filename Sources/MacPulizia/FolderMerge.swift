@@ -428,7 +428,7 @@ final class MergeModel: ObservableObject {
         Task.detached(priority: .userInitiated) { [weak self] in
             let result = FolderMerge.apply(list, operationID: opID) { i, name in
                 Task { @MainActor [weak self] in
-                    self?.progress = "Unisco \(i + 1) di \(total) · \(name)"
+                    if i % max(1, total / 200) == 0 { self?.progress = "Unisco \(i + 1) di \(total) · \(name)" }
                     live.launch(i)
                 }
                 pace.wait()
