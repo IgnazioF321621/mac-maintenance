@@ -234,8 +234,12 @@ enum Converter {
 
     /// Scansioni di PaperMaster Pro (1.8.1): dc fe, «PaperMaster Pro» al byte 0x16, poi strisce JPEG come eFax.
     static func isPaperMaster(_ b: [UInt8]) -> Bool {
+        guard b.count >= 20, b[0] == 0xDC, b[1] == 0xFE else { return false }
+        // Il nome del programma può stare a 0x16 o a 0x1A, oppure mancare: l'intestazione fissa
+        // «FF FF DC 00 00 00 FF FF FF FF 00 00» a 0x08 c'è sempre.
         let tag = Array("PaperMaster".utf8)
-        return b.count >= 0x16 + tag.count && b[0] == 0xDC && b[1] == 0xFE && Array(b[0x16..<(0x16 + tag.count)]) == tag
+        if b.count >= tag.count, (0...(b.count - tag.count)).contains(where: { Array(b[$0..<($0 + tag.count)]) == tag }) { return true }
+        return Array(b[8..<20]) == [0xFF, 0xFF, 0xDC, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00]
     }
 
     /// Contenitore di fax o scansioni con JPEG dentro (eFax o PaperMaster), dai primi 64 byte.

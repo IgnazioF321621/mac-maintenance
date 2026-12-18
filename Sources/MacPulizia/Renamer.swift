@@ -252,6 +252,17 @@ enum Renamer {
         if ascii(0..<4) == "GIF8" { return "gif" }
         if b[0...3] == [0x49, 0x49, 0x2A, 0x00] || b[0...3] == [0x4D, 0x4D, 0x00, 0x2A] { return "tiff" }
         if ascii(0..<4) == "RIFF" && ascii(8..<12) == "WEBP" { return "webp" }
+        // Documenti Office moderni senza estensione (zip con «word/», «xl/», «ppt/» dentro).
+        if b[0...3] == [0x50, 0x4B, 0x03, 0x04] {
+            try? h.seek(toOffset: 0)
+            if let more = try? h.read(upToCount: 2_000_000) {
+                let t = String(decoding: more, as: UTF8.self)
+                if t.contains("word/") { return "docx" }
+                if t.contains("xl/") { return "xlsx" }
+                if t.contains("ppt/") { return "pptx" }
+            }
+            return "zip"
+        }
         if ascii(4..<8) == "ftyp" {
             let brand = ascii(8..<12).lowercased()
             if ["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1"].contains(brand) { return "heic" }
@@ -472,7 +483,7 @@ enum Renamer {
         let ext = p.ext
         let desc = clean(p.desc).isEmpty ? kindWord(ext) : clean(p.desc)
         let ente = clean(p.ente)
-        let dopo = clean(p.dopo).lowercased()
+        let dopo = clean(p.dopo)
         let stem = (ente.isEmpty ? "" : "[\(ente)] ") + desc + (p.date.map { " " + monthFormat.string(from: $0) } ?? "")
             + (dopo.isEmpty ? "" : " " + dopo)
         return ext.isEmpty ? stem : "\(stem).\(ext)"
