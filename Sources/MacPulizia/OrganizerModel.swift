@@ -233,7 +233,9 @@ final class OrganizerModel: ObservableObject {
         if folders.count == 1 && files.isEmpty {
             url = folders[0]
             onlyFiles = nil
-            customRecursive = false
+            // Cartella trascinata: si prendono anche i file delle sottocartelle (1.8.2), altrimenti
+            // una cartella fatta solo di sottocartelle dava «0 file».
+            customRecursive = true
         } else if !files.isEmpty && folders.isEmpty {
             guard let parent = FileDrop.commonParent(files) else { return false }
             url = parent
