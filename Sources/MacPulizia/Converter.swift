@@ -293,8 +293,10 @@ enum Converter {
         guard let provider = CGDataProvider(data: d as CFData),
               let img = CGImage(jpegDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
         let p = CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) } as? [CFString: Any] ?? [:]
-        let dx = max(36, p[kCGImagePropertyDPIWidth] as? Double ?? 72)
-        let dy = max(36, p[kCGImagePropertyDPIHeight] as? Double ?? dx)
+        // Risoluzione assente o finta (JFIF «1:1», come nelle scansioni PaperMaster): si tratta come 72 e poi si porta ad A4.
+        func dpi(_ v: Double?) -> Double? { v.flatMap { $0 >= 50 ? $0 : nil } }
+        let dx = dpi(p[kCGImagePropertyDPIWidth] as? Double) ?? 72
+        let dy = dpi(p[kCGImagePropertyDPIHeight] as? Double) ?? dx
         return Strip(data: d, img: img, w: Double(img.width) * 72 / dx, h: Double(img.height) * 72 / dy)
     }
 
