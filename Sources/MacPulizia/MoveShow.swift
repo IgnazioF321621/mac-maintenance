@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 /// Velocità dello spettacolo, letta anche dal lavoro in background mentre i file si spostano davvero.
 final class ShowPace: @unchecked Sendable {
@@ -40,7 +41,7 @@ final class MoveShow: ObservableObject {
         var lastMini = ""
     }
     struct Item { let url: URL; let name: String; let source: Int; let dest: Int; let mini: String }
-    struct Flight: Identifiable { let id: Int; let url: URL; let name: String; let source: Int; let dest: Int; var landed = false }
+    struct Flight: Identifiable { let id: Int; let url: URL; let name: String; let source: Int; let dest: Int; let icon: NSImage; var landed = false }
 
     let mode: Mode
     let byClaude: Bool
@@ -69,16 +70,29 @@ final class MoveShow: ObservableObject {
             return srcNames.firstIndex(of: first) ?? 2
         }
         // Argomenti in ordine di nome (come nell'anteprima), «Da smistare» in fondo, Cestino per ultimo.
-        let macros = Set(toMove.map { $0.macro }).sorted(by: OrganizerModel.topicOrder)
+        var macros = Set(toMove.map { $0.macro }).sorted(by: OrganizerModel.topicOrder)
+        // Troppe cartelle non stanno sullo schermo (diventano minuscole e l'animazione non si vede):
+        // si mostrano le più piene, le altre finiscono in un'unica casella «Altre cartelle».
+        var destOf: [String: Int] = [:]
+        if macros.count > Self.maxTiles {
+            var counts: [String: Int] = [:]
+            for f in toMove { counts[f.macro, default: 0] += 1 }
+            let keep = Set(macros.sorted { (counts[$0] ?? 0) > (counts[$1] ?? 0) }.prefix(Self.maxTiles - 1))
+            macros = macros.filter { keep.contains($0) }
+            macros.append(Self.otherName)
+        }
+        for (i, m) in macros.enumerated() { destOf[m] = i }
+        func destIndex(_ f: OrgFile) -> Int { destOf[f.macro] ?? destOf[Self.otherName] ?? 0 }
         var dests = macros.enumerated().map { i, m in
-            Dest(id: i, name: m, isTrash: false, total: toMove.filter { $0.macro == m }.count)
+            Dest(id: i, name: m, isTrash: false, total: toMove.filter { destIndex($0) == i }.count)
         }
         if !toTrash.isEmpty { dests.append(Dest(id: dests.count, name: "Cestino", isTrash: true, total: toTrash.count)) }
         let trashIndex = dests.count - 1
         // Stesso ordine dello spostamento vero: prima i simili nel Cestino, poi gli altri.
         var items = toTrash.map { Item(url: $0.url, name: $0.name, source: sourceIndex($0), dest: trashIndex, mini: "") }
         items += toMove.map { f in
-            Item(url: f.url, name: f.targetName, source: sourceIndex(f), dest: macros.firstIndex(of: f.macro) ?? 0, mini: f.mini)
+            Item(url: f.url, name: f.targetName, source: sourceIndex(f), dest: destIndex(f),
+                 mini: destIndex(f) == destOf[Self.otherName] ? f.macro : f.mini)
         }
         self.items = items
         self.dests = dests
@@ -90,40 +104,99 @@ final class MoveShow: ObservableObject {
 
     var total: Int { items.count }
 
-    /// Fa partire il volo dell'elemento numero `index` (stesso ordine di `items`).
+    static let maxTiles = 16
+    static let otherName = "Altre cartelle"
+    /// Ogni quanto si aggiorna la scena: con migliaia di file, aggiornarla a ogni file bloccava l'animazione.
+    static let tick = 0.1
+
+    private var pending: [Int] = []
+    private var ticker: Task<Void, Never>?
+
+    /// Segna che l'elemento numero `index` (stesso ordine di `items`) è partito.
+    /// La scena si aggiorna a scatti di 0,1 s: qualche icona vola, le altre arrivano direttamente.
     func launch(_ index: Int) {
         guard items.indices.contains(index) else { return }
-        let it = items[index]
-        done = max(done, index + 1)
-        current = it.name
-        if sources.indices.contains(it.source) { sources[it.source].remaining = max(0, sources[it.source].remaining - 1) }
-        // Quando va veloce, al massimo una dozzina di icone in volo: le altre arrivano direttamente.
-        if flights.count >= (fast ? 12 : 40) {
-            land(dest: it.dest, mini: it.mini)
-            return
-        }
-        let f = Flight(id: index, url: it.url, name: it.name, source: it.source, dest: it.dest)
-        flights.append(f)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
-            guard let self else { return }
-            withAnimation(.spring(response: Self.flightTime, dampingFraction: 0.82)) {
-                if let k = self.flights.firstIndex(where: { $0.id == index }) { self.flights[k].landed = true }
+        pending.append(index)
+        if ticker == nil {
+            ticker = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(Self.tick * 1_000_000_000))
+                    guard let self else { return }
+                    self.flush()
+                    if self.finished { self.ticker = nil; return }
+                }
             }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03 + Self.flightTime) { [weak self] in
-            guard let self else { return }
-            self.flights.removeAll { $0.id == index }
-            self.land(dest: it.dest, mini: it.mini)
         }
     }
 
-    private func land(dest: Int, mini: String) {
+    /// Applica in un colpo solo tutto quello che è partito dall'ultimo scatto.
+    private func flush(flights allowFlights: Bool = true) {
+        guard !pending.isEmpty else { return }
+        let batch = pending
+        pending.removeAll()
+        done = max(done, (batch.max() ?? 0) + 1)
+        current = items[batch.last!].name
+        var leaving: [Int: Int] = [:]
+        for i in batch { leaving[items[i].source, default: 0] += 1 }
+        for (src, n) in leaving where sources.indices.contains(src) {
+            sources[src].remaining = max(0, sources[src].remaining - n)
+        }
+        // Al massimo 3 icone in volo per scatto (circa 30 al secondo), sparse nel gruppo.
+        let room = allowFlights ? max(0, (fast ? 8 : 30) - flights.count) : 0
+        let flyCount = min(batch.count, fast ? 1 : 3, room)
+        var flying = Set<Int>()
+        if flyCount > 0 {
+            let step = Double(batch.count) / Double(flyCount)
+            for k in 0..<flyCount { flying.insert(batch[min(batch.count - 1, Int(Double(k) * step))]) }
+        }
+        var direct: [Int: (Int, String)] = [:]
+        for i in batch where !flying.contains(i) {
+            let it = items[i]
+            direct[it.dest, default: (0, "")].0 += 1
+            if !it.mini.isEmpty { direct[it.dest]?.1 = it.mini }
+        }
+        for (d, v) in direct { land(dest: d, mini: v.1, count: v.0) }
+        for (k, i) in flying.sorted().enumerated() {
+            let it = items[i]
+            let f = Flight(id: i, url: it.url, name: it.name, source: it.source, dest: it.dest, icon: Self.icon(for: it.url))
+            // Partenze sfalsate dentro lo scatto, così le icone non partono tutte insieme.
+            let start = 0.02 + Double(k) * Self.tick / Double(max(flyCount, 1))
+            DispatchQueue.main.asyncAfter(deadline: .now() + start) { [weak self] in
+                guard let self else { return }
+                self.flights.append(f)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+                    guard let self else { return }
+                    withAnimation(.spring(response: Self.flightTime, dampingFraction: 0.82)) {
+                        if let j = self.flights.firstIndex(where: { $0.id == i }) { self.flights[j].landed = true }
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03 + Self.flightTime) { [weak self] in
+                    guard let self else { return }
+                    self.flights.removeAll { $0.id == i }
+                    self.land(dest: it.dest, mini: it.mini, count: 1)
+                }
+            }
+        }
+    }
+
+    private func land(dest: Int, mini: String, count: Int) {
         guard dests.indices.contains(dest) else { return }
         withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) {
-            dests[dest].count += 1
+            dests[dest].count = min(dests[dest].total, dests[dest].count + count)
             dests[dest].bump += 1
             if !mini.isEmpty { dests[dest].lastMini = mini }
         }
+    }
+
+    /// Icone per tipo di file, lette una volta sola (leggerle per ogni file a ogni fotogramma rallentava tutto).
+    private static var iconCache: [String: NSImage] = [:]
+    static func icon(for url: URL) -> NSImage {
+        let ext = url.pathExtension.lowercased()
+        if let i = iconCache[ext] { return i }
+        let type = UTType(filenameExtension: ext) ?? .data
+        let i = NSWorkspace.shared.icon(for: type)
+        iconCache[ext] = i
+        return i
     }
 
     /// Anteprima: simula tutto senza toccare nessun file.
@@ -142,9 +215,10 @@ final class MoveShow: ObservableObject {
         }
     }
 
-    func stop() { task?.cancel() }
+    func stop() { task?.cancel(); ticker?.cancel(); ticker = nil }
 
     func finish(summary: String?) {
+        flush(flights: false)
         self.summary = summary
         withAnimation(.easeOut(duration: 0.4)) { finished = true }
         current = ""
@@ -233,33 +307,30 @@ struct MoveShowView: View {
 
     // MARK: Scena
 
+    /// Disposizione: tutti i file partono dalla cartella al centro e volano verso le cartelle
+    /// per argomento, sparse in cerchio tutto intorno.
     private struct Layout {
-        var sources: [CGPoint] = []
+        var center: CGPoint = .zero
         var dests: [CGPoint] = []
-        var tile = CGSize(width: 150, height: 110)
+        var tile = CGSize(width: 130, height: 92)
     }
 
     private func layout(_ size: CGSize) -> Layout {
         var l = Layout()
-        let left: CGFloat = 230
-        let ns = max(show.sources.count, 1)
-        for i in 0..<show.sources.count {
-            l.sources.append(CGPoint(x: left / 2 + 6, y: size.height * (CGFloat(i) + 0.5) / CGFloat(ns)))
-        }
+        l.center = CGPoint(x: size.width / 2, y: size.height / 2)
         let n = max(show.dests.count, 1)
-        let areaW = max(size.width - left - 20, 200), areaH = max(size.height - 20, 200)
-        var cols = 1
-        while cols < n {
-            let rows = Int(ceil(Double(n) / Double(cols)))
-            if areaW / CGFloat(cols) / (areaH / CGFloat(rows)) < 1.6 { break }
-            cols += 1
-        }
-        let rows = Int(ceil(Double(n) / Double(cols)))
-        let cw = areaW / CGFloat(cols), ch = areaH / CGFloat(rows)
-        l.tile = CGSize(width: min(170, cw - 14), height: min(120, ch - 12))
+        // Spazio per ogni cartella lungo l'ellisse, da cui la grandezza delle caselle.
+        let rx0 = size.width / 2 - 20, ry0 = size.height / 2 - 20
+        let perimeter = 2 * Double.pi * ((Double(rx0 * rx0 + ry0 * ry0)) / 2).squareRoot()
+        let room = CGFloat(perimeter / Double(n))
+        let w = max(86, min(150, room * 0.92))
+        l.tile = CGSize(width: w, height: max(64, min(104, w * 0.72)))
+        let rx = max(160, size.width / 2 - l.tile.width / 2 - 14)
+        let ry = max(120, size.height / 2 - l.tile.height / 2 - 10)
         for i in 0..<show.dests.count {
-            let r = i / cols, c = i % cols
-            l.dests.append(CGPoint(x: left + cw * (CGFloat(c) + 0.5), y: 10 + ch * (CGFloat(r) + 0.5)))
+            // Si parte dall'alto e si gira in senso orario.
+            let a = -Double.pi / 2 + 2 * Double.pi * Double(i) / Double(n)
+            l.dests.append(CGPoint(x: l.center.x + rx * CGFloat(cos(a)), y: l.center.y + ry * CGFloat(sin(a))))
         }
         return l
     }
@@ -268,20 +339,21 @@ struct MoveShowView: View {
     private func stage(size: CGSize) -> some View {
         let l = layout(size)
         ZStack {
-            // Linea di separazione tra partenze e arrivi.
-            Rectangle().fill(Color.secondary.opacity(0.15)).frame(width: 1, height: size.height - 40)
-                .position(x: 224, y: size.height / 2)
-            ForEach(show.sources) { s in
-                SourceCard(source: s)
-                    .position(l.sources[s.id])
+            // Raggi leggeri dal centro verso ogni cartella: si capisce subito dove va ogni file.
+            Path { p in
+                for d in l.dests { p.move(to: l.center); p.addLine(to: d) }
             }
+            .stroke(Color.secondary.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
             ForEach(show.dests) { d in
                 DestTile(dest: d, size: l.tile, color: color(d))
                     .position(l.dests[d.id])
             }
+            HubCard(sources: show.sources, finished: show.finished)
+                .position(l.center)
+                .zIndex(5)
             ForEach(show.flights) { f in
                 FlyingFile(flight: f)
-                    .position(f.landed ? l.dests[min(f.dest, l.dests.count - 1)] : l.sources[min(f.source, l.sources.count - 1)])
+                    .position(f.landed ? l.dests[min(f.dest, l.dests.count - 1)] : l.center)
                     .zIndex(10)
             }
         }
@@ -335,26 +407,40 @@ struct MoveShowView: View {
     }
 }
 
-private struct SourceCard: View {
-    let source: MoveShow.Source
+/// La cartella al centro: qui ci sono tutti i file da sistemare.
+private struct HubCard: View {
+    let sources: [MoveShow.Source]
+    let finished: Bool
+    private var remaining: Int { sources.reduce(0) { $0 + $1.remaining } }
     var body: some View {
         VStack(spacing: 6) {
             ZStack {
-                RoundedRectangle(cornerRadius: 14)
+                Circle()
                     .fill(.background)
-                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
-                    .frame(width: 84, height: 70)
-                Image(systemName: source.icon)
-                    .font(.system(size: 30))
-                    .foregroundStyle(source.remaining > 0 ? Color.accentColor : Color.secondary)
-                    .symbolEffect(.bounce, value: source.remaining)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                    .frame(width: 104, height: 104)
+                Circle()
+                    .stroke(MoveShowView.claudeOrange.opacity(remaining > 0 ? 0.7 : 0.2), lineWidth: 3)
+                    .frame(width: 104, height: 104)
+                Image(systemName: remaining > 0 ? "tray.full.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 40))
+                    .foregroundStyle(remaining > 0 ? MoveShowView.claudeOrange : Color.green)
+                    .symbolEffect(.bounce, value: remaining)
             }
-            Text(source.name).font(.headline)
-            Text(source.remaining > 0 ? "\(source.remaining) da sistemare" : "in ordine ✓")
-                .font(.caption).foregroundStyle(source.remaining > 0 ? Color.secondary : Color.green)
+            Text(remaining > 0 ? "\(remaining) da sistemare" : "Tutto in ordine ✓")
+                .font(.headline)
+                .foregroundStyle(remaining > 0 ? Color.primary : Color.green)
                 .contentTransition(.numericText())
+            if sources.count > 1 {
+                Text(sources.filter { $0.remaining > 0 }.map { "\($0.name) \($0.remaining)" }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            } else if let s = sources.first {
+                Text(s.name).font(.caption).foregroundStyle(.secondary)
+            }
         }
-        .frame(width: 200)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 18).fill(.ultraThinMaterial))
+        .frame(maxWidth: 260)
     }
 }
 
@@ -399,7 +485,7 @@ private struct FlyingFile: View {
     let flight: MoveShow.Flight
     var body: some View {
         VStack(spacing: 2) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: flight.url.path))
+            Image(nsImage: flight.icon)
                 .resizable()
                 .frame(width: 40, height: 40)
                 .shadow(color: .black.opacity(0.25), radius: 4, y: 2)

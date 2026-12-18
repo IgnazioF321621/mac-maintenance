@@ -167,6 +167,38 @@ enum UITest {
         showWindow.orderOut(nil)
         print("UI ok: Riordino animato (\(show.total) file, \(show.dests.count) cartelle)")
 
+        // Tanti file e tante cartelle: le cartelle in più vanno in «Altre cartelle», le icone volano comunque.
+        if let sample = org.included.first {
+            let many: [OrgFile] = (0..<1500).map { i in
+                var f = sample
+                f.id = 100_000 + i
+                f.macro = "Argomento \(i % 35)"
+                f.mini = "Sotto \(i % 4)"
+                return f
+            }
+            let big = MoveShow(mode: .preview, toMove: many, toTrash: [], unified: true, sourceName: "Tutte", byClaude: true)
+            showWindow.contentView = NSHostingView(rootView: MoveShowView(show: big, onApply: {}, onClose: {}))
+            showWindow.orderFront(nil)
+            big.runPreview()
+            var maxFlying = 0
+            let until = Date().addingTimeInterval(3)
+            while Date() < until {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                maxFlying = max(maxFlying, big.flights.count)
+            }
+            snapshot(showWindow, name: "Riordino animato con tante cartelle")
+            if big.dests.count > MoveShow.maxTiles { print("ERRORE: troppe caselle (\(big.dests.count))"); exit(1) }
+            if maxFlying < 3 { print("ERRORE: con tanti file non vola nessuna icona (\(maxFlying))"); exit(1) }
+            big.fast = true
+            let end = Date().addingTimeInterval(60)
+            while !big.finished && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+            let got = big.dests.reduce(0) { $0 + $1.count }
+            guard big.finished, got == big.total else { print("ERRORE: tante cartelle, incompleta (\(got) di \(big.total))"); exit(1) }
+            showWindow.orderOut(nil)
+            print("UI ok: Riordino animato con \(big.total) file e 35 argomenti → \(big.dests.count) caselle, fino a \(maxFlying) icone in volo")
+        }
+
         // Finestra di revisione con tutte le copie selezionate.
         model.selectAllCopies()
         let sheetWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 620),

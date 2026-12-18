@@ -734,7 +734,7 @@ final class OrganizerModel: ObservableObject {
             let trashed = Cleaner.run(trash.map { CleanupItem(url: $0.url, size: $0.size, category: .similar, reason: "Simile a un altro file") },
                                       operationID: opID) { i, name in
                 Task { @MainActor [weak self] in
-                    self?.progress = "Cestino \(i + 1) di \(trash.count) · \(name)"
+                    if i % max(1, trash.count / 200) == 0 { self?.progress = "Cestino \(i + 1) di \(trash.count) · \(name)" }
                     live.launch(i)
                 }
                 pace.wait()
@@ -742,7 +742,7 @@ final class OrganizerModel: ObservableObject {
             // 2. Gli altri vanno nel loro argomento.
             let progress: (Int, String) -> Void = { i, name in
                 Task { @MainActor [weak self] in
-                    self?.progress = "Sposto \(i + 1) di \(toMove.count) · \(name)"
+                    if i % max(1, toMove.count / 200) == 0 { self?.progress = "Sposto \(i + 1) di \(toMove.count) · \(name)" }
                     live.launch(trash.count + i)
                 }
                 pace.wait()
