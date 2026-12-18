@@ -204,10 +204,16 @@ final class MoveShow: ObservableObject {
         task?.cancel()
         task = Task { @MainActor [weak self] in
             guard let self else { return }
-            for i in self.items.indices {
+            // In veloce i file partono a gruppi: una pausa per ogni file, anche brevissima, con migliaia di file
+            // durava oltre un minuto (ogni pausa costa più del previsto mentre la scena si ridisegna).
+            let chunk = max(1, self.items.count / 150)
+            var i = 0
+            while i < self.items.count {
                 if Task.isCancelled { return }
-                self.launch(i)
-                let d = self.fast ? 0.004 : self.pace.delay
+                let n = self.fast ? chunk : 1
+                for j in i..<min(self.items.count, i + n) { self.launch(j) }
+                i += n
+                let d = self.fast ? 0.01 : self.pace.delay
                 try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000))
             }
             try? await Task.sleep(nanoseconds: UInt64((Self.flightTime + 0.15) * 1_000_000_000))
