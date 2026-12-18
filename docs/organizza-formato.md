@@ -173,6 +173,10 @@ contano come estensione solo lettere e cifre con almeno una lettera. Il tipo si 
 giusta si aggiunge rinominando (`.jpg`, `.pdf`…; le scansioni PaperMaster Pro e i fax eFax prendono `.efx`, che
 Converti trasforma in PDF). Il `percorso` resta il nome intero, con la data.
 
+**File dello scanner (1.8.1)**: MaxDesk*.ini/.ini2, PP11Thumbs*.ptn/.ptn2, Thumbs.db e desktop.ini non si rinominano;
+in Organizza vanno sempre nella cartella «Da eliminare» (in cima alla cartella di arrivo), qualunque cosa dicano
+regole e Claude. Nella proposta non serve assegnarli.
+
 **Cartelle (1.8.0)**: quando si lavora su una cartella (non su file scelti uno per uno) l'inventario ha anche
 `"cartelle": [ { "percorso": "Banca/2019", "nome": "2019", "file": 12 } ]` (le sottocartelle; tutte con «Anche le
 sottocartelle», altrimenti il primo livello; `"percorso": ""` = la cartella scelta stessa, solo se scelta o trascinata).

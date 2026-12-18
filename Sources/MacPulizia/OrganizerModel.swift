@@ -496,6 +496,7 @@ final class OrganizerModel: ObservableObject {
 
     /// Applica le regole attive (la prima che vale vince). I file spostati a mano restano dove li hai messi.
     func applyRules() {
+        defer { applyJunk() }
         guard rulesActive else {
             for i in files.indices { files[i].rule = nil }
             return
@@ -517,6 +518,21 @@ final class OrganizerModel: ObservableObject {
                 files[i].ren = parts
                 files[i].refreshName(enabled: true)
             }
+        }
+    }
+
+    /// I file di servizio dello scanner vanno tutti in «Da eliminare» (in cima alla cartella di arrivo), senza nome nuovo.
+    /// Vince su regole e Claude; uno spostato a mano resta dove l'hai messo.
+    private func applyJunk() {
+        for i in files.indices where !files[i].manual && Organizer.isScannerJunk(files[i].url) {
+            files[i].macro = Organizer.junkFolder
+            files[i].mini = ""
+            files[i].sub = ""
+            files[i].byClaude = false
+            files[i].rule = "file dello scanner"
+            files[i].ren = nil
+            files[i].nameEdited = false
+            files[i].refreshName(enabled: false)
         }
     }
 

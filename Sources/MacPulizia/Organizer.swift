@@ -86,6 +86,17 @@ enum Organizer {
     static let skipExtensions: Set<String> = ["crdownload", "part", "download", "tmp", "partial", "opdownload"]
     static let skipNames: Set<String> = [".DS_Store", ".localized", "Icon\r"]
 
+    /// Cartella dove finiscono i file di servizio dello scanner (Ignazio la butta via in un colpo solo).
+    static let junkFolder = "Da eliminare"
+
+    /// File di servizio di scanner e Windows, che non servono a nessuno (1.8.1):
+    /// MaxDesk*.ini/.ini2, PP11Thumbs*.ptn/.ptn2 (anche già rinominati, es. «MaxDesk 2008-01.ini»), Thumbs.db, desktop.ini.
+    static func isScannerJunk(_ url: URL) -> Bool {
+        let n = url.lastPathComponent.lowercased()
+        if n == "thumbs.db" || n == "ehthumbs.db" || n == "desktop.ini" { return true }
+        return n.range(of: #"^(maxdesk.*\.ini2?|pp\d*thumbs.*\.ptn2?)$"#, options: .regularExpression) != nil
+    }
+
     // MARK: Raccolta (sola lettura)
 
     struct Collected {

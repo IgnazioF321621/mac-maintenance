@@ -358,6 +358,11 @@ enum SelfTest {
         guard caseOnly.moved.count == 1, (try? fm.contentsOfDirectory(atPath: root.path))?.contains("Occupata") == true else { fail("solo maiuscole") }
         guard Cleaner.restore(caseOnly.moved[0]) == nil, (try? fm.contentsOfDirectory(atPath: root.path))?.contains("occupata") == true else { fail("ripristino cartella") }
         try? fm.removeItem(at: root)
+        // 1.8.1: file dello scanner riconosciuti (vanno in «Da eliminare»), i documenti veri no.
+        let junk = ["MaxDesk.ini", "maxdesk.ini2", "MaxDesk 2008-01.ini", "PP11Thumbs.ptn", "PP11Thumbs 2008-01.ptn2", "Thumbs.db"]
+        let notJunk = ["Maxdesk manuale.pdf", "thumbs.jpg", "PP11 elenco.txt", "Assegno.ini.pdf"]
+        guard junk.allSatisfy({ Organizer.isScannerJunk(URL(fileURLWithPath: "/x/" + $0)) }),
+              !notJunk.contains(where: { Organizer.isScannerJunk(URL(fileURLWithPath: "/x/" + $0)) }) else { fail("file dello scanner") }
         print("Trascina: doppioni in una cartella (\(scan.duplicates.count) gruppo), file sparsi, cartella comune ok")
     }
 

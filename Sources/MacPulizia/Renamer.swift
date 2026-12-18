@@ -125,7 +125,9 @@ enum Renamer {
             guard v?.isRegularFile == true, v?.isPackage != true, v?.isSymbolicLink != true, v?.isAliasFile != true,
                   v?.isHidden != true else { out.skipped += 1; continue }
             let name = url.lastPathComponent
-            if name.hasPrefix(".") || Organizer.skipNames.contains(name) || Organizer.skipExtensions.contains(url.pathExtension.lowercased()) {
+            // File di servizio dello scanner: non si rinominano (Organizza li mette in «Da eliminare»).
+            if name.hasPrefix(".") || Organizer.skipNames.contains(name) || Organizer.skipExtensions.contains(url.pathExtension.lowercased())
+                || Organizer.isScannerJunk(url) {
                 out.skipped += 1; continue
             }
             if Safety.isProtected(url) || refusal(forRoot: url.deletingLastPathComponent()) != nil { out.skipped += 1; continue }
