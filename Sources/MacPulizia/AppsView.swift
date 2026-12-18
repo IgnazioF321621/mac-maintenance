@@ -21,13 +21,75 @@ struct AppsView: View {
         return ascending ? s : s.reversed()
     }
 
+    /// App trascinate: si mostrano solo queste (percorsi).
+    @State private var focus: Set<String>?
+    @State private var dropMessage: String?
+
     var body: some View {
-        if let r = model.report {
+        Group {
+            if let r = model.report {
+                list(r)
+            } else {
+                VStack(spacing: 0) {
+                    if let m = dropMessage { InfoBox(icon: "info.circle", text: m, tint: .orange).padding(16) }
+                    NeedsScanView()
+                    DropTip(item: .apps).padding(.bottom, 24)
+                }
+            }
+        }
+        .onAppear(perform: takeDrop)
+        .onChange(of: model.pendingDrop) { _, _ in takeDrop() }
+    }
+
+    private static func key(_ u: URL) -> String { u.resolvingSymlinksInPath().standardizedFileURL.path }
+
+    /// Prende le app trascinate: le mostra da sole e le seleziona (con i loro file di supporto).
+    private func takeDrop() {
+        guard let d = model.pendingDrop, d.item == .apps else { return }
+        model.pendingDrop = nil
+        let apps = d.urls.filter { $0.pathExtension.lowercased() == "app" }
+        guard !apps.isEmpty else { dropMessage = "Qui si trascinano le app (per esempio dalla cartella Applicazioni)."; return }
+        guard let r = model.report else {
+            dropMessage = "Per mostrarti le app trascinate serve prima l'analisi: premi «Avvia analisi», poi trascinale di nuovo."
+            return
+        }
+        let wanted = Set(apps.map(Self.key))
+        let found = r.apps.filter { wanted.contains(Self.key($0.url)) && $0.bundleID != "com.ignazio.puliziamac" }
+        guard !found.isEmpty else {
+            dropMessage = "Queste app non sono tra quelle che si possono togliere (app di sistema, Neatnik stesso, o fuori dalla cartella Applicazioni)."
+            focus = nil
+            return
+        }
+        focus = Set(found.map { Self.key($0.url) })
+        for app in found where !app.isApple { model.setSelected(app.url, true) }
+        dropMessage = found.count < apps.count ? "Alcune app trascinate non si possono togliere e non compaiono." : nil
+    }
+
+    private func list(_ r: ScanReport) -> some View {
             let apps = sorted(r.apps.filter { app in
-                app.bundleID != "com.ignazio.puliziamac" && (!hideApple || !app.isApple) && (showRecent || app.unused(days: 180))
+                if let focus { return focus.contains(Self.key(app.url)) }
+                return app.bundleID != "com.ignazio.puliziamac" && (!hideApple || !app.isApple) && (showRecent || app.unused(days: 180))
             })
-            VStack(spacing: 0) {
+            return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
+                if let focus {
+                    HStack(spacing: 10) {
+                        Image(systemName: "hand.draw").foregroundStyle(Color.accentColor)
+                        Text(focus.count == 1 ? "Mostro solo l'app trascinata, già selezionata con i suoi file." : "Mostro solo le \(focus.count) app trascinate, già selezionate con i loro file.")
+                            .font(.callout.bold())
+                        Spacer(minLength: 0)
+                        Button {
+                            self.focus = nil
+                        } label: {
+                            Label("Mostra tutte le app", systemImage: "xmark.circle")
+                        }
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.08)))
+                } else {
+                    DropTip(item: .apps)
+                }
+                if let m = dropMessage { InfoBox(icon: "info.circle", text: m, tint: .orange) }
                 InfoBox(icon: "info.circle",
                         text: "Qui vedi le app che non apri da più di 6 mesi, dalla meno usata: sono le candidate da togliere. Le app che usi sono nascoste (le puoi mostrare con l'interruttore) e comunque segnate «In uso». La data è quella dell'ultima apertura secondo macOS. Le app Apple (Pages, Keynote, GarageBand…) si possono reinstallare dall'App Store; quelle di sistema non compaiono qui perché non vanno toccate. Selezionando un'app vengono selezionati anche i suoi file di supporto (preferenze, cache, dati), come fa AppCleaner: li vedrai elencati prima di confermare. Chiudi l'app prima di rimuoverla.")
                 HStack(spacing: 20) {
@@ -60,9 +122,6 @@ struct AppsView: View {
                 }
             }
             }
-        } else {
-            NeedsScanView()
-        }
     }
 }
 

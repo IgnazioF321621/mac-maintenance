@@ -30,6 +30,15 @@ final class AppModel: ObservableObject {
     @Published var lastBackup: Date?
     @Published var backupChecked = false
 
+    // Trascinamento (1.8.0)
+    /// File trascinati su App o Icone cartelle, in attesa che la vista li prenda.
+    @Published var pendingDrop: PendingDrop?
+    /// Doppioni e file grandi cercati solo nelle cartelle trascinate.
+    @Published var folderScan: FolderScan? { didSet { rebuildCandidates() } }
+    @Published var folderScanning = false
+    @Published var folderProgress = ""
+    @Published var folderMessage: String?
+
     let organizer = OrganizerModel()
     let compressor = CompressModel()
     let renamer = RenameModel()
@@ -76,6 +85,35 @@ final class AppModel: ObservableObject {
 
     func cancelScan() { flag.cancel() }
 
+    /// Cerca doppioni e file grandi solo nelle cartelle (o file) trascinati. Legge soltanto.
+    func startFolderScan(_ urls: [URL]) {
+        guard !isScanning, !folderScanning, !isCleaning else { return }
+        let roots = urls.filter { u in
+            FileDrop.isFolder(u) ? Renamer.refusal(forRoot: u) == nil : !Safety.isProtected(u)
+        }
+        guard !roots.isEmpty else {
+            folderMessage = "Queste cartelle sono di sistema o di un'app: non le guardo."
+            return
+        }
+        folderMessage = roots.count < urls.count ? "Alcune cartelle di sistema o di app sono state lasciate fuori." : nil
+        folderScanning = true
+        folderProgress = "Avvio…"
+        flag.reset()
+        let flag = self.flag
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let scanner = Scanner(isCancelled: { flag.isCancelled }, progress: { _, detail in
+                Task { @MainActor [weak self] in self?.folderProgress = detail }
+            })
+            let result = scanner.scanFolders(roots)
+            let cancelled = flag.isCancelled
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if !cancelled { self.folderScan = result }
+                self.folderScanning = false
+            }
+        }
+    }
+
     func refreshPermissions() { fullDiskAccess = Safety.hasFullDiskAccess() }
 
     static func revealInFinder(_ url: URL) {
@@ -86,7 +124,21 @@ final class AppModel: ObservableObject {
 
     private func rebuildCandidates() {
         var c: [URL: CleanupItem] = [:]
-        guard let r = report else { candidates = [:]; selected = []; return }
+        // Prima le cartelle trascinate, poi l'analisi completa (che ha i dati più completi, se c'è).
+        if let fs = folderScan {
+            for g in fs.duplicates {
+                let keepName = g.files.first { $0.url == g.suggestedKeep }?.name ?? "l'originale"
+                for f in g.files {
+                    c[f.url] = CleanupItem(url: f.url, size: f.size, category: .duplicate,
+                                           reason: "Copia identica di «\(keepName)» (\(g.files.count) copie in tutto)")
+                }
+            }
+            for f in fs.large where c[f.url] == nil {
+                c[f.url] = CleanupItem(url: f.url, size: f.size, category: .largeFile,
+                                       reason: "Ultimo uso: \(Fmt.ago(f.lastActivity))")
+            }
+        }
+        guard let r = report else { candidates = c; selected = selected.filter { c[$0] != nil }; return }
         for g in r.duplicates {
             let keepName = g.files.first { $0.url == g.suggestedKeep }?.name ?? "l'originale"
             for f in g.files {
@@ -153,7 +205,7 @@ final class AppModel: ObservableObject {
     }
 
     func selectAllCopies() {
-        report?.duplicates.forEach { selectCopies(of: $0) }
+        (folderScan?.duplicates ?? report?.duplicates ?? []).forEach { selectCopies(of: $0) }
     }
 
     func select(_ urls: [URL]) {
@@ -176,7 +228,7 @@ final class AppModel: ObservableObject {
 
     /// Gruppi di doppioni in cui sarebbero selezionate tutte le copie (non permesso).
     var duplicateViolations: [DuplicateGroup] {
-        (report?.duplicates ?? []).filter { g in g.files.allSatisfy { selected.contains($0.url) } }
+        ((report?.duplicates ?? []) + (folderScan?.duplicates ?? [])).filter { g in g.files.allSatisfy { selected.contains($0.url) } }
     }
 
     // MARK: Pulizia
@@ -224,6 +276,7 @@ final class AppModel: ObservableObject {
                 let movedPaths = Set(result.moved.map { $0.originalPath })
                 let movedURLs = Set(items.filter { movedPaths.contains($0.url.path) }.map { $0.url })
                 self.report?.remove(movedURLs)
+                self.folderScan?.remove(movedURLs)
                 self.selected.subtract(movedURLs)
                 self.lastResult = result
                 self.isCleaning = false
@@ -239,8 +292,32 @@ final class AppModel: ObservableObject {
         guard let i = log.firstIndex(where: { $0.id == entryID }), !log[i].restored else { return nil }
         if let error = Cleaner.restore(log[i]) { return "\(log[i].name): \(error)" }
         log[i].restored = true
+        // Cartella rinominata e rimessa com'era: i file dentro tornano sotto il nome di prima anche nel registro.
+        if log[i].category == "Rinomina cartella" { relocateLog(from: log[i].trashPath, to: log[i].originalPath, except: log[i].id) }
         CleanupLog.save(log)
         return nil
+    }
+
+    /// Una cartella ha cambiato nome o posto: le righe del registro con file lì dentro seguono il nuovo percorso,
+    /// così «Ripristina» continua a trovarli. Tocca solo il registro, non i file.
+    func relocateLog(from old: String, to new: String, except: UUID? = nil) {
+        guard old != new else { return }
+        func swap(_ p: String) -> String { p.hasPrefix(old + "/") ? new + p.dropFirst(old.count) : p }
+        for i in log.indices where !log[i].restored && log[i].id != except {
+            log[i].originalPath = swap(log[i].originalPath)
+            log[i].trashPath = swap(log[i].trashPath)
+            log[i].replacementPath = log[i].replacementPath.map(swap)
+        }
+        CleanupLog.save(log)
+    }
+
+    /// Registra le cartelle rinominate una alla volta, aggiornando le righe precedenti.
+    func appendFolderRenames(_ entries: [LogEntry]) {
+        for e in entries {
+            relocateLog(from: e.originalPath, to: e.trashPath)
+            log.append(e)
+        }
+        CleanupLog.save(log)
     }
 
     func restoreOperation(_ opID: UUID) -> [String] {

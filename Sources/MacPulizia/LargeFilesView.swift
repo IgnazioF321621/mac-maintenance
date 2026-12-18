@@ -19,12 +19,31 @@ struct LargeFilesView: View {
     }
 
     var body: some View {
-        if let r = model.report {
-            let files = sorted(onlyOld ? r.oldLargeFiles : r.largeFiles)
+        if model.folderScanning {
+            FolderScanProgress()
+        } else if let fs = model.folderScan {
+            content(fs.large, scope: fs)
+        } else if let r = model.report {
+            content(r.largeFiles, scope: nil)
+        } else {
             VStack(spacing: 0) {
+                if let m = model.folderMessage { InfoBox(icon: "info.circle", text: m, tint: .orange).padding(16) }
+                NeedsScanView()
+                DropTip(item: .large).padding(.bottom, 24)
+            }
+        }
+    }
+
+    private func content(_ all: [FileEntry], scope: FolderScan?) -> some View {
+            let files = sorted(onlyOld ? all.filter { $0.sortActivity < ScanReport.oneYearAgo } : all)
+            return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 InfoBox(icon: "info.circle",
-                        text: "File più grandi di 100 MB nella tua cartella Inizio e in iCloud Drive (solo quelli già scaricati). «Ultimo uso» è la data in cui macOS ha visto aprire il file; se manca si usa la data di modifica. Clicca sulle intestazioni per ordinare.")
+                        text: scope == nil
+                            ? "File più grandi di 100 MB nella tua cartella Inizio e in iCloud Drive (solo quelli già scaricati). «Ultimo uso» è la data in cui macOS ha visto aprire il file; se manca si usa la data di modifica. Clicca sulle intestazioni per ordinare."
+                            : "File più grandi di 100 MB nelle cartelle che hai trascinato (solo quelli già scaricati). «Ultimo uso» è la data in cui macOS ha visto aprire il file; se manca si usa la data di modifica.")
+                if let scope { FolderScanBar(scan: scope) } else { DropTip(item: .large) }
+                if let m = model.folderMessage { InfoBox(icon: "info.circle", text: m, tint: .orange) }
                 HStack {
                     Toggle("Mostra solo quelli non usati da più di un anno", isOn: $onlyOld)
                     Spacer()
@@ -45,6 +64,10 @@ struct LargeFilesView: View {
             }
             .padding([.horizontal, .top], 16)
             LazyList {
+                if files.isEmpty {
+                    Text(scope == nil ? "Nessun file grande da mostrare." : "Nessun file da 100 MB in su in queste cartelle.")
+                        .foregroundStyle(.secondary).padding(.top, 12)
+                }
                 ForEach(files) { f in
                     HStack(spacing: 10) {
                         SelectBox(url: f.url).frame(width: 20)
@@ -66,8 +89,5 @@ struct LargeFilesView: View {
                 }
             }
             }
-        } else {
-            NeedsScanView()
-        }
     }
 }

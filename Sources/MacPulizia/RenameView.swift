@@ -9,6 +9,9 @@ struct RenameView: View {
     @State private var editEnte = ""
     @State private var editDopo = ""
     @State private var kinds: Set<FileKind> = []
+    @State private var allFolders = false
+    @State private var editingFolder: Int?
+    @State private var folderText = ""
 
     static let teal = Color(red: 0.16, green: 0.55, blue: 0.62)
     static let indigo = Color(red: 0.33, green: 0.36, blue: 0.78)
@@ -20,6 +23,7 @@ struct RenameView: View {
                 InfoBox(icon: "character.cursor.ibeam",
                         text: "Dà a tutti i file lo stesso tipo di nome, chiaro e ordinato. La data è quella del documento: dal nome, dai dati della foto o del PDF, altrimenti dal giorno di creazione. Prima vedi l'anteprima, poi decidi tu, e ogni nome si rimette com'era da «Cronologia e ripristino». File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.")
                 sourceRow
+                DropTip(item: .rename)
                 if let msg = ren.message {
                     InfoBox(icon: "info.circle", text: msg, tint: msg.contains("Non") || msg.contains("non è") ? .orange : .green)
                 }
@@ -28,16 +32,106 @@ struct RenameView: View {
                             text: "Rinominati \(r.moved.count) file." + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati com'erano (es. \(r.failed[0].item.url.lastPathComponent): \(r.failed[0].reason)).") + " Per annullare: «Cronologia e ripristino».",
                             tint: .green)
                 }
-                if ren.phase == .ready && !ren.files.isEmpty { chatBox }
+                if ren.phase == .ready && (!ren.files.isEmpty || !ren.folders.isEmpty) { chatBox }
             }
             if ren.phase == .ready || ren.phase == .applying { preview }
         }
-        .alert("Rinominare \(ren.toRename.count) file?", isPresented: $ren.showConfirm) {
+        .alert("Rinominare \(countText)?", isPresented: $ren.showConfirm) {
             Button("Annulla", role: .cancel) {}
             Button("Rinomina") { ren.apply(into: model) }
         } message: {
-            Text("I file restano dove sono, cambia solo il nome. Potrai rimettere i nomi di prima dalla sezione «Cronologia e ripristino».")
+            Text("File e cartelle restano dove sono, cambia solo il nome. Potrai rimettere i nomi di prima dalla sezione «Cronologia e ripristino».")
         }
+    }
+
+    /// «12 file e 2 cartelle»
+    private var countText: String {
+        let f = ren.toRename.count, c = ren.foldersToRename.count
+        let files = "\(f) file", dirs = c == 1 ? "1 cartella" : "\(c) cartelle"
+        if c == 0 { return files }
+        return f == 0 ? dirs : "\(files) e \(dirs)"
+    }
+
+    // MARK: Cartelle (1.8.0)
+
+    @ViewBuilder
+    private var foldersSection: some View {
+        let changed = ren.folders.filter { $0.changed }
+        let shown = allFolders ? ren.folders : changed
+        if !ren.folders.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Label(changed.isEmpty ? "Cartelle: nessun nome da cambiare" : "Cartelle da rinominare: \(ren.foldersToRename.count)",
+                          systemImage: "folder").font(.headline)
+                    Spacer()
+                    Button(allFolders ? "Mostra solo quelle da cambiare" : "Mostra tutte le cartelle (\(ren.folders.count))") {
+                        allFolders.toggle()
+                    }
+                    .buttonStyle(.link)
+                }
+                Text("Claude può proporre un nome migliore anche per le cartelle; puoi anche cambiarlo tu con la matita. Cambia solo il nome, la cartella resta dov'è.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(shown) { d in
+                    folderRow(d)
+                    RowDivider()
+                }
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    private func folderRow(_ d: RenameModel.RenFolder) -> some View {
+        HStack(spacing: 10) {
+            Toggle("", isOn: Binding(get: { d.include }, set: { v in
+                if let i = ren.folders.firstIndex(where: { $0.id == d.id }) { ren.folders[i].include = v }
+            }))
+            .labelsHidden()
+            .disabled(!d.changed)
+            Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 2) {
+                if editingFolder == d.id {
+                    HStack {
+                        TextField("Nome nuovo", text: $folderText).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+                        Button("OK") {
+                            if let i = ren.folders.firstIndex(where: { $0.id == d.id }) {
+                                let n = Renamer.cleanFolder(folderText)
+                                ren.folders[i].newName = n.isEmpty ? d.name : n
+                                ren.folders[i].include = true
+                            }
+                            editingFolder = nil
+                        }
+                        .controlSize(.small)
+                        Button("Annulla") { editingFolder = nil }.controlSize(.small)
+                    }
+                } else if d.changed {
+                    HStack(spacing: 6) {
+                        Text(d.name).strikethrough().foregroundStyle(.secondary).lineLimit(1)
+                        Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
+                        Text(d.newName).fontWeight(.semibold).lineLimit(1)
+                    }
+                } else {
+                    Text(d.name).lineLimit(1)
+                }
+                Text((d.rel.isEmpty ? "La cartella scelta" : d.rel) + (d.motivo.map { " · \($0)" } ?? ""))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            Button {
+                folderText = d.newName
+                editingFolder = d.id
+            } label: { Image(systemName: "pencil") }
+            .buttonStyle(.borderless)
+            .help("Scrivi tu il nome nuovo della cartella")
+            if d.changed {
+                Button {
+                    if let i = ren.folders.firstIndex(where: { $0.id == d.id }) { ren.folders[i].newName = d.name; ren.folders[i].motivo = nil }
+                } label: { Image(systemName: "arrow.uturn.backward") }
+                .buttonStyle(.borderless)
+                .help("Lascia il nome com'è")
+            }
+        }
+        .padding(.vertical, 4)
+        .opacity(d.changed && !d.include ? 0.5 : 1)
     }
 
     // MARK: Intestazione
@@ -106,7 +200,7 @@ struct RenameView: View {
 
     private var chatBox: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Nomi più precisi con Claude in chat (gratis, con il tuo abbonamento)", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
+            Label("Nomi più precisi con Claude in chat (gratis, con il tuo abbonamento), anche per le cartelle", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
             Text("1. Clicca «Esporta per Claude».\n2. Nella chat del progetto scrivi: «Ho esportato l'elenco da rinominare, preparami i nomi».\n3. Quando Claude ha finito, clicca «Importa i nomi di Claude» e controlla l'anteprima.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             Toggle("Includi le prime righe di PDF, testi e scansioni (più preciso)", isOn: $ren.includeExcerpt)
@@ -127,7 +221,7 @@ struct RenameView: View {
     private var preview: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Anteprima: \(ren.toRename.count) file da rinominare").font(.title3.bold())
+                Text("Anteprima: \(countText) da rinominare").font(.title3.bold())
                     .contentTransition(.numericText())
                 if ren.alreadyOK > 0 {
                     Text("· \(ren.alreadyOK) hanno già il nome giusto").foregroundStyle(.secondary)
@@ -136,11 +230,11 @@ struct RenameView: View {
                 Button {
                     ren.showConfirm = true
                 } label: {
-                    Label("Rinomina \(ren.toRename.count) file", systemImage: "pencil.line")
+                    Label("Rinomina \(countText)", systemImage: "pencil.line")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Self.teal)
-                .disabled(ren.busy || ren.toRename.isEmpty)
+                .disabled(ren.busy || ren.renameCount == 0)
             }
             Text((ren.claudeUsed ? "Descrizioni proposte da Claude. " : "Descrizioni ricavate dal nome attuale. ")
                  + "Clicca la matita per correggere descrizione, ente (all'inizio tra parentesi quadre) e la parola dopo la data (es. «saldo» per il pagamento, che così sta subito dopo la sua bolletta), togli la spunta ai file da lasciare come sono.")
@@ -176,6 +270,7 @@ struct RenameView: View {
             if ren.files.isEmpty && ren.phase == .ready {
                 Text("Nessun file da rinominare qui. 👍").foregroundStyle(.secondary).padding(.top, 8)
             }
+            foldersSection
         }
         .padding(.top, 16)
         .padding(.bottom, 6)

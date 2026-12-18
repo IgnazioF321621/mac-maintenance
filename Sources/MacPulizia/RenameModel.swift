@@ -26,6 +26,22 @@ final class RenameModel: ObservableObject {
     @Published var progress = ""
     /// File scelti a mano (invece di una cartella intera).
     @Published var picked: [URL]?
+    /// Cartelle (1.8.0): le sottocartelle e, se scelta da te, la cartella stessa. Il nome nuovo lo propone Claude o lo scrivi tu.
+    @Published var folders: [RenFolder] = []
+
+    struct RenFolder: Identifiable {
+        let id: Int
+        let url: URL
+        /// Percorso relativo alla cartella scelta ("" = la cartella stessa).
+        let rel: String
+        var newName: String
+        var include = true
+        var motivo: String?
+        var name: String { url.lastPathComponent }
+        var changed: Bool { !newName.isEmpty && newName != name }
+    }
+    var foldersToRename: [RenFolder] { folders.filter { $0.include && $0.changed } }
+    var renameCount: Int { toRename.count + foldersToRename.count }
 
     var root: URL {
         switch source {
@@ -54,27 +70,28 @@ final class RenameModel: ObservableObject {
         panel.prompt = "Scegli"
         panel.message = "Scegli una cartella, oppure uno o più file da rinominare."
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        let urls = panel.urls.map { $0.standardizedFileURL }
-        var isDir: ObjCBool = false
-        if urls.count == 1, FileManager.default.fileExists(atPath: urls[0].path, isDirectory: &isDir), isDir.boolValue {
+        use(panel.urls.map { $0.standardizedFileURL })
+    }
+
+    /// Cartella o file scelti (dal pannello o trascinati dal Finder).
+    func use(_ urls: [URL]) {
+        guard !busy, !urls.isEmpty else { return }
+        if urls.count == 1, FileDrop.isFolder(urls[0]) {
             if let r = Renamer.refusal(forRoot: urls[0]) { message = r; return }
             picked = nil
             source = .custom(urls[0])
         } else {
-            let files = urls.filter { u in
-                var d: ObjCBool = false
-                return FileManager.default.fileExists(atPath: u.path, isDirectory: &d) && !d.boolValue
-            }
+            let files = FileDrop.split(urls).files
             guard !files.isEmpty else { message = "Scegli una sola cartella, oppure dei file."; return }
             picked = files
-            source = .custom(files[0].deletingLastPathComponent())
+            source = .custom(FileDrop.commonParent(files) ?? files[0].deletingLastPathComponent())
         }
         reset()
         collect()
     }
 
     func reset() {
-        files = []; phase = .idle; lastResult = nil; message = nil; claudeUsed = false
+        files = []; folders = []; phase = .idle; lastResult = nil; message = nil; claudeUsed = false
     }
 
     // MARK: Raccolta
@@ -86,10 +103,23 @@ final class RenameModel: ObservableObject {
         lastResult = result
         claudeUsed = false
         let rootURL = root, rec = recursive, only = picked
+        var isCustom = false
+        if case .custom = source { isCustom = true }
+        let withRoot = isCustom
         Task.detached(priority: .userInitiated) {
             let c = Renamer.collect(root: rootURL, recursive: rec, only: only)
+            // Cartelle: solo quando si lavora su una cartella (non su file scelti uno per uno).
+            var dirs: [RenFolder] = []
+            if only == nil {
+                if withRoot { dirs.append(RenFolder(id: 0, url: rootURL, rel: "", newName: rootURL.lastPathComponent)) }
+                for (u, rel) in Renamer.collectFolders(root: rootURL, recursive: rec) {
+                    dirs.append(RenFolder(id: dirs.count, url: u, rel: rel, newName: u.lastPathComponent))
+                }
+            }
+            let folderList = dirs
             await MainActor.run { [weak self] in
                 guard let self else { return }
+                self.folders = folderList
                 self.files = c.files
                 self.skipped = c.skipped
                 self.cloudOnly = c.cloudOnly
@@ -169,6 +199,10 @@ final class RenameModel: ObservableObject {
     L'app compone il nome finale come "[Enel] Bolletta luce 2026-03.pdf" (senza ente: "Bolletta luce 2026-03.pdf").
     Scrivi accanto il file proposta-rinomina.json:
     { "versione": 1, "tipo": "rinomina", "nomi": [ { "percorso": "<percorso esatto dell'elenco>", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15", "dopo": "" } ] }
+    CARTELLE (facoltativo): "cartelle" elenca le sottocartelle (percorso "" = la cartella scelta stessa).
+    Se un nome di cartella è sbagliato, poco chiaro o non segue lo stile delle altre, aggiungi alla proposta
+    "cartelle": [ { "percorso": "<percorso esatto della cartella>", "nome": "Nuovo nome", "motivo": "perché" } ].
+    Solo il nome cambia, la cartella resta dov'è. Non elencare quelle che vanno già bene. Niente / : nei nomi.
     Non rinominare né spostare file: lo fa l'app dopo l'approvazione.
     """
 
@@ -176,29 +210,38 @@ final class RenameModel: ObservableObject {
         let percorso: String; let nome: String; let tipo: String; let data: String?; let fonteData: String
         let estratto: String?; let propostaLocale: String; let enteLocale: String; let dopoLocale: String
     }
+    struct InvFolder: Codable { let percorso: String; let nome: String; let file: Int }
     struct Inventory: Codable {
         let versione: Int; let tipo: String; let cartella: String; let stile: String; let creato: String
         let istruzioni: String; let file: [InvFile]
+        var cartelle: [InvFolder]? = nil
     }
     struct Proposal: Codable {
         struct Name: Codable { let percorso: String; let descrizione: String?; let ente: String?; let data: String?; let dopo: String? }
-        let versione: Int?; let tipo: String?; let nomi: [Name]
+        struct Folder: Codable { let percorso: String; let nome: String; let motivo: String? }
+        let versione: Int?; let tipo: String?; let nomi: [Name]?
+        let cartelle: [Folder]?
     }
 
     func exportForChat() {
         let snapshot = files, withExcerpt = includeExcerpt, rootPath = root.path, st = style
+        let folderSnap = folders.map { f in
+            InvFolder(percorso: f.rel, nome: f.name,
+                      file: files.filter { $0.url.standardizedFileURL.path.hasPrefix(f.url.standardizedFileURL.path + "/") }.count)
+        }
         progress = "Preparo l'elenco per Claude…"
         Task.detached(priority: .userInitiated) { [weak self] in
             let ex = withExcerpt ? Organizer.excerpts(snapshot.map { ($0.url, $0.ext) }, ocr: true, progress: { d, n in
                 Task { @MainActor [weak self] in self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
             }) : []
-            let inv = Inventory(versione: 1, tipo: "rinomina", cartella: rootPath, stile: st.rawValue,
+            var inv = Inventory(versione: 1, tipo: "rinomina", cartella: rootPath, stile: st.rawValue,
                                 creato: ISO8601DateFormatter().string(from: Date()), istruzioni: Self.instructions,
                                 file: snapshot.enumerated().map { k, f in
                                     InvFile(percorso: f.rel, nome: f.name, tipo: f.kind,
                                             data: f.date.map { Renamer.dayFormat.string(from: $0) }, fonteData: f.dateSource,
                                             estratto: withExcerpt ? ex[k] : nil, propostaLocale: f.desc, enteLocale: f.ente, dopoLocale: f.dopo)
                                 })
+            if !folderSnap.isEmpty { inv.cartelle = folderSnap }
             var err: String?
             do {
                 try FileManager.default.createDirectory(at: ChatHandoff.folder, withIntermediateDirectories: true)
@@ -227,7 +270,19 @@ final class RenameModel: ObservableObject {
         var byPath: [String: Int] = [:]
         for i in files.indices { byPath[norm(files[i].rel)] = i }
         var applied = 0, unknown = 0
-        for n in p.nomi {
+        var byFolder: [String: Int] = [:]
+        for i in folders.indices { byFolder[norm(folders[i].rel)] = i }
+        var foldersApplied = 0
+        for c in p.cartelle ?? [] {
+            guard let i = byFolder[norm(c.percorso)] else { unknown += 1; continue }
+            let n = Renamer.cleanFolder(c.nome)
+            guard !n.isEmpty else { continue }
+            folders[i].newName = n
+            folders[i].motivo = c.motivo
+            folders[i].include = true
+            foldersApplied += 1
+        }
+        for n in p.nomi ?? [] {
             guard let i = byPath[norm(n.percorso)] else { unknown += 1; continue }
             if let d = n.descrizione.map(Renamer.clean), !d.isEmpty { files[i].desc = d }
             if let e = n.ente { files[i].ente = Renamer.clean(e) }
@@ -240,26 +295,39 @@ final class RenameModel: ObservableObject {
             files[i].byClaude = true
             applied += 1
         }
-        claudeUsed = applied > 0
+        claudeUsed = applied > 0 || foldersApplied > 0
         refreshNames()
-        message = "Nomi di Claude importati: \(applied) file." + (unknown > 0 ? " \(unknown) ignorati perché non sono nell'elenco." : "")
+        message = "Nomi di Claude importati: \(applied) file" + (foldersApplied > 0 ? " e \(foldersApplied) cartell\(foldersApplied == 1 ? "a" : "e")." : ".") + (unknown > 0 ? " \(unknown) ignorati perché non sono nell'elenco." : "")
     }
 
     // MARK: Rinomina
 
     func apply(into app: AppModel) {
         let list = toRename
-        guard !list.isEmpty else { return }
+        let dirList = foldersToRename.map { (url: $0.url, newName: $0.newName) }
+        guard !list.isEmpty || !dirList.isEmpty else { return }
         phase = .applying
         let opID = UUID()
+        let oldRoot = root
         Task.detached(priority: .userInitiated) {
-            let result = Renamer.apply(list, operationID: opID) { i, name in
+            // Prima i file (i percorsi sono quelli di adesso), poi le cartelle dalla più profonda.
+            let fileResult = list.isEmpty ? CleanupResult() : Renamer.apply(list, operationID: opID) { i, name in
                 Task { @MainActor [weak self] in self?.progress = "Rinomino \(i + 1) di \(list.count) · \(name)" }
             }
+            let dirResult = dirList.isEmpty ? CleanupResult() : Renamer.applyFolders(dirList, operationID: opID)
+            var both = fileResult
+            both.moved += dirResult.moved
+            both.failed += dirResult.failed
+            let result = both
             await MainActor.run { [weak self] in
-                app.log.append(contentsOf: result.moved)
+                app.log.append(contentsOf: fileResult.moved)
                 CleanupLog.save(app.log)
+                app.appendFolderRenames(dirResult.moved)
                 guard let self else { return }
+                // La cartella scelta ha cambiato nome: si continua a lavorare su quella nuova.
+                if let e = dirResult.moved.first(where: { $0.originalPath == oldRoot.path }) {
+                    self.source = .custom(URL(fileURLWithPath: e.trashPath, isDirectory: true))
+                }
                 // Rileggo la cartella: i file appena rinominati restano nell'elenco (con il nome nuovo),
                 // così si possono ancora esportare per Claude o correggere.
                 let renamed = Dictionary(result.moved.map { ($0.originalPath, $0.trashPath) }, uniquingKeysWith: { a, _ in a })

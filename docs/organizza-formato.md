@@ -168,6 +168,20 @@ Claude risponde con `proposta-rinomina.json`:
 L'app compone il nome «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
 aggiungendo « 2», « 3» e rinomina solo dopo l'approvazione. Ogni cambio si annulla da «Cronologia e ripristino».
 
+**Cartelle (1.8.0)**: quando si lavora su una cartella (non su file scelti uno per uno) l'inventario ha anche
+`"cartelle": [ { "percorso": "Banca/2019", "nome": "2019", "file": 12 } ]` (le sottocartelle; tutte con «Anche le
+sottocartelle», altrimenti il primo livello; `"percorso": ""` = la cartella scelta stessa, solo se scelta o trascinata).
+Claude può aggiungere alla proposta i nomi nuovi delle cartelle da cambiare (solo quelle):
+
+```json
+{ "versione": 1, "tipo": "rinomina", "nomi": [],
+  "cartelle": [ { "percorso": "Banca", "nome": "Banche", "motivo": "Come le altre cartelle al plurale" } ] }
+```
+
+La cartella cambia solo nome e resta dov'è. Se il nome c'è già viene lasciata com'è (per unire due cartelle si usa
+«Unisci cartelle» in Organizza). Download, Scrivania e Documenti non si rinominano. Ogni cambio è in Cronologia
+(«Rinomina cartella») e si annulla; i ripristini dei file che stanno dentro continuano a funzionare.
+
 ## Cartella scelta (Neatnik 1.1)
 
 Con «Altra cartella…» si riordina una cartella qualsiasi (es. `Documenti/7. PERSONALE/Banche`).
@@ -188,7 +202,7 @@ I file già nella cartella giusta (stessa macro e mini) non vengono toccati.
 (es. `Pagamenti/AssegniBancari/Emessi/2008/05_mag/x.pdf` → macro `Pagamenti`, mini `AssegniBancari`,
 sottocartella `Emessi/2008/05_mag`). Con `"mantieniSottocartelle": true` (opzione «Tieni le sottocartelle», attiva di
 serie) la sottocartella resta anche quando Claude cambia macro/mini. Per cambiarla, l'assegnazione può avere
-`"sottocartella": "2008/05"` (stringa vuota = direttamente in mini).
+`"sottocartella": "2008/05"` (stringa vuota = direttamente in mini). Con `"mantieniSottocartelle": false` in cima alla proposta (1.7.4) tutti i file vanno direttamente in macro/mini, senza le vecchie sottocartelle. Un nome uguale a mini (o a macro se mini è vuoto) all'inizio della sottocartella non si ripete (niente `Compensi/2004/2004`).
 `"troncato": true` vuol dire che la cartella ha più di 8000 file e l'elenco ne contiene solo una parte.
 
 ## Riordino + Rinomina insieme (Neatnik 1.1)

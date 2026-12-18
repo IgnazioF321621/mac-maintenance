@@ -87,6 +87,11 @@ struct Sidebar: View {
                 Section(g.title) {
                     ForEach(g.items) { item in
                         SidebarLabel(item: item, badge: badge(item))
+                            .modifier(SidebarDropTarget(item: item) { urls in
+                                // Rilasciando su una voce si apre quella sezione con i file già dentro.
+                                selection = item
+                                model.handleDrop(urls, for: item)
+                            })
                             .tag(item)
                     }
                 }
@@ -203,6 +208,9 @@ struct ContentView: View {
                 }
                 detailView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .fileDrop(hint: (selection ?? .overview).dropHint) { urls in
+                        model.handleDrop(urls, for: selection ?? .overview)
+                    }
                     .sheet(item: $preview.request) { r in
                         PreviewSheet(request: r) { preview.request = nil }
                     }

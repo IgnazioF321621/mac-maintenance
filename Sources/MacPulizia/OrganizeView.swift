@@ -277,10 +277,15 @@ struct OrganizeView: View {
                 .help("Scegli una cartella qualsiasi da riordinare, per esempio Documenti › 7. PERSONALE › Banche")
                 Spacer(minLength: 0)
             }
+            if org.custom == nil { DropTip(item: .organize) }
             if let c = org.custom {
                 HStack(spacing: 10) {
                     Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
                     Text(Fmt.shortPath(c)).font(.callout.bold()).lineLimit(1).truncationMode(.head)
+                    if let only = org.onlyFiles {
+                        Text("· solo \(only.count == 1 ? "1 file trascinato" : "\(only.count) file trascinati")")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     Button {
                         org.useFolder(org.folder)
                     } label: {
@@ -299,7 +304,7 @@ struct OrganizeView: View {
                     .fixedSize()
                     .disabled(busy)
                     Toggle("Anche i file nelle sottocartelle", isOn: $org.customRecursive)
-                        .disabled(busy)
+                        .disabled(busy || org.onlyFiles != nil)
                         .help("Prende anche i file già dentro le sottocartelle: quelli già al posto giusto restano dove sono")
                 }
                 .font(.callout)

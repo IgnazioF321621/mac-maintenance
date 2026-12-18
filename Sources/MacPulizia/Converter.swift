@@ -51,6 +51,21 @@ enum Converter {
 
     struct Found { var items: [Item] = []; var tooMany = false; var skipped = 0 }
 
+    /// Solo i file trascinati (1.8.0).
+    static func find(files: [URL]) -> Found {
+        var out = Found()
+        for u in files {
+            let v = try? u.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard v?.isRegularFile == true, v?.isSymbolicLink != true, !Safety.isProtected(u) else { continue }
+            if modern.contains(u.pathExtension.lowercased()) { continue }
+            if Safety.isCloudOnly(u) { out.skipped += 1; continue }
+            guard let item = inspect(u, id: out.items.count, size: Int64(v?.fileSize ?? 0)) else { continue }
+            out.items.append(item)
+            if out.items.count >= maxFiles { out.tooMany = true; break }
+        }
+        return out
+    }
+
     static func find(in root: URL, recursive: Bool) -> Found {
         var out = Found()
         let fm = FileManager.default
@@ -420,6 +435,8 @@ final class ConvertModel: ObservableObject {
     @Published var tooMany = false
     @Published var skippedCloud = 0
     @Published var confirm = false
+    /// File trascinati: si guardano solo questi (nil = tutta la cartella).
+    @Published var picked: [URL]?
 
     var chosen: [Converter.Item] { items.filter { $0.include && $0.ready } }
     var saving: Int64 { chosen.reduce(0) { $0 + $1.saving } }
@@ -435,7 +452,28 @@ final class ConvertModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url?.standardizedFileURL else { return }
         if let why = Renamer.refusal(forRoot: url) { message = why; return }
         root = url
+        picked = nil
         items = []; searched = false; message = nil
+    }
+
+    /// Arrivano file o cartelle trascinati: cerca subito lì.
+    @MainActor
+    func use(_ urls: [URL]) {
+        guard !busy else { return }
+        let (folders, files) = FileDrop.split(urls)
+        if folders.count == 1 && files.isEmpty {
+            if let why = Renamer.refusal(forRoot: folders[0]) { message = why; return }
+            root = folders[0]
+            picked = nil
+        } else if !files.isEmpty && folders.isEmpty {
+            picked = files
+            root = FileDrop.commonParent(files) ?? files[0].deletingLastPathComponent()
+        } else {
+            message = "Trascina una sola cartella, oppure solo dei file."
+            return
+        }
+        items = []; searched = false; message = nil
+        search()
     }
 
     func search() {
@@ -443,9 +481,9 @@ final class ConvertModel: ObservableObject {
         message = nil
         progress = "Cerco i formati vecchi…"
         clearWork()
-        let root = root, recursive = recursive
+        let root = root, recursive = recursive, only = picked
         Task.detached(priority: .userInitiated) { [weak self] in
-            var found = Converter.find(in: root, recursive: recursive)
+            var found = only.map { Converter.find(files: $0) } ?? Converter.find(in: root, recursive: recursive)
             // Prova di conversione delle immagini (in un file temporaneo), così si vede il peso vero.
             for i in found.items.indices where found.items[i].target != nil && !Converter.docExts.contains(found.items[i].ext) {
                 let text = "Provo \(i + 1) di \(found.items.count) · \(found.items[i].url.lastPathComponent)"
@@ -548,12 +586,28 @@ struct ConvertView: View {
                 StepCard(n: 1, title: "Dove cerco?", done: conv.searched) {
                     HStack(spacing: 10) {
                         Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
-                        Text(Fmt.shortPath(conv.root)).font(.callout.bold()).lineLimit(1).truncationMode(.head)
+                        if let p = conv.picked {
+                            Text(p.count == 1 ? p[0].lastPathComponent : "\(p.count) file trascinati")
+                                .font(.callout.bold()).lineLimit(1).truncationMode(.middle)
+                            Button {
+                                conv.picked = nil; conv.items = []; conv.searched = false
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Torna alla cartella intera")
+                            .disabled(conv.busy)
+                        } else {
+                            Text(Fmt.shortPath(conv.root)).font(.callout.bold()).lineLimit(1).truncationMode(.head)
+                        }
                         Button("Cambia…") { conv.chooseFolder() }.disabled(conv.busy)
-                        Toggle("Anche nelle sottocartelle", isOn: $conv.recursive).disabled(conv.busy)
+                        if conv.picked == nil {
+                            Toggle("Anche nelle sottocartelle", isOn: $conv.recursive).disabled(conv.busy)
+                        }
                         Spacer(minLength: 0)
                     }
                     .font(.callout)
+                    DropTip(item: .convert)
                     HStack(spacing: 10) {
                         Button {
                             conv.search()

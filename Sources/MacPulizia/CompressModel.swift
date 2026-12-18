@@ -49,16 +49,39 @@ final class CompressModel: ObservableObject {
 
     // MARK: Ricerca
 
-    func scan(roots: [URL]? = nil) {
+    /// Cartelle o file trascinati: si cerca solo lì (nil = tutto il Mac).
+    @Published var scope: [URL]?
+
+    /// Arrivano file o cartelle trascinati: cerca solo lì. Per i file scelti a mano niente soglie minime.
+    func scan(dropped urls: [URL]) {
+        guard !busy else { return }
+        let ok = urls.filter { !Safety.isProtected($0) }
+        guard !ok.isEmpty else { return }
+        scope = ok
+        let onlyFiles = ok.allSatisfy { !FileDrop.isFolder($0) }
+        scan(roots: ok, limits: onlyFiles ? .tiny : CompressScanner.Limits())
+    }
+
+    /// Torna a cercare in tutto il Mac.
+    func clearScope() {
+        guard !busy else { return }
+        scope = nil
+        candidates = []; skipped = []; selected = []; summary = nil
+        phase = .idle
+    }
+
+    func scan(roots: [URL]? = nil, limits: CompressScanner.Limits = CompressScanner.Limits()) {
         guard !busy else { return }
         phase = .scanning
         summary = nil
         progressText = "Cerco i file…"
         flag.reset()
         let flag = self.flag
-        let roots = roots ?? CompressScanner.defaultRoots()
+        let roots = roots ?? scope ?? CompressScanner.defaultRoots()
+        let filesOnly = roots.allSatisfy { !FileDrop.isFolder($0) }
+        let lim = filesOnly ? CompressScanner.Limits.tiny : limits
         Task.detached(priority: .userInitiated) { [weak self] in
-            let r = await CompressScanner.scan(roots: roots, isCancelled: { flag.isCancelled }) { text in
+            let r = await CompressScanner.scan(roots: roots, limits: lim, isCancelled: { flag.isCancelled }) { text in
                 Task { @MainActor [weak self] in self?.progressText = text }
             }
             await MainActor.run { [weak self] in

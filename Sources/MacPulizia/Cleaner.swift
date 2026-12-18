@@ -30,8 +30,8 @@ struct LogEntry: Codable, Identifiable {
     var id = UUID()
     let operationID: UUID
     let date: Date
-    let originalPath: String
-    let trashPath: String
+    var originalPath: String
+    var trashPath: String
     let size: Int64
     let category: String
     var restored = false
@@ -168,6 +168,17 @@ enum Cleaner {
                 try fm.trashItem(at: URL(fileURLWithPath: rep), resultingItemURL: nil)
             } catch {
                 return "Non riesco a mettere nel Cestino la versione compressa: \(error.localizedDescription)"
+            }
+        }
+        // Cartella rinominata cambiando solo maiuscole/minuscole: per il Mac è lo stesso nome, si passa da un nome temporaneo.
+        if src.path != dst.path && src.path.lowercased() == dst.path.lowercased() {
+            let tmp = src.deletingLastPathComponent().appendingPathComponent(".neatnik-\(UUID().uuidString)")
+            do {
+                try fm.moveItem(at: src, to: tmp)
+                do { try fm.moveItem(at: tmp, to: dst) } catch { try? fm.moveItem(at: tmp, to: src); throw error }
+                return nil
+            } catch {
+                return error.localizedDescription
             }
         }
         if fm.fileExists(atPath: dst.path) {

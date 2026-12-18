@@ -80,6 +80,8 @@ enum ChatHandoff {
     CARTELLE PROFONDE: "sottocartella" nell'inventario è dove sta il file sotto mini (es. "Emessi/2008/05_mag").
     Con "mantieniSottocartelle": true l'app la conserva anche se cambi macro/mini: non appiattire anni e mesi.
     Per cambiarla scrivi "sottocartella" nell'assegnazione (es. "2008/05", "" = direttamente in mini).
+    Per mettere TUTTI i file direttamente in macro/mini, senza le loro vecchie sottocartelle (anni, mesi),
+    scrivi in cima alla proposta "mantieniSottocartelle": false.
     "troncato": true = l'elenco non contiene tutti i file della cartella: dillo a Ignazio.
 
     UNA SOLA CARTELLA (inventario-download.json ecc., "versione": 1)
@@ -147,7 +149,8 @@ enum ChatHandoff {
         /// Facoltativo: cartelle sotto mini (es. "2008/05_mag"). "" = direttamente in mini.
         var sottocartella: String? = nil
     }
-    struct Proposal: Codable { let versione: Int?; let cartella: String?; let assegnazioni: [Assignment]; let simili: [SimilarEntry]?; let cartelle: [FolderAssignment]? }
+    struct Proposal: Codable { let versione: Int?; let cartella: String?; let assegnazioni: [Assignment]; let simili: [SimilarEntry]?; let cartelle: [FolderAssignment]?
+        var mantieniSottocartelle: Bool? = nil }
 
     static func nfc(_ s: String) -> String { s.precomposedStringWithCanonicalMapping }
 
@@ -265,6 +268,9 @@ enum ChatHandoff {
             if !files[i].manual {
                 if let sc = a.sottocartella {
                     files[i].sub = Organizer.cleanSub(sc)
+                } else if p.mantieniSottocartelle == false {
+                    // Claude ha chiesto di mettere i file direttamente in macro/mini, senza le vecchie sottocartelle.
+                    files[i].sub = ""
                 } else if !keepSub && (files[i].macro != macro || files[i].mini != mini) {
                     files[i].sub = ""
                 } else if keepSub && files[i].sub.isEmpty {

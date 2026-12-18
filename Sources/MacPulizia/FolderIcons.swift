@@ -152,6 +152,7 @@ enum FolderIcons {
 // MARK: - Vista
 
 struct FolderIconsView: View {
+    @EnvironmentObject var model: AppModel
     @State private var design = FolderIcons.Design()
     @State private var folders: [URL] = []
     @State private var records: [FolderIcons.Record] = FolderIcons.loadRecords()
@@ -181,6 +182,29 @@ struct FolderIconsView: View {
                 if !records.isEmpty { recordsPane }
             }
         }
+        .onAppear(perform: takeDrop)
+        .onChange(of: model.pendingDrop) { _, _ in takeDrop() }
+    }
+
+    /// Cartelle trascinate → nell'elenco. Un'immagine trascinata → diventa l'icona.
+    private func takeDrop() {
+        guard let d = model.pendingDrop, d.item == .folderIcons else { return }
+        model.pendingDrop = nil
+        let (dirs, files) = FileDrop.split(d.urls)
+        var refused: [String] = []
+        for u in dirs {
+            if let why = FolderIcons.refusal(u) { refused.append("\(u.lastPathComponent): \(why)") } else if !folders.contains(u) { folders.append(u) }
+        }
+        var usedImage = false
+        if let img = files.lazy.compactMap({ u -> NSImage? in
+            guard let t = UTType(filenameExtension: u.pathExtension), t.conforms(to: .image) else { return nil }
+            return NSImage(contentsOf: u)
+        }).first {
+            update { design.overlay = .image; design.image = img }
+            usedImage = true
+        }
+        if !files.isEmpty && !usedImage { refused.append("i file non sono cartelle né immagini") }
+        message = refused.isEmpty ? nil : "Non posso usare: " + refused.joined(separator: "; ")
     }
 
     private var header: some View {
@@ -278,6 +302,7 @@ struct FolderIconsView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(folders.isEmpty)
             }
+            DropTip(item: .folderIcons)
             if !suggestions.isEmpty {
                 Text("Le tue cartelle in Documenti (clicca per sceglierle):").font(.caption).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
