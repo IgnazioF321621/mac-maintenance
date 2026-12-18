@@ -18,7 +18,7 @@ if [ -n "${NEATNIK_CERT:-}" ]; then
      && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPASS" "$KC" > /dev/null; then
     security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
     SIGN_ID="Neatnik (Ignazio)"
-    echo "Firma con il certificato fisso «$SIGN_ID»"
+    echo "Firma con il certificato fisso «${SIGN_ID}»"
   else
     echo "ATTENZIONE: certificato non importato, uso la firma ad-hoc"
   fi
