@@ -812,7 +812,20 @@ enum SelfTest {
         guard fl.macro == "PTCasa", fl.mini == "PTBollette" else { fail("argomento precedente \(fl.macro)/\(fl.mini)") }
         guard Archive.existingTopics()["PTCasa"] == ["PTBollette"] else { fail("argomenti esistenti") }
         var groups = Archive.localSimilar(c.files)
-        guard groups.contains(where: { Set($0.members) == [fa.id, fb.id] }) else { fail("simili locali") }
+        guard let lg = groups.first(where: { Set($0.members) == [fa.id, fb.id] }) else { fail("simili locali") }
+        guard lg.keep == nil else { fail("simili con contenuto diverso: di norma vanno tenuti tutti") }
+        do {
+            let t = fm.temporaryDirectory.appendingPathComponent("pt-identici-\(UUID().uuidString)")
+            try? fm.createDirectory(at: t, withIntermediateDirectories: true)
+            let u1 = t.appendingPathComponent("contratto.pdf"), u2 = t.appendingPathComponent("contratto copia.pdf")
+            try? "uguale".write(to: u1, atomically: true, encoding: .utf8)
+            try? "uguale".write(to: u2, atomically: true, encoding: .utf8)
+            let same = Archive.localSimilar([OrgFile(id: 1, url: u1, size: 6, modified: nil, kind: "PDF", macro: "X", mini: "Y"),
+                                             OrgFile(id: 2, url: u2, size: 6, modified: nil, kind: "PDF", macro: "X", mini: "Y")])
+            guard same.count == 1, same[0].keep != nil else { fail("copie identiche: andrebbe proposta una da tenere") }
+            try? fm.removeItem(at: t)
+            print("File simili: diversi → tienili tutti; identici → una da tenere")
+        }
         print("Archivio unico: raccolti \(c.files.count) file, \(groups.count) gruppi simili")
 
         var files = c.files

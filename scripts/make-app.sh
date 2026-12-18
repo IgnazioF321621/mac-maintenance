@@ -25,9 +25,7 @@ if [ -f Support/AppIcon-1024.png ]; then
   iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 fi
 
-# Firma "ad-hoc" (gratuita): necessaria sui Mac con chip Apple.
-codesign --force --deep --sign - "$APP"
-codesign --verify --verbose "$APP"
+./scripts/sign-app.sh "$APP"
 
 (cd build && ditto -c -k --keepParent "Neatnik.app" "Neatnik.zip")
 echo "Creato build/Neatnik.zip"
