@@ -388,7 +388,7 @@ final class OrganizerModel: ObservableObject {
             files[i].refreshName(enabled: alsoRename)
             return
         }
-        let ext = files[i].ren?.ext ?? files[i].url.pathExtension.lowercased()
+        let ext = files[i].ren?.ext ?? Renamer.realExt(files[i].url)
         if !ext.isEmpty && (t as NSString).pathExtension.lowercased() != ext { t += ".\(ext)" }
         files[i].newName = t
         files[i].nameEdited = true

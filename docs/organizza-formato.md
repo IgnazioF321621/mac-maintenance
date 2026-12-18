@@ -168,6 +168,11 @@ Claude risponde con `proposta-rinomina.json`:
 L'app compone il nome «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
 aggiungendo « 2», « 3» e rinomina solo dopo l'approvazione. Ogni cambio si annulla da «Cronologia e ripristino».
 
+**File senza estensione (1.8.1)**: un nome come «01_Noleggio Cappello_21.02» non ha estensione (".02" è una data):
+contano come estensione solo lettere e cifre con almeno una lettera. Il tipo si riconosce dal contenuto e l'estensione
+giusta si aggiunge rinominando (`.jpg`, `.pdf`…; le scansioni PaperMaster Pro e i fax eFax prendono `.efx`, che
+Converti trasforma in PDF). Il `percorso` resta il nome intero, con la data.
+
 **Cartelle (1.8.0)**: quando si lavora su una cartella (non su file scelti uno per uno) l'inventario ha anche
 `"cartelle": [ { "percorso": "Banca/2019", "nome": "2019", "file": 12 } ]` (le sottocartelle; tutte con «Anche le
 sottocartelle», altrimenti il primo livello; `"percorso": ""` = la cartella scelta stessa, solo se scelta o trascinata).

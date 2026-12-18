@@ -466,6 +466,35 @@ enum SelfTest {
         else { fail("eFax a strisce: le 11 strisce devono fare 2 pagine, la prima A4") }
         print("Converti: fax eFax → JPEG \(Fmt.bytes(e1.1)) e PDF di 2 pagine \(Fmt.bytes(e2.1))")
         print("Converti: eFax a strisce → 2 pagine (prima \(Int(r1.width))×\(Int(r1.height)) pt)")
+        // 1.8.1: assegni senza estensione con la data nel nome («…_21.02»): scansioni PaperMaster Pro e JPEG.
+        var pm = Data([0xDC, 0xFE] + [UInt8](repeating: 0x01, count: 0x14)) + Data("PaperMaster Pro".utf8) + Data(repeating: 0, count: 900)
+        for k in 0..<11 { pm += jpegData(picture(gray: k % 2 == 0, w: 1728, h: 300)) + Data([0]) }
+        let pmURL = root.appendingPathComponent("01_Noleggio Cappello_21.02")
+        fm.createFile(atPath: pmURL.path, contents: pm)
+        let jpURL = root.appendingPathComponent("02_Iscrizione_03.11")
+        fm.createFile(atPath: jpURL.path, contents: page)
+        // File «vecchi»: quelli modificati da meno di 10 minuti Rinomina li salta (potrebbero essere in uso).
+        for u in [pmURL, jpURL] { try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400)], ofItemAtPath: u.path) }
+        guard Renamer.realExt(pmURL) == "", Renamer.stem(pmURL) == "01_Noleggio Cappello_21.02",
+              Renamer.realExt(URL(fileURLWithPath: "/a/b.PDF")) == "pdf", Renamer.realExt(URL(fileURLWithPath: "/a/b.7z")) == "7z",
+              Renamer.realExt(URL(fileURLWithPath: "/a/estratto 2004.03")) == "" else { fail("estensione vera") }
+        guard Renamer.sniffExtension(pmURL) == "efx", Renamer.sniffExtension(jpURL) == "jpg",
+              Renamer.localParts(for: pmURL, modified: nil)?.ext == "efx", Renamer.localParts(for: jpURL, modified: nil)?.ext == "jpg",
+              Organizer.kindName(of: pmURL) == "Documenti", Organizer.kindName(of: jpURL) == "Immagini" else {
+            fail("riconoscimento senza estensione: \(Renamer.sniffExtension(pmURL) ?? "nil") \(Renamer.sniffExtension(jpURL) ?? "nil")")
+        }
+        let renPM = Renamer.collect(root: root, recursive: false, only: [pmURL, jpURL])
+        guard renPM.files.count == 2, renPM.files.allSatisfy({ !$0.addedExt.isEmpty }) else { fail("Rinomina senza estensione: \(renPM.files.map { $0.name })") }
+        found = Converter.find(in: root, recursive: true)
+        guard let iPM = byName("01_Noleggio Cappello_21.02"), found.items[iPM].target == .pdf, found.items[iPM].what.hasPrefix("Scansione PaperMaster"),
+              let pmPDF = Converter.prepare(found.items[iPM]), let pmDoc = CGPDFDocument(pmPDF.0 as CFURL), pmDoc.numberOfPages == 2 else {
+            fail("PaperMaster → PDF: \(found.items.map { $0.url.lastPathComponent })")
+        }
+        if byName("02_Iscrizione_03.11") != nil { fail("un JPEG senza estensione non va convertito (basta Rinomina)") }
+        try? fm.removeItem(at: pmPDF.0)
+        try? fm.removeItem(at: pmURL); try? fm.removeItem(at: jpURL)
+        found = Converter.find(in: root, recursive: true)
+        print("Converti: scansione PaperMaster «…_21.02» → PDF di 2 pagine; JPEG senza estensione lasciato a Rinomina")
         for i in [iFax, iBmp] {
             guard let r = Converter.prepare(found.items[i]) else { fail("prova di conversione \(found.items[i].url.lastPathComponent)") }
             found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2

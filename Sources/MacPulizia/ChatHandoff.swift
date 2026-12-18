@@ -341,13 +341,13 @@ enum ChatHandoff {
 
     /// Parti vuote del nome (Claude le riempie); nil per i file da non rinominare.
     static func emptyParts(for f: OrgFile) -> RenParts? {
-        var ext = f.url.pathExtension.lowercased()
-        if ext.isEmpty || ext.contains(" ") {
+        var ext = Renamer.realExt(f.url)
+        if ext.isEmpty {
             guard let sniffed = Renamer.sniffExtension(f.url) else { return nil }
             ext = sniffed
         }
         if ["Codice", "Font", "Installer"].contains(Organizer.kindName(ext)) { return nil }
-        let date = Renamer.parse(stem: (f.name as NSString).deletingPathExtension).date ?? f.modified
+        let date = Renamer.parse(stem: Renamer.stem(f.url)).date ?? f.modified
         return RenParts(desc: "", ente: "", date: date, dopo: "", ext: ext)
     }
 }

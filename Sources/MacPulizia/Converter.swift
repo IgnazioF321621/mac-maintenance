@@ -23,7 +23,7 @@ enum Converter {
         var newSize: Int64?
         var include = true
 
-        var ext: String { url.pathExtension.lowercased() }
+        var ext: String { Renamer.realExt(url) }
         var ready: Bool { target != nil && tmp != nil }
         var saving: Int64 { max(0, size - (newSize ?? size)) }
     }
@@ -57,7 +57,7 @@ enum Converter {
         for u in files {
             let v = try? u.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
             guard v?.isRegularFile == true, v?.isSymbolicLink != true, !Safety.isProtected(u) else { continue }
-            if modern.contains(u.pathExtension.lowercased()) { continue }
+            if modern.contains(Renamer.realExt(u)) { continue }
             if Safety.isCloudOnly(u) { out.skipped += 1; continue }
             guard let item = inspect(u, id: out.items.count, size: Int64(v?.fileSize ?? 0)) else { continue }
             out.items.append(item)
@@ -81,7 +81,7 @@ enum Converter {
                     continue
                 }
                 guard v?.isRegularFile == true else { continue }
-                let ext = u.pathExtension.lowercased()
+                let ext = Renamer.realExt(u)
                 if modern.contains(ext) { continue }
                 if Safety.isCloudOnly(u) { out.skipped += 1; continue }
                 guard let item = inspect(u, id: out.items.count, size: Int64(v?.fileSize ?? 0)) else { continue }
@@ -94,7 +94,7 @@ enum Converter {
 
     /// Guarda dentro il file e decide cosa si può fare. nil = non interessa (formato normale che non serve convertire).
     static func inspect(_ u: URL, id: Int, size: Int64) -> Item? {
-        let ext = u.pathExtension.lowercased()
+        let ext = Renamer.realExt(u)
         let head = firstBytes(u, 16)
         // PDF con un'altra estensione: basta dargli il nome giusto.
         if head.starts(with: Array("%PDF".utf8)) {
@@ -103,7 +103,8 @@ enum Converter {
         // Fax eFax (.efx): intestazione chiusa seguita da normali JPEG (pagine intere o strisce).
         if let pages = efxPages(u), !pages.isEmpty {
             let single = pages.count == 1 && pages[0].count == 1
-            return Item(id: id, url: u, size: size, what: "Fax eFax" + (pages.count > 1 ? ", \(pages.count) pagine" : ""),
+            let kind = isPaperMaster(firstBytes(u, 64)) ? "Scansione PaperMaster" : "Fax eFax"
+            return Item(id: id, url: u, size: size, what: kind + (pages.count > 1 ? ", \(pages.count) pagine" : ""),
                         target: single ? .jpeg : .pdf)
         }
         if let src = CGImageSourceCreateWithURL(u as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
@@ -231,12 +232,22 @@ enum Converter {
     /// Intestazione dei fax eFax: dc fe 88 bd (poi circa 2 KB di dati propri e i JPEG delle pagine).
     static let efxMagic: [UInt8] = [0xDC, 0xFE, 0x88, 0xBD]
 
+    /// Scansioni di PaperMaster Pro (1.8.1): dc fe, «PaperMaster Pro» al byte 0x16, poi strisce JPEG come eFax.
+    static func isPaperMaster(_ b: [UInt8]) -> Bool {
+        let tag = Array("PaperMaster".utf8)
+        return b.count >= 0x16 + tag.count && b[0] == 0xDC && b[1] == 0xFE && Array(b[0x16..<(0x16 + tag.count)]) == tag
+    }
+
+    /// Contenitore di fax o scansioni con JPEG dentro (eFax o PaperMaster), dai primi 64 byte.
+    static func isFaxContainer(_ b: [UInt8]) -> Bool {
+        (b.count >= 4 && Array(b[0..<4]) == efxMagic) || isPaperMaster(b)
+    }
+
     /// Le pagine JPEG contenute in un .efx (o .jfx). nil = non è un fax eFax o non contiene immagini leggibili.
     /// Tutte le JPEG contenute nel fax, nell'ordine: possono essere pagine intere o strisce di una pagina.
     static func efxStrips(_ u: URL) -> [Data]? {
-        let ext = u.pathExtension.lowercased()
-        let head = firstBytes(u, 4)
-        guard head == efxMagic || ext == "efx" || ext == "jfx" else { return nil }
+        let ext = Renamer.realExt(u)
+        guard isFaxContainer(firstBytes(u, 64)) || ext == "efx" || ext == "jfx" else { return nil }
         guard fileSize(u) < 300_000_000, let data = try? Data(contentsOf: u, options: .mappedIfSafe) else { return nil }
         let pages = embeddedJPEGs([UInt8](data)).compactMap { r -> Data? in
             let d = data.subdata(in: r)
@@ -400,7 +411,7 @@ enum Converter {
         }
         guard fm.fileExists(atPath: item.url.path) else { return (nil, "Il file non c'è più") }
         let dir = item.url.deletingLastPathComponent()
-        let base = item.url.deletingPathExtension().lastPathComponent
+        let base = Renamer.stem(item.url)
         let ext = target == .jpeg ? "jpg" : "pdf"
         let dest = Organizer.uniqueDestination(dir, name: base + "." + ext)
         let original = (try? fm.attributesOfItem(atPath: item.url.path)) ?? [:]
