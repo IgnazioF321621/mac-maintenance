@@ -141,6 +141,7 @@ struct Sidebar: View {
                 Text("Usati \(Int((used * 100).rounded()))% di \(Fmt.bytes(d.total))").font(.caption2).foregroundStyle(.secondary)
             }
             Text("Versione \(AppInfo.version)").font(.caption2).foregroundStyle(.tertiary)
+            UpdateFooter()
         }
         .padding(12)
         .background(.bar)
