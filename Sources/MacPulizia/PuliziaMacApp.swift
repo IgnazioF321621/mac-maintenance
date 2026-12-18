@@ -483,6 +483,13 @@ enum SelfTest {
         guard Renamer.realExt(pmURL) == "", Renamer.stem(pmURL) == "01_Noleggio Cappello_21.02",
               Renamer.realExt(URL(fileURLWithPath: "/a/b.PDF")) == "pdf", Renamer.realExt(URL(fileURLWithPath: "/a/b.7z")) == "7z",
               Renamer.realExt(URL(fileURLWithPath: "/a/estratto 2004.03")) == "" else { fail("estensione vera") }
+        // «04 Fin Palermo 01 2005-10.02»: «.02» è il giorno della data, non un'estensione.
+        let dOld = Renamer.parse(stem: Renamer.stem(URL(fileURLWithPath: "/x/04 Fin Palermo 01 2005-10.02"))).date
+        guard let dOld, Renamer.dayFormat.string(from: dOld) == "2005-10-02" else { fail("data con il punto: \(String(describing: dOld))") }
+        let noExt = root.appendingPathComponent("03_Carmelo Cascone_01")
+        fm.createFile(atPath: noExt.path, contents: pm)
+        guard Renamer.sniffExtension(noExt) == "efx" else { fail("file senza estensione PaperMaster") }
+        try? fm.removeItem(at: noExt)
         guard Renamer.sniffExtension(pmURL) == "efx", Renamer.sniffExtension(jpURL) == "jpg",
               Renamer.localParts(for: pmURL, modified: nil)?.ext == "efx", Renamer.localParts(for: jpURL, modified: nil)?.ext == "jpg",
               Organizer.kindName(of: pmURL) == "Documenti", Organizer.kindName(of: jpURL) == "Immagini" else {
