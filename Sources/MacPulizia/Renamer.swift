@@ -510,7 +510,7 @@ enum Renamer {
         let ext = p.ext
         let desc = clean(p.desc).isEmpty ? kindWord(ext) : clean(p.desc)
         let ente = clean(p.ente)
-        let dopo = clean(p.dopo).lowercased()
+        let dopo = clean(p.dopo)
         let stem = (ente.isEmpty ? "" : "[\(ente)] ") + desc + (p.date.map { " " + monthFormat.string(from: $0) } ?? "")
             + (dopo.isEmpty ? "" : " " + dopo)
         return ext.isEmpty ? stem : "\(stem).\(ext)"

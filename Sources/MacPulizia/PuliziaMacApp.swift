@@ -528,6 +528,15 @@ enum SelfTest {
         fm.createFile(atPath: noExt.path, contents: pm)
         guard Renamer.sniffExtension(noExt) == "efx" else { fail("file senza estensione PaperMaster") }
         try? fm.removeItem(at: noExt)
+        // 1.8.2: intestazione vera degli assegni Sikla (nome a 0x1A, oppure assente) e docx senza estensione.
+        let realHead: [UInt8] = [0xDC, 0xFE, 0x8C, 0x68, 0x03, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xDC, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x17, 0x01, 0x00, 0xAC, 0xD2, 0x47]
+        guard Converter.isPaperMaster(realHead + [UInt8]("PaperMaster Pro".utf8) + [UInt8](repeating: 0, count: 30)),
+              Converter.isPaperMaster(realHead + [UInt8](repeating: 0, count: 40)),
+              !Converter.isPaperMaster([0xDC, 0xFE] + [UInt8](repeating: 0x41, count: 60)) else { fail("intestazione PaperMaster reale") }
+        let docxNoExt = root.appendingPathComponent("091118_Nuovo Consigl [rich]")
+        fm.createFile(atPath: docxNoExt.path, contents: Data([0x50, 0x4B, 0x03, 0x04]) + Data(repeating: 0, count: 30) + Data("[Content_Types].xml word/document.xml".utf8))
+        guard Renamer.sniffExtension(docxNoExt) == "docx" else { fail("docx senza estensione") }
+        try? fm.removeItem(at: docxNoExt)
         guard Renamer.sniffExtension(pmURL) == "efx", Renamer.sniffExtension(jpURL) == "jpg",
               Renamer.localParts(for: pmURL, modified: nil)?.ext == "efx", Renamer.localParts(for: jpURL, modified: nil)?.ext == "jpg",
               Organizer.kindName(of: pmURL) == "Documenti", Organizer.kindName(of: jpURL) == "Immagini" else {
@@ -750,7 +759,7 @@ enum SelfTest {
         for (k, v) in expected where got[k] != v { fail("\(k) → \(got[k] ?? "nil"), atteso \(v)") }
         var withDopo = c.files.first { $0.name == "CONTRATTO AFFITTO.docx" }!
         withDopo.dopo = "Saldo"
-        if Renamer.compose(withDopo, style: .enteFirst) != "Contratto affitto 2023-01 saldo.docx" { fail("parola dopo la data") }
+        if Renamer.compose(withDopo, style: .enteFirst) != "Contratto affitto 2023-01 Saldo.docx" { fail("parola dopo la data (maiuscole come scritte)") }
         if got["uno.md"] == got["Uno (1).MD"] { fail("due file con lo stesso nome nuovo") }
         // Stesso nome nuovo: si numerano tutti, « 1» e « 2», non solo il secondo.
         let unos = Set([got["uno.md"] ?? "", got["Uno (1).MD"] ?? ""])
