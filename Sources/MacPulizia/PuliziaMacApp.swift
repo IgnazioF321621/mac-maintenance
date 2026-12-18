@@ -120,6 +120,7 @@ enum SelfTest {
         extrasTest()
         organizeExtrasTest()
         mergeTest()
+        updaterTest()
         previewTest()
         convertTest()
         deepFolderTest()
@@ -436,6 +437,17 @@ enum SelfTest {
         guard ok(tp) else { fail("PDF scansionato letto: «\(tp)»") }
         try? fm.removeItem(at: root)
         print("Scansioni: JPEG «\(tj)» e PDF «\(tp)» letti ok")
+    }
+
+    /// 1.8.4: pulsante «Aggiorna»: confronto delle versioni e lettura del titolo della release (senza rete).
+    static func updaterTest() {
+        func fail(_ t: String) -> Never { print("ERRORE Aggiorna: \(t)"); exit(1) }
+        guard UpdateLogic.isNewer("1.8.10", than: "1.8.9"), UpdateLogic.isNewer("1.9", than: "1.8.4"),
+              !UpdateLogic.isNewer("1.8.4", than: "1.8.4"), !UpdateLogic.isNewer("1.8.3", than: "1.8.4") else { fail("confronto versioni") }
+        let json = Data(#"{"name":"Neatnik 1.8.4 – ultima versione","body":"Versione 1.8.4, compilata automaticamente"}"#.utf8)
+        guard UpdateLogic.version(fromReleaseJSON: json) == "1.8.4" else { fail("versione dal titolo della release") }
+        guard UpdateLogic.currentBuild > 0, Bundle.main.bundleIdentifier != nil || CommandLine.arguments.contains("--self-test") else { fail("versione in uso") }
+        print("Aggiorna: confronto versioni e titolo della release ok (in uso \(UpdateLogic.currentVersion) build \(UpdateLogic.currentBuild))")
     }
 
     static func convertTest() {
