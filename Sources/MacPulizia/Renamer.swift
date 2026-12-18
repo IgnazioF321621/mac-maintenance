@@ -37,12 +37,29 @@ struct RenFile: Identifiable {
 
     var name: String { url.lastPathComponent }
     /// Estensione finale: quella attuale, oppure quella riconosciuta dal contenuto.
-    var ext: String { url.pathExtension.isEmpty ? addedExt : url.pathExtension.lowercased() }
+    var ext: String { Renamer.realExt(url).isEmpty ? addedExt : Renamer.realExt(url) }
     var unchanged: Bool { newName.isEmpty || newName == name }
 }
 
 enum Renamer {
     static let maxFiles = 3000
+
+    // MARK: Estensione vera (1.8.1)
+
+    /// L'estensione vera del file, oppure "" se non ne ha una: «Noleggio_21.02» finisce con una data
+    /// (giorno.mese), non con un'estensione. Contano come estensione solo lettere e cifre con almeno una lettera.
+    static func realExt(_ url: URL) -> String {
+        let e = url.pathExtension
+        guard !e.isEmpty, !e.contains(" "), e.count <= 10,
+              e.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) }),
+              e.unicodeScalars.contains(where: { CharacterSet.letters.contains($0) }) else { return "" }
+        return e.lowercased()
+    }
+
+    /// Il nome senza l'estensione vera («Noleggio_21.02» resta intero).
+    static func stem(_ url: URL) -> String {
+        realExt(url).isEmpty ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
+    }
 
     // MARK: Raccolta (sola lettura)
 
@@ -108,7 +125,9 @@ enum Renamer {
             guard v?.isRegularFile == true, v?.isPackage != true, v?.isSymbolicLink != true, v?.isAliasFile != true,
                   v?.isHidden != true else { out.skipped += 1; continue }
             let name = url.lastPathComponent
-            if name.hasPrefix(".") || Organizer.skipNames.contains(name) || Organizer.skipExtensions.contains(url.pathExtension.lowercased()) {
+            // File di servizio dello scanner: non si rinominano (Organizza li mette in «Da eliminare»).
+            if name.hasPrefix(".") || Organizer.skipNames.contains(name) || Organizer.skipExtensions.contains(url.pathExtension.lowercased())
+                || Organizer.isScannerJunk(url) {
                 out.skipped += 1; continue
             }
             if Safety.isProtected(url) || refusal(forRoot: url.deletingLastPathComponent()) != nil { out.skipped += 1; continue }
@@ -117,12 +136,12 @@ enum Renamer {
             // File senza estensione (es. «Ginevra - CI Fronte»): il tipo si riconosce dal contenuto
             // e l'estensione giusta si aggiunge rinominando. Se non si riconosce, il file resta com'è.
             var addedExt = ""
-            if url.pathExtension.isEmpty || url.pathExtension.contains(" ") {
+            if realExt(url).isEmpty {
                 guard let sniffed = sniffExtension(url) else { out.skipped += 1; continue }
                 addedExt = sniffed
             }
             // Codice, font e installer: rinominarli può rompere qualcosa.
-            let ext = addedExt.isEmpty ? url.pathExtension.lowercased() : addedExt
+            let ext = addedExt.isEmpty ? realExt(url) : addedExt
             if ["Codice", "Font", "Installer"].contains(Organizer.kindName(ext)) { out.skipped += 1; continue }
             var stem = addedExt.isEmpty ? url.deletingPathExtension().lastPathComponent : name
             // Nome già sistemato: «[Ente] …» → l'ente si conserva.
@@ -222,9 +241,11 @@ enum Renamer {
     static func sniffExtension(_ url: URL) -> String? {
         guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? h.close() }
-        guard let data = try? h.read(upToCount: 32), data.count >= 12 else { return nil }
+        guard let data = try? h.read(upToCount: 64), data.count >= 12 else { return nil }
         let b = [UInt8](data)
-        func ascii(_ r: Range<Int>) -> String { String(decoding: b[r], as: UTF8.self) }
+        func ascii(_ r: Range<Int>) -> String { r.upperBound <= b.count ? String(decoding: b[r], as: UTF8.self) : "" }
+        // Fax eFax e scansioni PaperMaster Pro: intestazione chiusa e poi JPEG (Converti li trasforma in PDF).
+        if Converter.isFaxContainer(b) { return "efx" }
         if b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF { return "jpg" }
         if b[0...3] == [0x89, 0x50, 0x4E, 0x47] { return "png" }
         if ascii(0..<4) == "%PDF" { return "pdf" }
@@ -461,11 +482,11 @@ enum Renamer {
     /// nil = file da non rinominare (codice, font, installer, tipo sconosciuto senza estensione).
     static func localParts(for url: URL, modified: Date?) -> RenParts? {
         var addedExt = ""
-        if url.pathExtension.isEmpty || url.pathExtension.contains(" ") {
+        if realExt(url).isEmpty {
             guard let sniffed = sniffExtension(url) else { return nil }
             addedExt = sniffed
         }
-        let ext = addedExt.isEmpty ? url.pathExtension.lowercased() : addedExt
+        let ext = addedExt.isEmpty ? realExt(url) : addedExt
         if ["Codice", "Font", "Installer"].contains(Organizer.kindName(ext)) { return nil }
         var stem = addedExt.isEmpty ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
         var bracketEnte: String?

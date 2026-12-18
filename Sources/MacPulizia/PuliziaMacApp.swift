@@ -358,6 +358,36 @@ enum SelfTest {
         guard caseOnly.moved.count == 1, (try? fm.contentsOfDirectory(atPath: root.path))?.contains("Occupata") == true else { fail("solo maiuscole") }
         guard Cleaner.restore(caseOnly.moved[0]) == nil, (try? fm.contentsOfDirectory(atPath: root.path))?.contains("occupata") == true else { fail("ripristino cartella") }
         try? fm.removeItem(at: root)
+        // 1.8.1: zip trovati → aperti in una cartella con lo stesso nome (senza livello doppio), zip nel Cestino e ripristino.
+        let zroot = Safety.home.appendingPathComponent("Documents/zip-test", isDirectory: true)
+        try? fm.removeItem(at: zroot)
+        let pack = zroot.appendingPathComponent("src/pacco", isDirectory: true)
+        try? fm.createDirectory(at: pack.appendingPathComponent("dentro"), withIntermediateDirectories: true)
+        try? "uno".write(to: pack.appendingPathComponent("uno.txt"), atomically: true, encoding: .utf8)
+        try? "due".write(to: pack.appendingPathComponent("dentro/due.txt"), atomically: true, encoding: .utf8)
+        let zipURL = zroot.appendingPathComponent("pacco.zip")
+        let mk = Process()
+        mk.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        mk.arguments = ["-c", "-k", "--keepParent", pack.path, zipURL.path]
+        try? mk.run(); mk.waitUntilExit()
+        try? fm.removeItem(at: zroot.appendingPathComponent("src"))
+        fm.createFile(atPath: zroot.appendingPathComponent("rotto.zip").path, contents: Data("non è uno zip".utf8))
+        guard ZipTool.zips(in: [zipURL, zroot.appendingPathComponent("a.pdf")]) == [zipURL] else { fail("zip nell'elenco") }
+        let zr = ZipTool.open([zipURL, zroot.appendingPathComponent("rotto.zip")], operationID: UUID(), progress: { _, _ in })
+        guard zr.opened.count == 1, zr.failed.count == 1, zr.log.count == 1,
+              fm.fileExists(atPath: zroot.appendingPathComponent("pacco/uno.txt").path),
+              fm.fileExists(atPath: zroot.appendingPathComponent("pacco/dentro/due.txt").path),
+              !fm.fileExists(atPath: zipURL.path), !fm.fileExists(atPath: zroot.appendingPathComponent("pacco 2").path) else {
+            fail("apri zip: \((try? fm.contentsOfDirectory(atPath: zroot.path)) ?? []) \(zr.failed.map { $0.reason })")
+        }
+        guard Cleaner.restore(zr.log[0]) == nil, fm.fileExists(atPath: zipURL.path) else { fail("ripristino dello zip") }
+        try? fm.removeItem(at: zroot)
+        print("Zip: aperto in «pacco» (senza cartella doppia), zip rovinato segnalato, ripristino ok")
+        // 1.8.1: file dello scanner riconosciuti (vanno in «Da eliminare»), i documenti veri no.
+        let junk = ["MaxDesk.ini", "maxdesk.ini2", "MaxDesk 2008-01.ini", "PP11Thumbs.ptn", "PP11Thumbs 2008-01.ptn2", "Thumbs.db"]
+        let notJunk = ["Maxdesk manuale.pdf", "thumbs.jpg", "PP11 elenco.txt", "Assegno.ini.pdf"]
+        guard junk.allSatisfy({ Organizer.isScannerJunk(URL(fileURLWithPath: "/x/" + $0)) }),
+              !notJunk.contains(where: { Organizer.isScannerJunk(URL(fileURLWithPath: "/x/" + $0)) }) else { fail("file dello scanner") }
         print("Trascina: doppioni in una cartella (\(scan.duplicates.count) gruppo), file sparsi, cartella comune ok")
     }
 
@@ -466,6 +496,42 @@ enum SelfTest {
         else { fail("eFax a strisce: le 11 strisce devono fare 2 pagine, la prima A4") }
         print("Converti: fax eFax → JPEG \(Fmt.bytes(e1.1)) e PDF di 2 pagine \(Fmt.bytes(e2.1))")
         print("Converti: eFax a strisce → 2 pagine (prima \(Int(r1.width))×\(Int(r1.height)) pt)")
+        // 1.8.1: assegni senza estensione con la data nel nome («…_21.02»): scansioni PaperMaster Pro e JPEG.
+        var pm = Data([0xDC, 0xFE] + [UInt8](repeating: 0x01, count: 0x14)) + Data("PaperMaster Pro".utf8) + Data(repeating: 0, count: 900)
+        for k in 0..<11 { pm += jpegData(picture(gray: k % 2 == 0, w: 1728, h: 300)) + Data([0]) }
+        let pmURL = root.appendingPathComponent("01_Noleggio Cappello_21.02")
+        fm.createFile(atPath: pmURL.path, contents: pm)
+        let jpURL = root.appendingPathComponent("02_Iscrizione_03.11")
+        fm.createFile(atPath: jpURL.path, contents: page)
+        // File «vecchi»: quelli modificati da meno di 10 minuti Rinomina li salta (potrebbero essere in uso).
+        for u in [pmURL, jpURL] { try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400)], ofItemAtPath: u.path) }
+        guard Renamer.realExt(pmURL) == "", Renamer.stem(pmURL) == "01_Noleggio Cappello_21.02",
+              Renamer.realExt(URL(fileURLWithPath: "/a/b.PDF")) == "pdf", Renamer.realExt(URL(fileURLWithPath: "/a/b.7z")) == "7z",
+              Renamer.realExt(URL(fileURLWithPath: "/a/estratto 2004.03")) == "" else { fail("estensione vera") }
+        // «04 Fin Palermo 01 2005-10.02»: «.02» è il giorno della data, non un'estensione.
+        let dOld = Renamer.parse(stem: Renamer.stem(URL(fileURLWithPath: "/x/04 Fin Palermo 01 2005-10.02"))).date
+        guard let dOld, Renamer.dayFormat.string(from: dOld) == "2005-10-02" else { fail("data con il punto: \(String(describing: dOld))") }
+        let noExt = root.appendingPathComponent("03_Carmelo Cascone_01")
+        fm.createFile(atPath: noExt.path, contents: pm)
+        guard Renamer.sniffExtension(noExt) == "efx" else { fail("file senza estensione PaperMaster") }
+        try? fm.removeItem(at: noExt)
+        guard Renamer.sniffExtension(pmURL) == "efx", Renamer.sniffExtension(jpURL) == "jpg",
+              Renamer.localParts(for: pmURL, modified: nil)?.ext == "efx", Renamer.localParts(for: jpURL, modified: nil)?.ext == "jpg",
+              Organizer.kindName(of: pmURL) == "Documenti", Organizer.kindName(of: jpURL) == "Immagini" else {
+            fail("riconoscimento senza estensione: \(Renamer.sniffExtension(pmURL) ?? "nil") \(Renamer.sniffExtension(jpURL) ?? "nil")")
+        }
+        let renPM = Renamer.collect(root: root, recursive: false, only: [pmURL, jpURL])
+        guard renPM.files.count == 2, renPM.files.allSatisfy({ !$0.addedExt.isEmpty }) else { fail("Rinomina senza estensione: \(renPM.files.map { $0.name })") }
+        found = Converter.find(in: root, recursive: true)
+        guard let iPM = byName("01_Noleggio Cappello_21.02"), found.items[iPM].target == .pdf, found.items[iPM].what.hasPrefix("Scansione PaperMaster"),
+              let pmPDF = Converter.prepare(found.items[iPM]), let pmDoc = CGPDFDocument(pmPDF.0 as CFURL), pmDoc.numberOfPages == 2 else {
+            fail("PaperMaster → PDF: \(found.items.map { $0.url.lastPathComponent })")
+        }
+        if byName("02_Iscrizione_03.11") != nil { fail("un JPEG senza estensione non va convertito (basta Rinomina)") }
+        try? fm.removeItem(at: pmPDF.0)
+        try? fm.removeItem(at: pmURL); try? fm.removeItem(at: jpURL)
+        found = Converter.find(in: root, recursive: true)
+        print("Converti: scansione PaperMaster «…_21.02» → PDF di 2 pagine; JPEG senza estensione lasciato a Rinomina")
         for i in [iFax, iBmp] {
             guard let r = Converter.prepare(found.items[i]) else { fail("prova di conversione \(found.items[i].url.lastPathComponent)") }
             found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2

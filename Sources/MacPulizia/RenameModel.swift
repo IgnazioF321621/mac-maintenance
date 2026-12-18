@@ -91,6 +91,7 @@ final class RenameModel: ObservableObject {
     }
 
     func reset() {
+        zipsSkipped = false
         files = []; folders = []; phase = .idle; lastResult = nil; message = nil; claudeUsed = false
     }
 
@@ -126,6 +127,44 @@ final class RenameModel: ObservableObject {
                 self.tooMany = c.tooMany
                 self.refreshNames()
                 self.phase = .ready
+            }
+        }
+    }
+
+    // MARK: Zip trovati (1.8.1)
+
+    @Published var zipsSkipped = false
+    var zipsFound: [URL] { zipsSkipped || phase != .ready ? [] : ZipTool.zips(in: files.map(\.url)) }
+
+    /// Apre gli zip trovati e rilegge la cartella con le sottocartelle (dove ora c'è il contenuto).
+    func openZips(into app: AppModel) {
+        let zips = zipsFound
+        guard !zips.isEmpty, !busy else { return }
+        phase = .collecting
+        progress = "Apro gli zip…"
+        let opID = UUID()
+        Task.detached(priority: .userInitiated) {
+            let r = ZipTool.open(zips, operationID: opID) { i, name in
+                Task { @MainActor [weak self] in self?.progress = "Apro \(i + 1) di \(zips.count) · \(name)" }
+            }
+            await MainActor.run { [weak self] in
+                app.log.append(contentsOf: r.log)
+                CleanupLog.save(app.log)
+                guard let self else { return }
+                self.progress = ""
+                if self.picked == nil && !r.opened.isEmpty { self.recursive = true }
+                // File scelti uno per uno: gli zip aperti escono dall'elenco, entrano i file che contenevano.
+                if let p = self.picked {
+                    var list = p.filter { u in !r.opened.contains { $0.zip == u } }
+                    for o in r.opened {
+                        let inside = (FileManager.default.enumerator(at: o.folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])?
+                            .compactMap { $0 as? URL } ?? []).filter { !FileDrop.isFolder($0) }
+                        list += inside
+                    }
+                    self.picked = list
+                }
+                self.collect(keeping: self.lastResult)
+                self.message = ZipTool.summary(r)
             }
         }
     }

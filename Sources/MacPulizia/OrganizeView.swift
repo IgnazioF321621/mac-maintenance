@@ -77,6 +77,10 @@ struct OrganizeView: View {
             LazyList {
                 VStack(alignment: .leading, spacing: 14) {
                     hero
+                    if tab == .riordina, !org.zipsFound.isEmpty {
+                        ZipBanner(zips: org.zipsFound, busy: busy,
+                                  open: { org.openZips(into: model) }, skip: { org.zipsSkipped = true })
+                    }
                     switch tab {
                     case .riordina: riordinaSteps
                     case .unisci: MergeBox(merge: model.merger)

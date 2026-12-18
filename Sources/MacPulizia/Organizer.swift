@@ -86,6 +86,17 @@ enum Organizer {
     static let skipExtensions: Set<String> = ["crdownload", "part", "download", "tmp", "partial", "opdownload"]
     static let skipNames: Set<String> = [".DS_Store", ".localized", "Icon\r"]
 
+    /// Cartella dove finiscono i file di servizio dello scanner (Ignazio la butta via in un colpo solo).
+    static let junkFolder = "Da eliminare"
+
+    /// File di servizio di scanner e Windows, che non servono a nessuno (1.8.1):
+    /// MaxDesk*.ini/.ini2, PP11Thumbs*.ptn/.ptn2 (anche già rinominati, es. «MaxDesk 2008-01.ini»), Thumbs.db, desktop.ini.
+    static func isScannerJunk(_ url: URL) -> Bool {
+        let n = url.lastPathComponent.lowercased()
+        if n == "thumbs.db" || n == "ehthumbs.db" || n == "desktop.ini" { return true }
+        return n.range(of: #"^(maxdesk.*\.ini2?|pp\d*thumbs.*\.ptn2?)$"#, options: .regularExpression) != nil
+    }
+
     // MARK: Raccolta (sola lettura)
 
     struct Collected {
@@ -130,8 +141,8 @@ enum Organizer {
             if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
             if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue } // forse in uso
             if isRecent(v, days: keepRecentDays) { out.skippedRecent += 1; continue }
-            let kind = kindName(url.pathExtension)
-            let local = localTopic(name: url.deletingPathExtension().lastPathComponent, kind: kind,
+            let kind = kindName(of: url)
+            let local = localTopic(name: Renamer.stem(url), kind: kind,
                                    modified: v?.contentModificationDate)
             out.files.append(OrgFile(id: nextID, url: url, size: Int64(v?.fileSize ?? 0),
                                      modified: v?.contentModificationDate, kind: kind,
@@ -180,7 +191,7 @@ enum Organizer {
                 let path = url.standardizedFileURL.path
                 let rel = path.hasPrefix(rootPath + "/") ? String(path.dropFirst(rootPath.count + 1)) : url.lastPathComponent
                 let comps = rel.split(separator: "/").map(String.init)
-                let kind = kindName(url.pathExtension)
+                let kind = kindName(of: url)
                 var macro: String, mini: String, sub = ""
                 if inside && comps.count >= 3 {
                     macro = comps[0]; mini = comps[1]; sub = comps[2..<(comps.count - 1)].joined(separator: "/")
@@ -222,9 +233,16 @@ enum Organizer {
 
     // MARK: Regole locali (sempre attive, niente esce dal Mac)
 
+    /// Il tipo del file; senza estensione vera (es. «Assegno_21.02») si guarda il contenuto.
+    /// Da chiamare solo su file già scaricati (leggere un file solo-iCloud lo scaricherebbe).
+    static func kindName(of url: URL) -> String {
+        let e = Renamer.realExt(url)
+        return kindName(e.isEmpty ? (Renamer.sniffExtension(url) ?? "") : e)
+    }
+
     static func kindName(_ ext: String) -> String {
         switch ext.lowercased() {
-        case "pdf", "doc", "docx", "pages", "txt", "rtf", "md", "odt": return "Documenti"
+        case "pdf", "doc", "docx", "pages", "txt", "rtf", "md", "odt", "efx", "jfx": return "Documenti"
         case "xls", "xlsx", "numbers", "csv", "ods": return "Fogli di calcolo"
         case "ppt", "pptx", "key", "odp": return "Presentazioni"
         case "jpg", "jpeg", "png", "heic", "gif", "tiff", "tif", "webp", "bmp", "svg", "raw", "dng": return "Immagini"

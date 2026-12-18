@@ -98,7 +98,7 @@ enum Archive {
             guard v?.isRegularFile == true else { continue }     // non c'è più o è cambiato
             if Safety.isProtected(url) { out.skippedOther += 1; continue }
             if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
-            let kind = Organizer.kindName(url.pathExtension)
+            let kind = Organizer.kindName(of: url)
             // Proposta locale: l'argomento in cui il file si trova già.
             let r = rel(url).split(separator: "/").map(String.init)
             var macro: String, mini: String
@@ -163,7 +163,7 @@ enum Archive {
             if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue }
             let path = u.standardizedFileURL.path
             guard !seen.contains(path) else { continue }
-            let kind = Organizer.kindName(u.pathExtension)
+            let kind = Organizer.kindName(of: u)
             let sub = comps.dropLast().joined(separator: "/")
             var f = OrgFile(id: 0, url: u, size: Int64(v?.fileSize ?? 0), modified: v?.contentModificationDate,
                             kind: kind, macro: d.lastPathComponent, mini: comps.count > 1 ? comps[0] : "Vari", rel: rel(u))

@@ -32,6 +32,10 @@ struct RenameView: View {
                             text: "Rinominati \(r.moved.count) file." + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati com'erano (es. \(r.failed[0].item.url.lastPathComponent): \(r.failed[0].reason)).") + " Per annullare: «Cronologia e ripristino».",
                             tint: .green)
                 }
+                if !ren.zipsFound.isEmpty {
+                    ZipBanner(zips: ren.zipsFound, busy: ren.busy,
+                              open: { ren.openZips(into: model) }, skip: { ren.zipsSkipped = true })
+                }
                 if ren.phase == .ready && (!ren.files.isEmpty || !ren.folders.isEmpty) { chatBox }
             }
             if ren.phase == .ready || ren.phase == .applying { preview }
