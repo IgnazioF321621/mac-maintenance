@@ -252,6 +252,9 @@ enum Renamer {
         if ascii(0..<4) == "GIF8" { return "gif" }
         if b[0...3] == [0x49, 0x49, 0x2A, 0x00] || b[0...3] == [0x4D, 0x4D, 0x00, 0x2A] { return "tiff" }
         if ascii(0..<4) == "RIFF" && ascii(8..<12) == "WEBP" { return "webp" }
+        if ascii(0..<5) == "{\\rtf" { return "rtf" }
+        if b[0...3] == [0xD0, 0xCF, 0x11, 0xE0] { return oleKind(url) }
+        if b[0...3] == [0x50, 0x4B, 0x03, 0x04] { return zipKind(url, head: b) }
         if ascii(4..<8) == "ftyp" {
             let brand = ascii(8..<12).lowercased()
             if ["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1"].contains(brand) { return "heic" }
@@ -260,6 +263,41 @@ enum Renamer {
             if brand == "m4a " { return "m4a" }
             if ["isom", "iso2", "mp41", "mp42", "avc1", "m4v ", "3gp4", "3gp5"].contains(brand) { return "mp4" }
         }
+        return nil
+    }
+
+    /// Documento Office/OpenDocument dentro uno zip (docx, xlsx, pptx, odt…), altrimenti «zip».
+    static func zipKind(_ url: URL, head: [UInt8]) -> String {
+        // OpenDocument: il primo file dello zip è «mimetype» con il tipo scritto in chiaro.
+        let h = String(decoding: head, as: UTF8.self)
+        if h.contains("mimetype") {
+            if let d = try? FileHandle(forReadingFrom: url), let more = try? d.read(upToCount: 120) {
+                try? d.close()
+                let t = String(decoding: more, as: UTF8.self)
+                if t.contains("opendocument.text") { return "odt" }
+                if t.contains("opendocument.spreadsheet") { return "ods" }
+                if t.contains("opendocument.presentation") { return "odp" }
+            }
+        }
+        guard let all = try? Data(contentsOf: url, options: .mappedIfSafe) else { return "zip" }
+        // I nomi dei file interni stanno all'inizio (intestazioni) e alla fine (indice): basta guardare lì.
+        let mb = 2_000_000
+        let parts = all.count <= 2 * mb ? [all] : [all.prefix(mb), all.suffix(mb)]
+        func has(_ s: String) -> Bool { parts.contains { $0.range(of: Data(s.utf8)) != nil } }
+        if has("word/document.xml") { return "docx" }
+        if has("xl/workbook.xml") { return "xlsx" }
+        if has("ppt/presentation.xml") { return "pptx" }
+        return "zip"
+    }
+
+    /// Vecchi file Office (Word 97-2003, Excel, PowerPoint): si riconoscono dal nome dei flussi interni.
+    static func oleKind(_ url: URL) -> String? {
+        guard let all = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        let data = all.prefix(8_000_000)
+        func has(_ s: String) -> Bool { data.range(of: s.data(using: .utf16LittleEndian)!) != nil }
+        if has("WordDocument") { return "doc" }
+        if has("Workbook") || has("Book") { return "xls" }
+        if has("PowerPoint Document") { return "ppt" }
         return nil
     }
 
@@ -472,7 +510,7 @@ enum Renamer {
         let ext = p.ext
         let desc = clean(p.desc).isEmpty ? kindWord(ext) : clean(p.desc)
         let ente = clean(p.ente)
-        let dopo = clean(p.dopo).lowercased()
+        let dopo = clean(p.dopo)
         let stem = (ente.isEmpty ? "" : "[\(ente)] ") + desc + (p.date.map { " " + monthFormat.string(from: $0) } ?? "")
             + (dopo.isEmpty ? "" : " " + dopo)
         return ext.isEmpty ? stem : "\(stem).\(ext)"

@@ -23,7 +23,9 @@ enum Converter {
         var newSize: Int64?
         var include = true
 
-        var ext: String { Renamer.realExt(url) }
+        /// Tipo riconosciuto dal contenuto quando il file non ha estensione (es. un Word senza «.docx»).
+        var sniffed = ""
+        var ext: String { Renamer.realExt(url).isEmpty ? sniffed : Renamer.realExt(url) }
         var ready: Bool { target != nil && tmp != nil }
         var saving: Int64 { max(0, size - (newSize ?? size)) }
     }
@@ -37,7 +39,7 @@ enum Converter {
     static let imageExts: Set<String> = ["tif", "tiff", "bmp", "gif", "psd", "tga", "jp2", "j2k", "webp", "pict", "pct",
                                          "pcx", "dib", "sgi", "exr", "pbm", "pgm", "ppm", "dng", "cr2", "nef", "arw", "orf", "raf"]
     /// Documenti di testo che macOS sa leggere e trasformare in PDF.
-    static let docExts: Set<String> = ["doc", "rtf", "rtfd", "odt", "wordml", "webarchive"]
+    static let docExts: Set<String> = ["doc", "docx", "rtf", "rtfd", "odt", "wordml", "webarchive"]
     /// Formati vecchi che conviene segnalare anche quando non si possono convertire.
     static let legacyExts: Set<String> = ["efx", "jfx", "fax", "g3", "g4", "wpd", "wps", "xps", "oxps", "djvu", "djv",
                                           "mdi", "wri", "sxw", "lwp", "qxd", "pub", "pmd"]
@@ -126,6 +128,12 @@ enum Converter {
         if docExts.contains(ext) {
             return Item(id: id, url: u, size: size, what: "Documento \(ext.uppercased())", target: .pdf)
         }
+        // Senza estensione: si guarda dentro (Word, RTF, OpenDocument).
+        if ext.isEmpty, let k = Renamer.sniffExtension(u), docExts.contains(k) {
+            var it = Item(id: id, url: u, size: size, what: "Documento \(k.uppercased()) senza estensione", target: .pdf)
+            it.sniffed = k
+            return it
+        }
         if legacyExts.contains(ext) {
             var it = Item(id: id, url: u, size: size, what: "File \(ext.uppercased())", target: nil)
             it.why = ext == "efx" || ext == "jfx"
@@ -192,12 +200,28 @@ enum Converter {
         return nil
     }
 
+    /// Apre un documento di testo; il tipo si dice esplicitamente, così funziona anche senza estensione.
+    static func readDocument(_ url: URL, ext: String) -> NSAttributedString? {
+        var opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
+        switch ext {
+        case "docx": opts[.documentType] = NSAttributedString.DocumentType.officeOpenXML
+        case "doc": opts[.documentType] = NSAttributedString.DocumentType.docFormat
+        case "rtf": opts[.documentType] = NSAttributedString.DocumentType.rtf
+        case "rtfd": opts[.documentType] = NSAttributedString.DocumentType.rtfd
+        case "odt": opts[.documentType] = NSAttributedString.DocumentType.openDocument
+        case "wordml": opts[.documentType] = NSAttributedString.DocumentType.wordML
+        case "webarchive": opts[.documentType] = NSAttributedString.DocumentType.webArchive
+        default: break
+        }
+        return try? NSAttributedString(url: url, options: opts, documentAttributes: nil)
+    }
+
     /// Documenti (DOC, RTF, ODT…): si impagina in A4 e si stampa in PDF. Va fatto sul thread principale.
     @MainActor
     static func prepareDocument(_ item: Item) -> (URL, Int64, Target)? {
         try? FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         let dst = workDir.appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf")
-        guard let text = try? NSAttributedString(url: item.url, options: [:], documentAttributes: nil), text.length > 0 else { return nil }
+        guard let text = readDocument(item.url, ext: item.ext), text.length > 0 else { return nil }
         let info = NSPrintInfo()
         info.paperSize = NSSize(width: 595, height: 842)
         info.topMargin = 56; info.bottomMargin = 56; info.leftMargin = 56; info.rightMargin = 56
@@ -232,10 +256,15 @@ enum Converter {
     /// Intestazione dei fax eFax: dc fe 88 bd (poi circa 2 KB di dati propri e i JPEG delle pagine).
     static let efxMagic: [UInt8] = [0xDC, 0xFE, 0x88, 0xBD]
 
-    /// Scansioni di PaperMaster Pro (1.8.1): dc fe, «PaperMaster Pro» al byte 0x16, poi strisce JPEG come eFax.
+    /// Scansioni PaperMaster Pro: intestazione «DC FE …» con il nome del programma nei primi byte
+    /// (a 0x16 in alcune versioni, a 0x1A in altre, es. «03 Coni 10 2005-10.03»).
     static func isPaperMaster(_ b: [UInt8]) -> Bool {
-        let tag = Array("PaperMaster".utf8)
-        return b.count >= 0x16 + tag.count && b[0] == 0xDC && b[1] == 0xFE && Array(b[0x16..<(0x16 + tag.count)]) == tag
+        guard b.count >= 20, b[0] == 0xDC, b[1] == 0xFE else { return false }
+        // Il nome del programma può stare a 0x16 o a 0x1A, oppure mancare: l'intestazione fissa
+        // «FF FF DC 00 00 00 FF FF FF FF 00 00» a 0x08 c'è sempre.
+        let tag = Array("PaperMaster".utf8), head = Array(b.prefix(64))
+        if (0...(head.count - tag.count)).contains(where: { Array(head[$0..<($0 + tag.count)]) == tag }) { return true }
+        return Array(b[8..<20]) == [0xFF, 0xFF, 0xDC, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00]
     }
 
     /// Contenitore di fax o scansioni con JPEG dentro (eFax o PaperMaster), dai primi 64 byte.
@@ -265,8 +294,10 @@ enum Converter {
         guard let provider = CGDataProvider(data: d as CFData),
               let img = CGImage(jpegDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
         let p = CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) } as? [CFString: Any] ?? [:]
-        let dx = max(36, p[kCGImagePropertyDPIWidth] as? Double ?? 72)
-        let dy = max(36, p[kCGImagePropertyDPIHeight] as? Double ?? dx)
+        // Risoluzione assente o finta (JFIF «1:1», come nelle scansioni PaperMaster): si tratta come 72 e poi si porta ad A4.
+        func dpi(_ v: Double?) -> Double? { v.flatMap { $0 >= 50 ? $0 : nil } }
+        let dx = dpi(p[kCGImagePropertyDPIWidth] as? Double) ?? 72
+        let dy = dpi(p[kCGImagePropertyDPIHeight] as? Double) ?? dx
         return Strip(data: d, img: img, w: Double(img.width) * 72 / dx, h: Double(img.height) * 72 / dy)
     }
 

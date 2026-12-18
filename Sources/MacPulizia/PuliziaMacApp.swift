@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ImageIO
+import PDFKit
 import CoreText
 import UniformTypeIdentifiers
 
@@ -467,6 +468,11 @@ enum SelfTest {
         guard CGImageDestinationFinalize(b) else { fail("bmp di prova") }
         fm.createFile(atPath: root.appendingPathComponent("chiuso.efx").path, contents: Data([0x45, 0x46, 0x58, 0x00] + [UInt8](repeating: 7, count: 400)))
         try? #"{\rtf1\ansi{\fonttbl\f0 Helvetica;}\f0\fs24 Lettera di prova.\par Seconda riga.}"#.write(to: root.appendingPathComponent("lettera.rtf"), atomically: true, encoding: .utf8)
+        let wordText = NSAttributedString(string: "Variazioni legali del contratto\nSeconda pagina di prova.")
+        if let docx = try? wordText.data(from: NSRange(location: 0, length: wordText.length),
+                                         documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]) {
+            try? docx.write(to: root.appendingPathComponent("100606_Variazioni Legali"))
+        } else { fail("non riesco a creare il Word di prova") }
         fm.createFile(atPath: root.appendingPathComponent("foto.jpg").path, contents: Data("non interessa".utf8))
         // Fax eFax veri: intestazione chiusa (dc fe 88 bd…) seguita dai JPEG delle pagine.
         func jpegData(_ img: CGImage) -> Data {
@@ -522,6 +528,15 @@ enum SelfTest {
         fm.createFile(atPath: noExt.path, contents: pm)
         guard Renamer.sniffExtension(noExt) == "efx" else { fail("file senza estensione PaperMaster") }
         try? fm.removeItem(at: noExt)
+        // 1.8.2: intestazione vera degli assegni Sikla (nome a 0x1A, oppure assente) e docx senza estensione.
+        let realHead: [UInt8] = [0xDC, 0xFE, 0x8C, 0x68, 0x03, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xDC, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x17, 0x01, 0x00, 0xAC, 0xD2, 0x47]
+        guard Converter.isPaperMaster(realHead + [UInt8]("PaperMaster Pro".utf8) + [UInt8](repeating: 0, count: 30)),
+              Converter.isPaperMaster(realHead + [UInt8](repeating: 0, count: 40)),
+              !Converter.isPaperMaster([0xDC, 0xFE] + [UInt8](repeating: 0x41, count: 60)) else { fail("intestazione PaperMaster reale") }
+        let docxNoExt = root.appendingPathComponent("091118_Nuovo Consigl [rich]")
+        fm.createFile(atPath: docxNoExt.path, contents: Data([0x50, 0x4B, 0x03, 0x04]) + Data(repeating: 0, count: 30) + Data("[Content_Types].xml word/document.xml".utf8))
+        guard Renamer.sniffExtension(docxNoExt) == "docx" else { fail("docx senza estensione") }
+        try? fm.removeItem(at: docxNoExt)
         guard Renamer.sniffExtension(pmURL) == "efx", Renamer.sniffExtension(jpURL) == "jpg",
               Renamer.localParts(for: pmURL, modified: nil)?.ext == "efx", Renamer.localParts(for: jpURL, modified: nil)?.ext == "jpg",
               Organizer.kindName(of: pmURL) == "Documenti", Organizer.kindName(of: jpURL) == "Immagini" else {
@@ -535,6 +550,20 @@ enum SelfTest {
             fail("PaperMaster → PDF: \(found.items.map { $0.url.lastPathComponent })")
         }
         if byName("02_Iscrizione_03.11") != nil { fail("un JPEG senza estensione non va convertito (basta Rinomina)") }
+        // PaperMaster con il nome del programma più avanti (0x1A) e 27 strisce di una pagina Letter (come «03 Coni 10 2005-10.03»).
+        var coni = Data([0xDC, 0xFE, 0x8C, 0x68, 0x03, 0, 0, 0, 0xFF, 0xFF, 0xDC, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0x17, 0x01, 0, 0xAC, 0xD2, 0x47])
+            + Data("PaperMaster Pro".utf8) + Data(repeating: 0, count: 1500)
+        for k in 0..<27 { coni += jpegData(picture(gray: true, w: 1275, h: k == 26 ? 13 : 67)) + Data([0, 0]) }
+        let coniURL = root.appendingPathComponent("03 Coni 10 2005-10.03")
+        fm.createFile(atPath: coniURL.path, contents: coni)
+        found = Converter.find(in: root, recursive: true)
+        guard let iC = byName("03 Coni 10 2005-10.03"), found.items[iC].what.hasPrefix("Scansione PaperMaster"),
+              let cPDF = Converter.prepare(found.items[iC]), let cDoc = CGPDFDocument(cPDF.0 as CFURL), cDoc.numberOfPages == 1 else {
+            fail("PaperMaster «Coni» → PDF di 1 pagina: \(found.items.map { "\($0.url.lastPathComponent)=\($0.what)" })")
+        }
+        guard Renamer.sniffExtension(coniURL) == "efx" else { fail("PaperMaster «Coni» non riconosciuto da Rinomina") }
+        try? fm.removeItem(at: cPDF.0); try? fm.removeItem(at: coniURL)
+        print("Converti: PaperMaster «Coni» (27 strisce) → PDF di 1 pagina")
         try? fm.removeItem(at: pmPDF.0)
         try? fm.removeItem(at: pmURL); try? fm.removeItem(at: jpURL)
         found = Converter.find(in: root, recursive: true)
@@ -544,6 +573,15 @@ enum SelfTest {
             found.items[i].tmp = r.0; found.items[i].newSize = r.1; found.items[i].target = r.2
         }
         guard let pdf = CGPDFDocument(found.items[iFax].tmp! as CFURL), pdf.numberOfPages == 2 else { fail("il PDF del fax non ha 2 pagine") }
+        // Word senza estensione (es. «100606_Variazioni Legali»): si riconosce, si legge e diventa PDF.
+        guard let iW = byName("100606_Variazioni Legali"), found.items[iW].sniffed == "docx", found.items[iW].target == .pdf else {
+            fail("Word senza estensione non trovato: \(found.items.map { "\($0.url.lastPathComponent)=\($0.what)" })")
+        }
+        let wText = Organizer.excerpt(for: found.items[iW].url)
+        guard wText.contains("Variazioni legali del contratto") else { fail("testo del Word senza estensione: «\(wText)»") }
+        guard let rw = MainActor.assumeIsolated({ Converter.prepareDocument(found.items[iW]) }),
+              let wpdf = PDFDocument(url: rw.0), (wpdf.page(at: 0)?.string ?? "").contains("Variazioni legali") else { fail("Word senza estensione → PDF") }
+        print("Converti: Word senza estensione riconosciuto, letto («\(wText.prefix(40))») e trasformato in PDF \(Fmt.bytes(rw.1))")
         guard let r = MainActor.assumeIsolated({ Converter.prepareDocument(found.items[iRtf]) }) else { fail("RTF → PDF") }
         found.items[iRtf].tmp = r.0; found.items[iRtf].newSize = r.1; found.items[iRtf].target = r.2
         print("Converti: fax \(Fmt.bytes(found.items[iFax].size)) → \(Fmt.bytes(found.items[iFax].newSize ?? 0)), BMP \(Fmt.bytes(found.items[iBmp].size)) → \(Fmt.bytes(found.items[iBmp].newSize ?? 0)), RTF → PDF \(Fmt.bytes(r.1))")
@@ -721,7 +759,7 @@ enum SelfTest {
         for (k, v) in expected where got[k] != v { fail("\(k) → \(got[k] ?? "nil"), atteso \(v)") }
         var withDopo = c.files.first { $0.name == "CONTRATTO AFFITTO.docx" }!
         withDopo.dopo = "Saldo"
-        if Renamer.compose(withDopo, style: .enteFirst) != "Contratto affitto 2023-01 saldo.docx" { fail("parola dopo la data") }
+        if Renamer.compose(withDopo, style: .enteFirst) != "Contratto affitto 2023-01 Saldo.docx" { fail("parola dopo la data (maiuscole come scritte)") }
         if got["uno.md"] == got["Uno (1).MD"] { fail("due file con lo stesso nome nuovo") }
         // Stesso nome nuovo: si numerano tutti, « 1» e « 2», non solo il secondo.
         let unos = Set([got["uno.md"] ?? "", got["Uno (1).MD"] ?? ""])
