@@ -310,11 +310,20 @@ enum Organizer {
     static func excerpts(_ items: [(URL, String?)], ocr: Bool, progress: ((Int, Int) -> Void)? = nil) -> [String] {
         final class Box: @unchecked Sendable { var out: [String]; var done = 0; let lock = NSLock(); init(_ n: Int) { out = Array(repeating: "", count: n) } }
         let n = items.count, box = Box(n)
-        DispatchQueue.concurrentPerform(iterations: n) { i in
+        // 1.8.2: i file già letti (stesso percorso, peso e data) non si rileggono: dopo «Apri» sugli zip,
+        // o esportando di nuovo, si leggono solo quelli nuovi.
+        let keys = items.map { ExcerptCache.key($0.0, ext: $0.1, ocr: ocr) }
+        let cached = ExcerptCache.shared.get(keys)
+        var todo: [Int] = []
+        for i in 0..<n { if let c = cached[i] { box.out[i] = c; box.done += 1 } else { todo.append(i) } }
+        if box.done > 0 { progress?(box.done, n) }
+        DispatchQueue.concurrentPerform(iterations: todo.count) { k in
+            let i = todo[k]
             let e = autoreleasepool { excerpt(for: items[i].0, ext: items[i].1, ocr: ocr) }
             box.lock.lock(); box.out[i] = e; box.done += 1; let d = box.done; box.lock.unlock()
             if d % 5 == 0 || d == n { progress?(d, n) }
         }
+        ExcerptCache.shared.put(todo.compactMap { i in keys[i].map { ($0, box.out[i]) } })
         return box.out
     }
 
@@ -472,5 +481,51 @@ enum Organizer {
             }
         }
         return removed
+    }
+}
+
+/// Testi già letti dai file (inizio dei PDF, OCR delle scansioni), salvati tra un'esportazione e l'altra (1.8.2).
+/// Chiave: percorso + peso + data di modifica, così un file cambiato si rilegge. Solo testo, nessun file viene toccato.
+final class ExcerptCache: @unchecked Sendable {
+    static let shared = ExcerptCache()
+    private let lock = NSLock()
+    private var map: [String: String]?
+    private static let maxEntries = 60_000
+    static var fileURL: URL {
+        Safety.home.appendingPathComponent("Library/Application Support/Pulizia Mac/estratti-letti.json")
+    }
+
+    static func key(_ url: URL, ext: String?, ocr: Bool) -> String? {
+        guard let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let size = v.fileSize, let m = v.contentModificationDate else { return nil }
+        return "\(url.standardizedFileURL.path)|\(size)|\(Int(m.timeIntervalSince1970))|\(ext ?? "")|\(ocr ? 1 : 0)"
+    }
+
+    private func loaded() -> [String: String] {
+        if let map { return map }
+        let m = (try? Data(contentsOf: Self.fileURL)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+        map = m
+        return m
+    }
+
+    func get(_ keys: [String?]) -> [String?] {
+        lock.lock(); defer { lock.unlock() }
+        let m = loaded()
+        return keys.map { $0.flatMap { m[$0] } }
+    }
+
+    func put(_ pairs: [(String, String)]) {
+        guard !pairs.isEmpty else { return }
+        lock.lock()
+        var m = loaded()
+        for (k, v) in pairs { m[k] = v }
+        if m.count > Self.maxEntries { m = [:]; for (k, v) in pairs { m[k] = v } }   // troppo grande: si riparte
+        map = m
+        let data = try? JSONEncoder().encode(m)
+        lock.unlock()
+        if let data {
+            try? FileManager.default.createDirectory(at: Self.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: Self.fileURL, options: .atomic)
+        }
     }
 }

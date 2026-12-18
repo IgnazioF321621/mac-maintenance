@@ -383,6 +383,13 @@ enum SelfTest {
         guard Cleaner.restore(zr.log[0]) == nil, fm.fileExists(atPath: zipURL.path) else { fail("ripristino dello zip") }
         try? fm.removeItem(at: zroot)
         print("Zip: aperto in «pacco» (senza cartella doppia), zip rovinato segnalato, ripristino ok")
+        // 1.8.2: i testi già letti restano in memoria (chiave = percorso, peso, data): la seconda volta non si rilegge.
+        let ctxt = Safety.home.appendingPathComponent("Documents/cache-test.txt")
+        try? "Fattura Enel marzo".write(to: ctxt, atomically: true, encoding: .utf8)
+        let e1 = Organizer.excerpts([(ctxt, "txt")], ocr: false)
+        guard let ck = ExcerptCache.key(ctxt, ext: "txt", ocr: false), ExcerptCache.shared.get([ck])[0] == e1[0],
+              Organizer.excerpts([(ctxt, "txt")], ocr: false) == e1 else { fail("testi già letti") }
+        try? fm.removeItem(at: ctxt)
         // 1.8.1: file dello scanner riconosciuti (vanno in «Da eliminare»), i documenti veri no.
         let junk = ["MaxDesk.ini", "maxdesk.ini2", "MaxDesk 2008-01.ini", "PP11Thumbs.ptn", "PP11Thumbs 2008-01.ptn2", "Thumbs.db"]
         let notJunk = ["Maxdesk manuale.pdf", "thumbs.jpg", "PP11 elenco.txt", "Assegno.ini.pdf"]
