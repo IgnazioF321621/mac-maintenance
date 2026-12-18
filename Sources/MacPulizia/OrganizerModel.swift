@@ -261,8 +261,39 @@ final class OrganizerModel: ObservableObject {
 
     func reset() {
         guard !busy else { return }
+        zipsSkipped = false
         files = []; similar = []; dirs = []; selection = []; extraTopics = [:]
         phase = .idle; lastResult = nil; message = nil; claudeUsed = false; exportedURL = nil
+    }
+
+    // MARK: Zip trovati (1.8.1)
+
+    /// «Salta» premuto: gli zip restano chiusi e il riquadro sparisce.
+    @Published var zipsSkipped = false
+    var zipsFound: [URL] { zipsSkipped || phase != .ready ? [] : ZipTool.zips(in: files.map(\.url)) }
+
+    /// Apre gli zip trovati, poi rilegge la cartella (anche le sottocartelle, dove ora c'è il contenuto).
+    func openZips(into app: AppModel) {
+        let zips = zipsFound
+        guard !zips.isEmpty, !busy else { return }
+        phase = .collecting
+        progress = "Apro gli zip…"
+        let opID = UUID()
+        Task.detached(priority: .userInitiated) {
+            let r = ZipTool.open(zips, operationID: opID) { i, name in
+                Task { @MainActor [weak self] in self?.progress = "Apro \(i + 1) di \(zips.count) · \(name)" }
+            }
+            await MainActor.run { [weak self] in
+                app.log.append(contentsOf: r.log)
+                CleanupLog.save(app.log)
+                guard let self else { return }
+                self.progress = ""
+                if self.custom != nil && !r.opened.isEmpty { self.customRecursive = true }
+                self.phase = .idle
+                self.collect(log: app.log)
+                self.message = ZipTool.summary(r)
+            }
+        }
     }
 
     /// La frase da scrivere a Claude nella chat del progetto dopo «Chiedi a Claude».

@@ -358,6 +358,31 @@ enum SelfTest {
         guard caseOnly.moved.count == 1, (try? fm.contentsOfDirectory(atPath: root.path))?.contains("Occupata") == true else { fail("solo maiuscole") }
         guard Cleaner.restore(caseOnly.moved[0]) == nil, (try? fm.contentsOfDirectory(atPath: root.path))?.contains("occupata") == true else { fail("ripristino cartella") }
         try? fm.removeItem(at: root)
+        // 1.8.1: zip trovati → aperti in una cartella con lo stesso nome (senza livello doppio), zip nel Cestino e ripristino.
+        let zroot = Safety.home.appendingPathComponent("Documents/zip-test", isDirectory: true)
+        try? fm.removeItem(at: zroot)
+        let pack = zroot.appendingPathComponent("src/pacco", isDirectory: true)
+        try? fm.createDirectory(at: pack.appendingPathComponent("dentro"), withIntermediateDirectories: true)
+        try? "uno".write(to: pack.appendingPathComponent("uno.txt"), atomically: true, encoding: .utf8)
+        try? "due".write(to: pack.appendingPathComponent("dentro/due.txt"), atomically: true, encoding: .utf8)
+        let zipURL = zroot.appendingPathComponent("pacco.zip")
+        let mk = Process()
+        mk.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        mk.arguments = ["-c", "-k", "--keepParent", pack.path, zipURL.path]
+        try? mk.run(); mk.waitUntilExit()
+        try? fm.removeItem(at: zroot.appendingPathComponent("src"))
+        fm.createFile(atPath: zroot.appendingPathComponent("rotto.zip").path, contents: Data("non è uno zip".utf8))
+        guard ZipTool.zips(in: [zipURL, zroot.appendingPathComponent("a.pdf")]) == [zipURL] else { fail("zip nell'elenco") }
+        let zr = ZipTool.open([zipURL, zroot.appendingPathComponent("rotto.zip")], operationID: UUID(), progress: { _, _ in })
+        guard zr.opened.count == 1, zr.failed.count == 1, zr.log.count == 1,
+              fm.fileExists(atPath: zroot.appendingPathComponent("pacco/uno.txt").path),
+              fm.fileExists(atPath: zroot.appendingPathComponent("pacco/dentro/due.txt").path),
+              !fm.fileExists(atPath: zipURL.path), !fm.fileExists(atPath: zroot.appendingPathComponent("pacco 2").path) else {
+            fail("apri zip: \((try? fm.contentsOfDirectory(atPath: zroot.path)) ?? []) \(zr.failed.map { $0.reason })")
+        }
+        guard Cleaner.restore(zr.log[0]) == nil, fm.fileExists(atPath: zipURL.path) else { fail("ripristino dello zip") }
+        try? fm.removeItem(at: zroot)
+        print("Zip: aperto in «pacco» (senza cartella doppia), zip rovinato segnalato, ripristino ok")
         // 1.8.1: file dello scanner riconosciuti (vanno in «Da eliminare»), i documenti veri no.
         let junk = ["MaxDesk.ini", "maxdesk.ini2", "MaxDesk 2008-01.ini", "PP11Thumbs.ptn", "PP11Thumbs 2008-01.ptn2", "Thumbs.db"]
         let notJunk = ["Maxdesk manuale.pdf", "thumbs.jpg", "PP11 elenco.txt", "Assegno.ini.pdf"]

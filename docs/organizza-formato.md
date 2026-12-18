@@ -177,6 +177,10 @@ Converti trasforma in PDF). Il `percorso` resta il nome intero, con la data.
 in Organizza vanno sempre nella cartella «Da eliminare» (in cima alla cartella di arrivo), qualunque cosa dicano
 regole e Claude. Nella proposta non serve assegnarli.
 
+**Zip (1.8.1)**: se nell'elenco (Organizza o Rinomina) ci sono file .zip, l'app chiede «Aprili» o «Salta». Aprendoli
+il contenuto va in una cartella accanto con lo stesso nome (mai sopra una esistente), lo zip nel Cestino (categoria
+«Zip aperti» in Cronologia) e l'elenco si rilegge con le sottocartelle. Esporta per Claude dopo aver deciso.
+
 **Cartelle (1.8.0)**: quando si lavora su una cartella (non su file scelti uno per uno) l'inventario ha anche
 `"cartelle": [ { "percorso": "Banca/2019", "nome": "2019", "file": 12 } ]` (le sottocartelle; tutte con «Anche le
 sottocartelle», altrimenti il primo livello; `"percorso": ""` = la cartella scelta stessa, solo se scelta o trascinata).
