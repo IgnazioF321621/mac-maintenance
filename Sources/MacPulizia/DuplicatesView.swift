@@ -7,45 +7,62 @@ struct DuplicatesView: View {
     @State private var kinds: Set<FileKind> = []
 
     var body: some View {
-        if let r = model.report {
-            LazyList {
-                VStack(alignment: .leading, spacing: 8) {
-                    InfoBox(icon: "info.circle",
-                            text: "Due file sono considerati doppioni solo se hanno lo stesso identico contenuto (non basta lo stesso nome). L'etichetta «Da tenere» indica la copia più vecchia, cioè il probabile originale: è solo un suggerimento. Le foto della libreria Foto non vengono toccate: per quelle usa la sezione Foto.")
-                    Text("\(r.duplicates.count) gruppi · \(Fmt.bytes(r.duplicatesReclaimable)) recuperabili tenendo una sola copia per gruppo")
-                        .font(.headline)
-                    HStack {
-                        Button("Seleziona tutte le copie (tiene quella «Da tenere»)") { model.selectAllCopies() }
-                        Button("Nessuna") { model.deselect(r.duplicates.flatMap { $0.files.map { $0.url } }) }
-                    }
-                    Text("In ogni gruppo resta sempre almeno una copia: l'app non ti lascia selezionarle tutte. Hai un dubbio? Clicca «Confronta» per vedere le copie affiancate, o l'occhio per guardare un file.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if !r.duplicates.isEmpty {
-                        KindFilterBar(chosen: $kinds, urls: r.duplicates.compactMap { $0.files.first?.url },
-                                      visible: groups(r).flatMap { $0.files.map(\.url) })
-                            .padding(.top, 4)
-                    }
+        if model.folderScanning {
+            FolderScanProgress()
+        } else if let fs = model.folderScan {
+            content(fs.duplicates, scope: fs)
+        } else if let r = model.report {
+            content(r.duplicates, scope: nil)
+        } else {
+            VStack(spacing: 0) {
+                if let m = model.folderMessage { InfoBox(icon: "info.circle", text: m, tint: .orange).padding(16) }
+                NeedsScanView()
+                DropTip(item: .duplicates).padding(.bottom, 24)
+            }
+        }
+    }
+
+    private func content(_ all: [DuplicateGroup], scope: FolderScan?) -> some View {
+        let shownGroups = groups(all)
+        let reclaimable = all.reduce(Int64(0)) { $0 + $1.reclaimable }
+        return LazyList {
+            VStack(alignment: .leading, spacing: 8) {
+                InfoBox(icon: "info.circle",
+                        text: "Due file sono considerati doppioni solo se hanno lo stesso identico contenuto (non basta lo stesso nome). L'etichetta «Da tenere» indica la copia più vecchia, cioè il probabile originale: è solo un suggerimento. Le foto della libreria Foto non vengono toccate: per quelle usa la sezione Foto.")
+                if let scope { FolderScanBar(scan: scope) } else { DropTip(item: .duplicates) }
+                if let m = model.folderMessage { InfoBox(icon: "info.circle", text: m, tint: .orange) }
+                Text("\(all.count) gruppi · \(Fmt.bytes(reclaimable)) recuperabili tenendo una sola copia per gruppo")
+                    .font(.headline)
+                HStack {
+                    Button("Seleziona tutte le copie (tiene quella «Da tenere»)") { all.forEach { model.selectCopies(of: $0) } }
+                    Button("Nessuna") { model.deselect(all.flatMap { $0.files.map { $0.url } }) }
                 }
-                if r.duplicates.isEmpty {
-                    Text("Nessun doppione trovato (file da 512 KB in su).").foregroundStyle(.secondary).padding(.top, 12)
-                }
-                ForEach(groups(r).prefix(shown)) { group in
-                    DuplicateGroupView(group: group, isExpanded: expanded.contains(group.id)) {
-                        expanded.insert(group.id)
-                    }
-                }
-                if groups(r).count > shown {
-                    Button("Mostra altri 50 gruppi") { shown += 50 }.padding(.top, 12)
+                Text("In ogni gruppo resta sempre almeno una copia: l'app non ti lascia selezionarle tutte. Hai un dubbio? Clicca «Confronta» per vedere le copie affiancate, o l'occhio per guardare un file.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if !all.isEmpty {
+                    KindFilterBar(chosen: $kinds, urls: all.compactMap { $0.files.first?.url },
+                                  visible: shownGroups.flatMap { $0.files.map(\.url) })
+                        .padding(.top, 4)
                 }
             }
-        } else {
-            NeedsScanView()
+            if all.isEmpty {
+                Text(scope == nil ? "Nessun doppione trovato (file da 512 KB in su)." : "Nessun doppione in queste cartelle.")
+                    .foregroundStyle(.secondary).padding(.top, 12)
+            }
+            ForEach(shownGroups.prefix(shown)) { group in
+                DuplicateGroupView(group: group, isExpanded: expanded.contains(group.id)) {
+                    expanded.insert(group.id)
+                }
+            }
+            if shownGroups.count > shown {
+                Button("Mostra altri 50 gruppi") { shown += 50 }.padding(.top, 12)
+            }
         }
     }
 
     /// I gruppi del tipo scelto (in un gruppo i file sono identici, quindi basta guardare il primo).
-    private func groups(_ r: ScanReport) -> [DuplicateGroup] {
-        kinds.isEmpty ? r.duplicates : r.duplicates.filter { g in g.files.first.map { FileKind.matches($0.url, kinds) } ?? false }
+    private func groups(_ all: [DuplicateGroup]) -> [DuplicateGroup] {
+        kinds.isEmpty ? all : all.filter { g in g.files.first.map { FileKind.matches($0.url, kinds) } ?? false }
     }
 }
 

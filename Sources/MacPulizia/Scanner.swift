@@ -17,6 +17,8 @@ final class Scanner {
     private let isCancelled: () -> Bool
     private let progress: Progress
     private var lastProgress = Date.distantPast
+    /// Dimensione minima per i doppioni (nelle cartelle trascinate si guardano anche i file piccoli).
+    private var dupMinSize = Scanner.duplicateMinSize
 
     private let fileKeys: [URLResourceKey] = [
         .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey,
@@ -88,6 +90,44 @@ final class Scanner {
         result.date = Date()
         report("Fatto", "", force: true)
         return result
+    }
+
+    // MARK: - Solo le cartelle trascinate (1.8.0)
+
+    /// Doppioni e file grandi soltanto dentro le cartelle (o tra i file) indicati. Legge soltanto.
+    func scanFolders(_ roots: [URL]) -> FolderScan {
+        var out = FolderScan(roots: roots)
+        let acc = Accumulator()
+        dupMinSize = 1   // qui contano anche i file piccoli (ma non quelli vuoti)
+        for root in roots {
+            if isCancelled() { break }
+            let v = try? root.resourceValues(forKeys: fileKeySet)
+            if v?.isDirectory == true && v?.isPackage != true {
+                _ = walk(root, acc: acc, label: root.lastPathComponent)
+            } else if v?.isRegularFile == true || v?.isPackage == true {
+                guard !Safety.isProtected(root) else { acc.protectedSkipped += 1; continue }
+                if Safety.isCloudOnly(root, values: v) { acc.cloudOnly += 1; continue }
+                guard v?.isRegularFile == true else { continue }
+                let logical = Int64(v?.fileSize ?? 0)
+                let entry = FileEntry(url: root, size: logical, modified: v?.contentModificationDate)
+                acc.files += 1
+                if logical >= Scanner.largeFileThreshold { acc.large.append(entry) }
+                if logical >= dupMinSize { acc.candidates.append(entry) }
+            }
+        }
+        // Un file può arrivare due volte (cartella e sua sottocartella trascinate insieme).
+        var seen = Set<String>()
+        acc.candidates = acc.candidates.filter { seen.insert($0.url.path).inserted }
+        seen = []
+        var large = acc.large.filter { seen.insert($0.url.path).inserted }.sorted { $0.size > $1.size }
+        report("File grandi", "Raccolgo le date di ultimo utilizzo…", force: true)
+        for i in large.indices { large[i].lastUsed = Meta.lastUsed(large[i].url) }
+        out.large = large
+        if !isCancelled() { out.duplicates = findDuplicates(acc.candidates) }
+        out.filesExamined = acc.files
+        out.cloudOnly = acc.cloudOnly
+        report("Fatto", "", force: true)
+        return out
     }
 
     // MARK: - Cartella Inizio
@@ -171,7 +211,7 @@ final class Scanner {
 
             let entry = FileEntry(url: url, size: logical, modified: v?.contentModificationDate)
             if logical >= Scanner.largeFileThreshold { acc.large.append(entry) }
-            if logical >= Scanner.duplicateMinSize { acc.candidates.append(entry) }
+            if logical >= dupMinSize { acc.candidates.append(entry) }
             if Scanner.installerExtensions.contains(url.pathExtension.lowercased()) { acc.installers.append(entry) }
 
             if acc.files % 200 == 0 {

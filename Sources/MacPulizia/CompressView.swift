@@ -36,6 +36,30 @@ struct CompressView: View {
     }
 
     private var controls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let scope = comp.scope {
+                HStack(spacing: 10) {
+                    Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
+                    Text("Solo in: " + scope.map { $0.lastPathComponent }.joined(separator: ", "))
+                        .font(.callout.bold()).lineLimit(1).truncationMode(.middle)
+                    Button {
+                        comp.clearScope()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Torna a cercare in tutto il Mac")
+                    .disabled(comp.busy)
+                    Spacer(minLength: 0)
+                }
+            } else {
+                DropTip(item: .compress)
+            }
+            scanRow
+        }
+    }
+
+    private var scanRow: some View {
         HStack(spacing: 12) {
             if comp.phase == .scanning {
                 Button {

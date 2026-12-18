@@ -123,6 +123,7 @@ enum SelfTest {
         convertTest()
         deepFolderTest()
         ocrTest()
+        dropTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -309,6 +310,55 @@ enum SelfTest {
         try? fm.removeItem(at: root)
         print("Cartelle profonde: \(d3), \(d4), \(d5) ok")
         print("Cartelle profonde: anni e mesi mantenuti (\(d0)), sottocartella di Claude ripulita (\(d1)) ok")
+    }
+
+    /// 1.8.0: file e cartelle trascinati. Doppioni e file grandi solo in una cartella, cartella comune, iCloud Drive ammesso.
+    static func dropTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE Trascina: \(t)"); exit(1) }
+        let root = Safety.home.appendingPathComponent("Documents/drop-test", isDirectory: true)
+        try? fm.removeItem(at: root)
+        try? fm.createDirectory(at: root.appendingPathComponent("sotto"), withIntermediateDirectories: true)
+        let a = root.appendingPathComponent("piccolo a.txt"), b = root.appendingPathComponent("sotto/piccolo b.txt")
+        let c = root.appendingPathComponent("diverso.txt"), e = root.appendingPathComponent("vuoto1.txt"), e2 = root.appendingPathComponent("vuoto2.txt")
+        try? "stesso testo".write(to: a, atomically: true, encoding: .utf8)
+        try? "stesso testo".write(to: b, atomically: true, encoding: .utf8)
+        try? "altro".write(to: c, atomically: true, encoding: .utf8)
+        fm.createFile(atPath: e.path, contents: Data()); fm.createFile(atPath: e2.path, contents: Data())
+        let scan = Scanner(isCancelled: { false }, progress: { _, _ in }).scanFolders([root])
+        guard scan.duplicates.count == 1, Set(scan.duplicates[0].files.map { $0.url.lastPathComponent }) == ["piccolo a.txt", "piccolo b.txt"] else {
+            fail("doppioni nella cartella: \(scan.duplicates.map { $0.files.map { $0.url.lastPathComponent } })")
+        }
+        guard scan.filesExamined == 5, scan.large.isEmpty else { fail("file esaminati \(scan.filesExamined)") }
+        let onlyFiles = Scanner(isCancelled: { false }, progress: { _, _ in }).scanFolders([a, b, a])
+        guard onlyFiles.duplicates.count == 1, onlyFiles.duplicates[0].files.count == 2 else { fail("doppioni tra file trascinati") }
+        guard FileDrop.commonParent([a, b])?.path == root.standardizedFileURL.path,
+              FileDrop.commonParent([b])?.lastPathComponent == "sotto" else { fail("cartella comune") }
+        let (dirs, files) = FileDrop.split([root, a, root.appendingPathComponent("manca.txt")])
+        guard dirs == [root], files == [a] else { fail("cartelle e file") }
+        guard Renamer.refusal(forRoot: Safety.iCloudDrive.appendingPathComponent("Documenti")) == nil,
+              Renamer.refusal(forRoot: Safety.home.appendingPathComponent("Library/Caches")) != nil else { fail("iCloud Drive / Libreria") }
+        // Converti: solo i file trascinati.
+        let found = Converter.find(files: [c, a])
+        guard found.items.isEmpty else { fail("converti file trascinati: \(found.items.map { $0.url.lastPathComponent })") }
+        // Rinomina cartelle: la più profonda prima, mai sopra una che c'è già, solo maiuscole, ripristino.
+        let deep = Renamer.collectFolders(root: root, recursive: true)
+        guard deep.map({ $0.rel }) == ["sotto"] else { fail("elenco cartelle \(deep.map { $0.rel })") }
+        try? fm.createDirectory(at: root.appendingPathComponent("sotto/anno"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: root.appendingPathComponent("occupata"), withIntermediateDirectories: true)
+        let rr = Renamer.applyFolders([(url: root.appendingPathComponent("sotto"), newName: "Sotto: nuova"),
+                                       (url: root.appendingPathComponent("sotto/anno"), newName: "2024"),
+                                       (url: root.appendingPathComponent("occupata"), newName: "Sotto- nuova")], operationID: UUID())
+        guard rr.moved.count == 2, rr.failed.count == 1,
+              fm.fileExists(atPath: root.appendingPathComponent("Sotto- nuova/2024").path),
+              fm.fileExists(atPath: root.appendingPathComponent("Sotto- nuova/piccolo b.txt").path) else {
+            fail("rinomina cartelle: \(rr.moved.map { $0.trashPath }) \(rr.failed.map { $0.reason })")
+        }
+        let caseOnly = Renamer.applyFolders([(url: root.appendingPathComponent("occupata"), newName: "Occupata")], operationID: UUID())
+        guard caseOnly.moved.count == 1, (try? fm.contentsOfDirectory(atPath: root.path))?.contains("Occupata") == true else { fail("solo maiuscole") }
+        guard Cleaner.restore(caseOnly.moved[0]) == nil, (try? fm.contentsOfDirectory(atPath: root.path))?.contains("occupata") == true else { fail("ripristino cartella") }
+        try? fm.removeItem(at: root)
+        print("Trascina: doppioni in una cartella (\(scan.duplicates.count) gruppo), file sparsi, cartella comune ok")
     }
 
     /// Converti: fax TIFF con estensione .efx → PDF, BMP → JPEG, RTF → PDF, formato chiuso segnalato, conversione e ripristino.

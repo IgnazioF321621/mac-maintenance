@@ -13,6 +13,8 @@ final class OrganizerModel: ObservableObject {
     @Published var customInside = true
     /// Cartella scelta: anche i file nelle sottocartelle.
     @Published var customRecursive = false
+    /// File trascinati: si riordinano solo questi (percorsi). nil = tutta la cartella.
+    @Published var onlyFiles: Set<String>?
     /// File arrivati negli ultimi giorni lasciati in Download e Scrivania (0 = nessuno).
     @Published var recentDays: Int = UserDefaults.standard.object(forKey: "organizza.giorniRecenti") as? Int ?? 3 {
         didSet { UserDefaults.standard.set(recentDays, forKey: "organizza.giorniRecenti") }
@@ -217,12 +219,41 @@ final class OrganizerModel: ObservableObject {
         if let why = Renamer.refusal(forRoot: url) { message = why; return }
         if Renamer.isProject(url) { message = "Questa cartella sembra un progetto (programmi, siti…): riordinarla lo romperebbe."; return }
         custom = url
+        onlyFiles = nil
         // Se la cartella è già dentro Documenti, di solito la si riordina al suo interno.
         customInside = true
         reset()
     }
 
+    /// Cartella o file trascinati dal Finder. true = pronti per la raccolta.
+    func useDropped(_ urls: [URL]) -> Bool {
+        guard !busy else { return false }
+        let (folders, files) = FileDrop.split(urls)
+        let url: URL
+        if folders.count == 1 && files.isEmpty {
+            url = folders[0]
+            onlyFiles = nil
+            customRecursive = false
+        } else if !files.isEmpty && folders.isEmpty {
+            guard let parent = FileDrop.commonParent(files) else { return false }
+            url = parent
+            onlyFiles = Set(files.map { $0.path })
+            // File presi da sottocartelle diverse: serve guardare anche dentro le sottocartelle.
+            customRecursive = files.contains { $0.deletingLastPathComponent().standardizedFileURL.path != parent.path }
+        } else {
+            message = "Trascina una sola cartella, oppure solo dei file."
+            return false
+        }
+        if let why = Renamer.refusal(forRoot: url) { onlyFiles = nil; message = why; return false }
+        if Renamer.isProject(url) { onlyFiles = nil; message = "Questa cartella sembra un progetto (programmi, siti…): riordinarla lo romperebbe."; return false }
+        custom = url
+        customInside = true
+        reset()
+        return true
+    }
+
     func useFolder(_ f: OrgFolder) {
+        onlyFiles = nil
         custom = nil
         folder = f
         reset()
@@ -262,7 +293,7 @@ final class OrganizerModel: ObservableObject {
         extraTopics = [:]
         let folderURL = root
         let all = unified
-        let isCustom = custom != nil, inside = customInside, recursive = customRecursive
+        let isCustom = custom != nil, inside = customInside, recursive = customRecursive, only = onlyFiles
         let recent = usesRecent ? recentDays : 0
         let dest = destRoot
         let names = alsoRename
@@ -272,6 +303,12 @@ final class OrganizerModel: ObservableObject {
                 c = Archive.collect(log: log, keepRecentDays: recent)
             } else if isCustom {
                 c = Organizer.collectCustom(root: folderURL, recursive: recursive, inside: inside)
+                if let only {
+                    c.files = c.files.filter { only.contains($0.url.standardizedFileURL.path) }
+                    for i in c.files.indices { c.files[i].id = i; c.files[i].dirID = nil }
+                    c.dirs = []
+                    c.tooMany = false
+                }
                 if !inside {
                     let topics = Archive.existingTopics()
                     for i in c.files.indices { (c.files[i].macro, c.files[i].mini) = Archive.matchExisting(c.files[i].macro, c.files[i].mini, topics) }

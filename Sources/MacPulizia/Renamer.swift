@@ -55,6 +55,9 @@ enum Renamer {
         let home = Safety.home.path
         if p == "/" || p == home { return "Scegli una cartella più precisa (per esempio Download o una sua sottocartella)." }
         if Safety.isProtected(root) { return "Questa cartella è di sistema o di un'app (Foto, Musica…): non si tocca." }
+        // iCloud Drive vive dentro la Libreria, ma sono file tuoi (per esempio trascinati dal Finder).
+        let cloud = Safety.iCloudDrive.path
+        if p.hasPrefix(cloud + "/") { return nil }
         for bad in ["/Applications", home + "/Applications", home + "/Library", home + "/.Trash"] where p == bad || p.hasPrefix(bad + "/") {
             return "Questa cartella contiene app o dati di macOS: non si tocca."
         }
@@ -332,6 +335,89 @@ enum Renamer {
     }
 
     /// Toglie i caratteri che il Finder non accetta e accorcia i nomi troppo lunghi.
+    // MARK: Cartelle (1.8.0)
+
+    /// Nome di cartella pulito: niente / : né caratteri invisibili, niente punto iniziale (cartella nascosta).
+    static func cleanFolder(_ s: String) -> String {
+        var t = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        t = t.components(separatedBy: .controlCharacters).joined()
+        t = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        while t.hasPrefix(".") { t.removeFirst() }
+        if t.count > 100 { t = String(t.prefix(100)).trimmingCharacters(in: .whitespaces) }
+        return t
+    }
+
+    static let maxFolders = 3000
+
+    /// Le sottocartelle (tutte con «Anche le sottocartelle», altrimenti solo il primo livello).
+    /// Saltate: pacchetti, progetti, cartelle protette, nascoste e solo-iCloud. Legge soltanto.
+    static func collectFolders(root: URL, recursive: Bool) -> [(url: URL, rel: String)] {
+        let fm = FileManager.default
+        let rootPath = root.standardizedFileURL.path
+        var out: [(url: URL, rel: String)] = []
+        var queue = [root]
+        while !queue.isEmpty, out.count < maxFolders {
+            let dir = queue.removeFirst()
+            let items = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey],
+                                                      options: [.skipsHiddenFiles])) ?? []
+            for u in items.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
+                let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])
+                guard v?.isDirectory == true, v?.isPackage != true, v?.isSymbolicLink != true else { continue }
+                if Safety.isProtected(u) || isProject(u) { continue }
+                let path = u.standardizedFileURL.path
+                guard path.hasPrefix(rootPath + "/") else { continue }
+                out.append((url: u, rel: String(path.dropFirst(rootPath.count + 1))))
+                if recursive { queue.append(u) }
+            }
+        }
+        return out
+    }
+
+    /// Rinomina le cartelle dalla più profonda alla meno profonda (così i percorsi restano validi).
+    /// Mai sovrascrivere: se il nome c'è già la cartella resta com'è. Una riga in Cronologia per cartella.
+    static func applyFolders(_ list: [(url: URL, newName: String)], operationID: UUID) -> CleanupResult {
+        let fm = FileManager.default
+        var result = CleanupResult()
+        let date = Date()
+        // Ordine stabile: a pari profondità vale l'ordine dell'elenco.
+        let ordered = list.enumerated().sorted { a, b in
+            let da = a.element.url.pathComponents.count, db = b.element.url.pathComponents.count
+            return da != db ? da > db : a.offset < b.offset
+        }.map { $0.element }
+        for f in ordered {
+            let item = CleanupItem(url: f.url, size: 0, category: .largeFile, reason: f.newName)
+            let name = cleanFolder(f.newName)
+            guard !name.isEmpty, name != f.url.lastPathComponent else { continue }
+            if Safety.isProtected(f.url) || refusal(forRoot: f.url) != nil || refusal(forRoot: f.url.deletingLastPathComponent()) != nil
+                || OrgFolder.allCases.contains(where: { $0.url.standardizedFileURL.path == f.url.standardizedFileURL.path }) {
+                result.failed.append(FailedItem(item: item, reason: "Cartella protetta")); continue
+            }
+            guard fm.fileExists(atPath: f.url.path) else {
+                result.failed.append(FailedItem(item: item, reason: "La cartella non c'è più")); continue
+            }
+            let dest = f.url.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
+            // Solo maiuscole/minuscole diverse: sul Mac è la stessa cartella, serve un passaggio intermedio.
+            let caseOnly = dest.path.lowercased() == f.url.path.lowercased()
+            if fm.fileExists(atPath: dest.path) && !caseOnly {
+                result.failed.append(FailedItem(item: item, reason: "C'è già una cartella «\(name)»: usa «Unisci cartelle» in Organizza")); continue
+            }
+            do {
+                if caseOnly {
+                    let tmp = f.url.deletingLastPathComponent().appendingPathComponent(".neatnik-\(UUID().uuidString)")
+                    try fm.moveItem(at: f.url, to: tmp)
+                    do { try fm.moveItem(at: tmp, to: dest) } catch { try? fm.moveItem(at: tmp, to: f.url); throw error }
+                } else {
+                    try fm.moveItem(at: f.url, to: dest)
+                }
+                result.moved.append(LogEntry(operationID: operationID, date: date, originalPath: f.url.path,
+                                             trashPath: dest.path, size: 0, category: "Rinomina cartella"))
+            } catch {
+                result.failed.append(FailedItem(item: item, reason: error.localizedDescription))
+            }
+        }
+        return result
+    }
+
     static func clean(_ s: String) -> String {
         var t = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
             .replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")

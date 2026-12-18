@@ -168,6 +168,20 @@ Claude risponde con `proposta-rinomina.json`:
 L'app compone il nome «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
 aggiungendo « 2», « 3» e rinomina solo dopo l'approvazione. Ogni cambio si annulla da «Cronologia e ripristino».
 
+**Cartelle (1.8.0)**: quando si lavora su una cartella (non su file scelti uno per uno) l'inventario ha anche
+`"cartelle": [ { "percorso": "Banca/2019", "nome": "2019", "file": 12 } ]` (le sottocartelle; tutte con «Anche le
+sottocartelle», altrimenti il primo livello; `"percorso": ""` = la cartella scelta stessa, solo se scelta o trascinata).
+Claude può aggiungere alla proposta i nomi nuovi delle cartelle da cambiare (solo quelle):
+
+```json
+{ "versione": 1, "tipo": "rinomina", "nomi": [],
+  "cartelle": [ { "percorso": "Banca", "nome": "Banche", "motivo": "Come le altre cartelle al plurale" } ] }
+```
+
+La cartella cambia solo nome e resta dov'è. Se il nome c'è già viene lasciata com'è (per unire due cartelle si usa
+«Unisci cartelle» in Organizza). Download, Scrivania e Documenti non si rinominano. Ogni cambio è in Cronologia
+(«Rinomina cartella») e si annulla; i ripristini dei file che stanno dentro continuano a funzionare.
+
 ## Cartella scelta (Neatnik 1.1)
 
 Con «Altra cartella…» si riordina una cartella qualsiasi (es. `Documenti/7. PERSONALE/Banche`).

@@ -12,7 +12,7 @@ struct HistoryView: View {
 
     static func label(_ entries: [LogEntry]) -> String {
         if entries.contains(where: { $0.category == "Riordino" }) { return "Riordino" }
-        if entries.contains(where: { $0.category == "Rinomina" }) { return "Rinomina" }
+        if entries.contains(where: { $0.category == "Rinomina" || $0.category == "Rinomina cartella" }) { return "Rinomina" }
         if entries.contains(where: { $0.category == "Avvio" }) { return "App all'avvio" }
         if entries.contains(where: { $0.category == CleanupCategory.compressed.rawValue }) { return "Compressione" }
         if entries.contains(where: { $0.category == CleanupCategory.converted.rawValue }) { return "Conversione" }
@@ -35,10 +35,10 @@ struct HistoryView: View {
                 Section {
                     ForEach(op.entries) { entry in
                         HStack(spacing: 10) {
-                            Image(systemName: entry.restored ? "arrow.uturn.backward.circle.fill" : (entry.category == "Rinomina" ? "pencil" : "trash"))
+                            Image(systemName: entry.restored ? "arrow.uturn.backward.circle.fill" : (entry.category == "Rinomina cartella" ? "folder" : entry.category == "Rinomina" ? "pencil" : "trash"))
                                 .foregroundStyle(entry.restored ? Color.green : Color.secondary)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.category == "Rinomina" ? "\(entry.name) → \((entry.trashPath as NSString).lastPathComponent)" : entry.name)
+                                Text(entry.category == "Rinomina" || entry.category == "Rinomina cartella" ? "\(entry.name) → \((entry.trashPath as NSString).lastPathComponent)" : entry.name)
                                     .lineLimit(1).truncationMode(.middle)
                                 Text("\(entry.category)\(entry.newSize.map { " · ora pesa \(Fmt.bytes($0))" } ?? "") · era in \(Fmt.shortPath(URL(fileURLWithPath: entry.originalPath).deletingLastPathComponent()))")
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

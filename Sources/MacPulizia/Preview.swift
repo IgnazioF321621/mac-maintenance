@@ -148,6 +148,7 @@ struct BasketButton: View {
 /// La barra in basso con i file scelti da confrontare.
 struct CompareBar: View {
     @ObservedObject var center = PreviewCenter.shared
+    @State private var targeted = false
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "rectangle.on.rectangle.circle.fill").foregroundStyle(Color.accentColor)
@@ -168,6 +169,20 @@ struct CompareBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+        .overlay {
+            if targeted {
+                RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .allowsHitTesting(false)
+            }
+        }
+        .help("Puoi trascinare qui altri file dal Finder per confrontarli")
+        // File trascinati dal Finder: si aggiungono al confronto (le cartelle no).
+        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+            FileDrop.load(providers) { urls in
+                for u in FileDrop.split(urls).files where !center.basket.contains(u) { center.basket.append(u) }
+            }
+            return true
+        }
     }
 }
 
