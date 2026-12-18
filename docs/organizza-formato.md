@@ -188,7 +188,7 @@ I file già nella cartella giusta (stessa macro e mini) non vengono toccati.
 (es. `Pagamenti/AssegniBancari/Emessi/2008/05_mag/x.pdf` → macro `Pagamenti`, mini `AssegniBancari`,
 sottocartella `Emessi/2008/05_mag`). Con `"mantieniSottocartelle": true` (opzione «Tieni le sottocartelle», attiva di
 serie) la sottocartella resta anche quando Claude cambia macro/mini. Per cambiarla, l'assegnazione può avere
-`"sottocartella": "2008/05"` (stringa vuota = direttamente in mini).
+`"sottocartella": "2008/05"` (stringa vuota = direttamente in mini). Con `"mantieniSottocartelle": false` in cima alla proposta (1.7.4) tutti i file vanno direttamente in macro/mini, senza le vecchie sottocartelle. Un nome uguale a mini (o a macro se mini è vuoto) all'inizio della sottocartella non si ripete (niente `Compensi/2004/2004`).
 `"troncato": true` vuol dire che la cartella ha più di 8000 file e l'elenco ne contiene solo una parte.
 
 ## Riordino + Rinomina insieme (Neatnik 1.1)

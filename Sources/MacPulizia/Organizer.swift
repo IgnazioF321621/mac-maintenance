@@ -349,9 +349,22 @@ enum Organizer {
         return cleanSub(dirs[k...].joined(separator: "/"))
     }
 
+    /// Toglie dall'inizio della sottocartella i nomi già usati da macro/mini (niente «Compensi/2004/2004»).
+    static func trimSub(_ sub: String, macro: String, mini: String) -> String {
+        func same(_ a: String, _ b: String) -> Bool {
+            a.trimmingCharacters(in: .whitespaces).compare(b.trimmingCharacters(in: .whitespaces),
+                options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) == .orderedSame
+        }
+        var comps = sub.split(separator: "/").map(String.init)
+        let last = mini.isEmpty ? macro : mini
+        while let c = comps.first, same(c, last) { comps.removeFirst() }
+        return comps.joined(separator: "/")
+    }
+
     static func destinationDir(_ f: OrgFile, dest: URL) -> URL {
         var d = dest.appendingPathComponent(f.macro, isDirectory: true)
-        for c in ([f.mini] + f.sub.split(separator: "/").map(String.init)) where c != ".." && c != "." && !c.isEmpty {
+        let sub = trimSub(f.sub, macro: f.macro, mini: f.mini)
+        for c in ([f.mini] + sub.split(separator: "/").map(String.init)) where c != ".." && c != "." && !c.isEmpty {
             d.appendPathComponent(c, isDirectory: true)
         }
         return d

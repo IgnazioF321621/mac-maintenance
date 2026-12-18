@@ -288,9 +288,26 @@ enum SelfTest {
               let iy = c3.files.firstIndex(where: { $0.name == "sky marzo.pdf" }) else { fail("importazione anno") }
         let d3 = Organizer.destinationDir(c3.files[iy], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
         if d3 != "Sky TV/2009" { fail("cartella anno persa: \(d3)") }
+        // Claude mette già l'anno come mini: niente «Compensi/2009/2009».
+        let prop4 = #"{"versione":2,"cartella":"profonda-test","assegnazioni":[{"percorso":"2009/sky marzo.pdf","macro":"Compensi","mini":"2009"}]}"#
+        try? prop4.write(to: t.proposalURL, atomically: true, encoding: .utf8)
+        var c4 = Organizer.collectCustom(root: root, recursive: true, inside: true)
+        guard case .success = ChatHandoff.importProposal(from: t.proposalURL, into: &c4.files, similar: &noGroups, dirs: &noDirs,
+                                                         target: t, keepSub: true),
+              let i4 = c4.files.firstIndex(where: { $0.name == "sky marzo.pdf" }) else { fail("importazione anno doppio") }
+        let d4 = Organizer.destinationDir(c4.files[i4], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
+        if d4 != "Compensi/2009" { fail("anno doppio: \(d4)") }
+        // «mantieniSottocartelle»: false = tutti direttamente in macro/mini, anche i file in cartelle profonde.
+        let prop5 = #"{"versione":2,"cartella":"profonda-test","mantieniSottocartelle":false,"assegnazioni":[{"percorso":"Pagamenti/AssegniBancari/Emessi/2008/05_mag/assegno 12.pdf","macro":"Collaboratori","mini":"Rossi Mario"}]}"#
+        try? prop5.write(to: t.proposalURL, atomically: true, encoding: .utf8)
+        guard case .success = ChatHandoff.importProposal(from: t.proposalURL, into: &c4.files, similar: &noGroups, dirs: &noDirs,
+                                                         target: t, keepSub: true),
+              let i5 = c4.files.firstIndex(where: { $0.name == "assegno 12.pdf" }) else { fail("importazione senza sottocartelle") }
+        let d5 = Organizer.destinationDir(c4.files[i5], dest: root).path.replacingOccurrences(of: root.path + "/", with: "")
+        if d5 != "Collaboratori/Rossi Mario" { fail("mantieniSottocartelle false: \(d5)") }
         try? fm.removeItem(at: t.proposalURL)
         try? fm.removeItem(at: root)
-        print("Cartelle profonde: \(d3) ok")
+        print("Cartelle profonde: \(d3), \(d4), \(d5) ok")
         print("Cartelle profonde: anni e mesi mantenuti (\(d0)), sottocartella di Claude ripulita (\(d1)) ok")
     }
 
