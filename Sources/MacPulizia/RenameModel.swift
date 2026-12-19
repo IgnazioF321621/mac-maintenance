@@ -145,7 +145,10 @@ final class RenameModel: ObservableObject {
         let opID = UUID()
         Task.detached(priority: .userInitiated) {
             let r = ZipTool.open(zips, operationID: opID) { i, name in
-                Task { @MainActor [weak self] in self?.progress = "Apro \(i + 1) di \(zips.count) · \(name)" }
+                Task { @MainActor [weak self] in
+                    // Un avanzamento arrivato in ritardo, a lavoro finito, non deve lasciare la scritta (e i pulsanti bloccati).
+                    if self?.progress.isEmpty == false { self?.progress = "Apro \(i + 1) di \(zips.count) · \(name)" }
+                }
             }
             await MainActor.run { [weak self] in
                 app.log.append(contentsOf: r.log)
@@ -271,7 +274,10 @@ final class RenameModel: ObservableObject {
         progress = "Preparo l'elenco per Claude…"
         Task.detached(priority: .userInitiated) { [weak self] in
             let ex = withExcerpt ? Organizer.excerpts(snapshot.map { ($0.url, $0.ext) }, ocr: true, progress: { d, n in
-                Task { @MainActor [weak self] in self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
+                Task { @MainActor [weak self] in
+                    // Un avanzamento arrivato in ritardo, a lavoro finito, non deve lasciare la scritta (e i pulsanti bloccati).
+                    if self?.progress.isEmpty == false { self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
+                }
             }) : []
             var inv = Inventory(versione: 1, tipo: "rinomina", cartella: rootPath, stile: st.rawValue,
                                 creato: ISO8601DateFormatter().string(from: Date()), istruzioni: Self.instructions,
@@ -351,7 +357,10 @@ final class RenameModel: ObservableObject {
         Task.detached(priority: .userInitiated) {
             // Prima i file (i percorsi sono quelli di adesso), poi le cartelle dalla più profonda.
             let fileResult = list.isEmpty ? CleanupResult() : Renamer.apply(list, operationID: opID) { i, name in
-                Task { @MainActor [weak self] in self?.progress = "Rinomino \(i + 1) di \(list.count) · \(name)" }
+                Task { @MainActor [weak self] in
+                    // Un avanzamento arrivato in ritardo, a lavoro finito, non deve lasciare la scritta (e i pulsanti bloccati).
+                    if self?.progress.isEmpty == false { self?.progress = "Rinomino \(i + 1) di \(list.count) · \(name)" }
+                }
             }
             let dirResult = dirList.isEmpty ? CleanupResult() : Renamer.applyFolders(dirList, operationID: opID)
             var both = fileResult

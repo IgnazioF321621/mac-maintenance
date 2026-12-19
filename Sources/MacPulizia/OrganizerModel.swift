@@ -283,7 +283,10 @@ final class OrganizerModel: ObservableObject {
         let opID = UUID()
         Task.detached(priority: .userInitiated) {
             let r = ZipTool.open(zips, operationID: opID) { i, name in
-                Task { @MainActor [weak self] in self?.progress = "Apro \(i + 1) di \(zips.count) · \(name)" }
+                Task { @MainActor [weak self] in
+                    // Un avanzamento arrivato in ritardo, a lavoro finito, non deve lasciare la scritta (e i pulsanti bloccati).
+                    if self?.progress.isEmpty == false { self?.progress = "Apro \(i + 1) di \(zips.count) · \(name)" }
+                }
             }
             await MainActor.run { [weak self] in
                 app.log.append(contentsOf: r.log)
@@ -655,7 +658,10 @@ final class OrganizerModel: ObservableObject {
             let r = ChatHandoff.export(files: snapshot, target: t, withExcerpt: withExcerpt, similar: groups, dirs: folders,
                                        rename: names, rules: activeRules, truncated: truncated, keepSub: keepSub,
                                        progress: { d, n in
-                                           Task { @MainActor [weak self] in self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
+                                           Task { @MainActor [weak self] in
+                    // Un avanzamento arrivato in ritardo, a lavoro finito, non deve lasciare la scritta (e i pulsanti bloccati).
+                    if self?.progress.isEmpty == false { self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
+                }
                                        })
             await MainActor.run { [weak self] in
                 guard let self else { return }
