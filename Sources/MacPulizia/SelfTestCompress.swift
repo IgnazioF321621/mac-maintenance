@@ -34,15 +34,22 @@ extension SelfTest {
         let photo = dir.appendingPathComponent("prova foto.jpg")
         let tiff = dir.appendingPathComponent("prova scansione.tiff")
         let wav = dir.appendingPathComponent("prova audio.wav")
+        let hevc = dir.appendingPathComponent("prova iphone.mov")
+        let pptx = dir.appendingPathComponent("prova presentazione.pptx")
+        let pdf = dir.appendingPathComponent("prova scansione.pdf")
         let hiddenLib = dir.appendingPathComponent("Finta.photoslibrary/originals")
         try? fm.createDirectory(at: hiddenLib, withIntermediateDirectories: true)
 
         waitFor { await makeVideo(video) }
+        waitFor { await makeVideo(hevc, codec: .hevc, width: 2560, height: 1440, frames: 60, bitrate: 30_000_000) }
         makeImages(photo: photo, tiff: tiff)
         makeWAV(wav)
+        makePresentation(pptx)
+        makePDF(pdf)
+        guard ZipReader.entries(pptx)?.contains(where: { $0.name == "ppt/media/image1.jpeg" }) == true else { fail("lettura dell'indice zip") }
         try? fm.copyItem(at: wav, to: hiddenLib.appendingPathComponent("dentro-foto.wav"))
         let old = Date().addingTimeInterval(-86_400)
-        for u in [video, photo, tiff, wav] {
+        for u in [video, photo, tiff, wav, hevc, pptx, pdf] {
             guard fm.fileExists(atPath: u.path) else { fail("file di prova non creato: \(u.lastPathComponent)") }
             try? fm.setAttributes([.modificationDate: old], ofItemAtPath: u.path)
         }
@@ -79,6 +86,11 @@ extension SelfTest {
             print("Compresso: \(c.name) \(Fmt.bytes(c.size)) → \(Fmt.bytes(out.newSize)) (\((rep as NSString).lastPathComponent))")
             entries.append(e)
         }
+        guard entries.contains(where: { $0.name == "prova presentazione.pptx" }),
+              entries.contains(where: { $0.name == "prova scansione.pdf" }) else { fail("documento e PDF devono riuscire") }
+        if let v = result.candidates.first(where: { $0.kind == .videoStrong }), v.targetWidth != 1920 || v.targetHeight != 1080 {
+            fail("il video 2560×1440 deve diventare 1920×1080, non \(v.targetWidth)×\(v.targetHeight)")
+        }
         guard entries.contains(where: { $0.name == "prova audio.wav" }),
               entries.contains(where: { $0.name == "prova scansione.tiff" }) else { fail("le compressioni senza perdita devono riuscire") }
         guard fm.fileExists(atPath: dir.appendingPathComponent("prova audio.m4a").path),
@@ -99,12 +111,13 @@ extension SelfTest {
     // MARK: File di prova
 
     /// Video H.264 720p di 3 secondi con immagini "rumorose" (pesanti) e audio AAC.
-    static func makeVideo(_ url: URL) async {
+    static func makeVideo(_ url: URL, codec: AVVideoCodecType = .h264, width: Int = 1280, height: Int = 720,
+                          frames: Int = 90, bitrate: Int = 20_000_000) async {
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
-        let w = 1280, h = 720, fps: Int32 = 30, frames = 90
+        let w = width, h = height, fps: Int32 = 30
         let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 20_000_000],
+            AVVideoCodecKey: codec, AVVideoWidthKey: w, AVVideoHeightKey: h,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate],
         ])
         vIn.expectsMediaDataInRealTime = false
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: vIn, sourcePixelBufferAttributes: [
@@ -120,7 +133,7 @@ extension SelfTest {
         guard writer.startWriting() else { print("video di prova: \(String(describing: writer.error))"); return }
         writer.startSession(atSourceTime: .zero)
 
-        let audio = sineSampleBuffer(seconds: 3)
+        let audio = sineSampleBuffer(seconds: Int(frames) / Int(fps))
         var frame = 0
         var audioDone = audio == nil
         if audio == nil { aIn.markAsFinished() }
@@ -206,6 +219,53 @@ extension SelfTest {
         if let grainy = ctx.makeImage() {
             write(grainy, to: photo, type: UTType.jpeg.identifier, props: [kCGImageDestinationLossyCompressionQuality: 1.0])
         }
+    }
+
+    /// Immagine «granulosa» (pesante da comprimere) della misura voluta.
+    static func grainyImage(width w: Int, height h: Int) -> CGImage? {
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let bpr = ctx.bytesPerRow
+        for y in 0..<h {
+            for x in 0..<w {
+                let p = y * bpr + x * 4
+                data[p] = UInt8((x * 255) / w)
+                data[p + 1] = UInt8((y * 255) / h)
+                data[p + 2] = UInt8.random(in: 60...200)
+                data[p + 3] = 255
+            }
+        }
+        return ctx.makeImage()
+    }
+
+    /// Finta presentazione PowerPoint (zip) con una foto molto grande dentro.
+    static func makePresentation(_ url: URL) {
+        let fm = FileManager.default
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("prova-pptx-\(UUID().uuidString)")
+        let media = dir.appendingPathComponent("ppt/media")
+        try? fm.createDirectory(at: media, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: dir.appendingPathComponent("ppt/slides"), withIntermediateDirectories: true)
+        try? #"<?xml version="1.0"?><Types/>"#.write(to: dir.appendingPathComponent("[Content_Types].xml"), atomically: true, encoding: .utf8)
+        try? "<p:sld>Diapositiva di prova</p:sld>".write(to: dir.appendingPathComponent("ppt/slides/slide1.xml"), atomically: true, encoding: .utf8)
+        if let img = grainyImage(width: 3200, height: 2400) {
+            write(img, to: media.appendingPathComponent("image1.jpeg"), type: UTType.jpeg.identifier,
+                  props: [kCGImageDestinationLossyCompressionQuality: 1.0])
+        }
+        try? Compressor.runTool("/usr/bin/zip", ["-r", "-q", url.path, "."], cwd: dir)
+        try? fm.removeItem(at: dir)
+    }
+
+    /// PDF di una pagina con una «scansione» pesante.
+    static func makePDF(_ url: URL) {
+        var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        guard let img = grainyImage(width: 2480, height: 3508),
+              let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { return }
+        ctx.beginPDFPage(nil)
+        ctx.draw(img, in: box)
+        ctx.endPDFPage()
+        ctx.closePDF()
     }
 
     static func write(_ img: CGImage, to url: URL, type: String, props: [CFString: Any]) {

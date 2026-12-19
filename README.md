@@ -76,7 +76,7 @@ Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in qu
 4. Spunta i file e clicca **Comprimi i selezionati…**. Per ogni file l'app crea la versione nuova, la controlla e solo dopo mette l'originale nel Cestino.
 5. Per annullare: **Cronologia e ripristino** → **Ripristina** (torna l'originale, la versione compressa va nel Cestino).
 
-La libreria Foto non viene mai toccata. I video dell'iPhone sono già in HEVC e vengono lasciati da parte.
+La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e dell'iPhone, PowerPoint/Keynote/Word con foto e video, PDF scansionati) c'è la «Perdita leggera»: video al massimo in Full HD, foto dentro i documenti al massimo 2560 pixel, immagini dei PDF alla risoluzione per lo schermo. Si sceglie file per file, con l'Anteprima per i video.
 
 ### Aggiornare l'app
 Dalla versione 0.8.0 l'app si chiama **Neatnik**: dopo averla installata, metti nel Cestino la vecchia **Pulizia Mac** da Applicazioni (cronologia, ripristino e cartella PuliziaMac/organizza restano uguali) e in «Accesso completo al disco» attiva Neatnik.
