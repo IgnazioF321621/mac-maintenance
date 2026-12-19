@@ -58,7 +58,27 @@ final class RenameModel: ObservableObject {
     }
     var toRename: [RenFile] { files.filter { $0.include && !$0.unchanged } }
     var alreadyOK: Int { files.filter { $0.unchanged }.count }
-    var busy: Bool { phase == .collecting || phase == .applying }
+    var busy: Bool { phase == .collecting || phase == .applying || downloadingCloud }
+
+    // MARK: Passi come in Organizza (1.10)
+
+    /// «Chiedi a Claude» premuto: ora si mostra la frase da copiare in chat.
+    @Published var exported = false
+    /// La proposta caricata era per un'altra cartella: quale.
+    @Published var wrongFolder: URL?
+    /// Riepilogo dell'ultima rinomina.
+    @Published var summary: WorkSummary?
+    /// Avviso sul download da iCloud.
+    @Published var cloudNote: String?
+    /// Carica i nomi di Claude appena la cartella è pronta (dopo «Apri quella cartella»).
+    private var importWhenReady = false
+
+    /// La frase da scrivere a Claude nella chat del progetto.
+    var chatPhrase: String {
+        "Ho esportato l'elenco da rinominare di «\(sourceLabel)», preparami i nomi"
+    }
+    /// Claude ha già scritto dei nomi (dopo l'ultimo «Chiedi a Claude»)?
+    var proposalExists: Bool { FileManager.default.fileExists(atPath: Self.proposalURL.path) }
 
     // MARK: Scelta
 
@@ -93,16 +113,20 @@ final class RenameModel: ObservableObject {
     func reset() {
         zipsSkipped = false
         files = []; folders = []; phase = .idle; lastResult = nil; message = nil; claudeUsed = false
+        exported = false; wrongFolder = nil; summary = nil; cloudNote = nil; cloudOnly = []
     }
 
     // MARK: Raccolta
 
-    func collect(keeping result: CleanupResult? = nil) {
+    func collect(keeping result: CleanupResult? = nil, fetchCloud: Bool = true) {
         if let r = Renamer.refusal(forRoot: root), picked == nil { message = r; return }
         phase = .collecting
         message = nil
         lastResult = result
         claudeUsed = false
+        exported = false
+        wrongFolder = nil
+        if fetchCloud { cloudNote = nil }
         let rootURL = root, rec = recursive, only = picked
         var isCustom = false
         if case .custom = source { isCustom = true }
@@ -112,9 +136,9 @@ final class RenameModel: ObservableObject {
             // Cartelle: solo quando si lavora su una cartella (non su file scelti uno per uno).
             var dirs: [RenFolder] = []
             if only == nil {
-                if withRoot { dirs.append(RenFolder(id: 0, url: rootURL, rel: "", newName: rootURL.lastPathComponent)) }
+                if withRoot { dirs.append(RenameModel.folderEntry(id: 0, url: rootURL, rel: "")) }
                 for (u, rel) in Renamer.collectFolders(root: rootURL, recursive: rec) {
-                    dirs.append(RenFolder(id: dirs.count, url: u, rel: rel, newName: u.lastPathComponent))
+                    dirs.append(RenameModel.folderEntry(id: dirs.count, url: u, rel: rel))
                 }
             }
             let folderList = dirs
@@ -127,8 +151,30 @@ final class RenameModel: ObservableObject {
                 self.tooMany = c.tooMany
                 self.refreshNames()
                 self.phase = .ready
+                if fetchCloud && !c.cloudOnly.isEmpty {
+                    // File solo su iCloud: li scarico io e rileggo, così entrano nell'elenco (1.10).
+                    self.downloadCloud()
+                } else if self.importWhenReady {
+                    self.importWhenReady = false
+                    self.importFromChat()
+                }
             }
         }
+    }
+
+    /// Una cartella dell'elenco. Regola automatica (1.10): solo l'iniziale maiuscola («Bollette Luce» → «Bollette luce»),
+    /// tranne cartelle numerate, sigle, marchi e cartelle dentro «Collaboratori», «Fornitori»… (nomi di persone).
+    nonisolated static func folderEntry(id: Int, url: URL, rel: String) -> RenFolder {
+        let name = url.lastPathComponent
+        let parent = url.deletingLastPathComponent().lastPathComponent
+        var f = RenFolder(id: id, url: url, rel: rel, newName: name)
+        guard !Organizer.peopleParents.contains(OrgRules.fold(parent)) else { return f }
+        let fixed = Renamer.cleanFolder(Organizer.sentenceCase(name))
+        if !fixed.isEmpty && fixed != name {
+            f.newName = fixed
+            f.motivo = "Solo l'iniziale maiuscola"
+        }
+        return f
     }
 
     // MARK: Zip trovati (1.8.1)
@@ -178,25 +224,22 @@ final class RenameModel: ObservableObject {
         guard !urls.isEmpty, !downloadingCloud else { return }
         downloadingCloud = true
         message = nil
+        progress = "Scarico da iCloud \(urls.count) file…"
         Task.detached(priority: .userInitiated) {
-            for u in urls { try? FileManager.default.startDownloadingUbiquitousItem(at: u) }
-            var waited = 0.0
-            var left = urls.count
-            while waited < 180 {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                waited += 2
-                // URL nuovi: quelli vecchi ricordano lo stato di prima.
-                left = urls.filter { Safety.isCloudOnly(URL(fileURLWithPath: $0.path)) }.count
-                if left == 0 { break }
+            let o = await CloudFetch.download(urls) { done, n in
+                Task { @MainActor [weak self] in
+                    if self?.downloadingCloud == true { self?.progress = "Scarico da iCloud: \(done) di \(n) file…" }
+                }
             }
-            let stillLeft = left
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.downloadingCloud = false
-                self.collect(keeping: self.lastResult)
-                if stillLeft > 0 {
-                    self.message = "\(stillLeft) file stanno ancora scaricando da iCloud: premi di nuovo «Scarica da iCloud» fra qualche minuto."
-                }
+                self.progress = ""
+                let note = CloudFetch.leftText(o)
+                self.cloudNote = (o.fetched.isEmpty ? "" : (o.fetched.count == 1 ? "1 file era solo su iCloud: l'ho scaricato. " : "\(o.fetched.count) file erano solo su iCloud: li ho scaricati. "))
+                    + (note ?? "")
+                if self.cloudNote?.isEmpty == true { self.cloudNote = nil }
+                self.collect(keeping: self.lastResult, fetchCloud: false)
             }
         }
     }
@@ -240,11 +283,15 @@ final class RenameModel: ObservableObject {
     Usa nome, tipo ed estratto. Niente / : [ ]. Se non capisci cos'è, lascia la "propostaLocale".
     L'app compone il nome finale come "[Enel] Bolletta luce 2026-03.pdf" (senza ente: "Bolletta luce 2026-03.pdf").
     Scrivi accanto il file proposta-rinomina.json:
-    { "versione": 1, "tipo": "rinomina", "nomi": [ { "percorso": "<percorso esatto dell'elenco>", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15", "dopo": "" } ] }
+    { "versione": 1, "tipo": "rinomina", "cartella": "<la "cartella" dell'elenco, copiata uguale>",
+      "nomi": [ { "percorso": "<percorso esatto dell'elenco>", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15", "dopo": "" } ] }
+    "cartella" serve all'app per accorgersi se i nomi sono per un'altra cartella: scrivila sempre.
     CARTELLE (facoltativo): "cartelle" elenca le sottocartelle (percorso "" = la cartella scelta stessa).
     Se un nome di cartella è sbagliato, poco chiaro o non segue lo stile delle altre, aggiungi alla proposta
     "cartelle": [ { "percorso": "<percorso esatto della cartella>", "nome": "Nuovo nome", "motivo": "perché" } ].
     Solo il nome cambia, la cartella resta dov'è. Non elencare quelle che vanno già bene. Niente / : nei nomi.
+    Nomi di cartella con solo l'iniziale maiuscola («Bollette luce»); sigle e marchi come sono (FIN, XS, eSpring);
+    cartelle numerate («3. BUSINESS») e nomi di persone non si toccano. L'app propone già da sola l'iniziale maiuscola.
     Non rinominare né spostare file: lo fa l'app dopo l'approvazione.
     """
 
@@ -263,6 +310,48 @@ final class RenameModel: ObservableObject {
         struct Folder: Codable { let percorso: String; let nome: String; let motivo: String? }
         let versione: Int?; let tipo: String?; let nomi: [Name]?
         let cartelle: [Folder]?
+        /// 1.10: il percorso della cartella dell'elenco (per accorgersi di una proposta per un'altra cartella).
+        var cartella: String? = nil
+    }
+    /// Solo la cartella dell'elenco esportato.
+    struct InventoryHeader: Codable { let cartella: String }
+
+    /// La cartella per cui Claude ha scritto i nomi, se NON è quella aperta ora (1.10).
+    func proposalFolder(_ p: Proposal) -> URL? {
+        guard picked == nil else { return nil }
+        func std(_ s: String) -> String { URL(fileURLWithPath: s).standardizedFileURL.path.precomposedStringWithCanonicalMapping }
+        let here = std(root.path)
+        let fm = FileManager.default
+        var explicit = false
+        var candidate: String?
+        if let c = p.cartella, c.hasPrefix("/") { candidate = c; explicit = true }
+        if candidate == nil, let d = try? Data(contentsOf: Self.inventoryURL),
+           let h = try? JSONDecoder().decode(InventoryHeader.self, from: d) { candidate = h.cartella }
+        guard let c = candidate else { return nil }
+        let there = std(c)
+        var isDir: ObjCBool = false
+        guard there != here, fm.fileExists(atPath: there, isDirectory: &isDir), isDir.boolValue else { return nil }
+        if !explicit {
+            let names = (p.nomi ?? []).prefix(60).map(\.percorso)
+            let inThere = names.filter { fm.fileExists(atPath: there + "/" + $0) }.count
+            let inHere = names.filter { fm.fileExists(atPath: here + "/" + $0) }.count
+            guard inThere > inHere else { return nil }
+        }
+        return URL(fileURLWithPath: there, isDirectory: true)
+    }
+
+    /// Apre la cartella giusta e carica lì i nomi di Claude.
+    func openWrongFolder() {
+        guard let url = wrongFolder, !busy else { return }
+        let subs = ((try? Data(contentsOf: Self.proposalURL)).flatMap { try? JSONDecoder().decode(Proposal.self, from: $0) }?.nomi ?? [])
+            .contains { $0.percorso.contains("/") }
+        wrongFolder = nil
+        picked = nil
+        source = .custom(url)
+        if subs { recursive = true }
+        reset()
+        importWhenReady = true
+        collect()
     }
 
     func exportForChat() {
@@ -299,7 +388,7 @@ final class RenameModel: ObservableObject {
                 guard let self else { return }
                 self.progress = ""
                 self.message = err.map { "Non sono riuscito a scrivere l'elenco: \($0)" }
-                    ?? "Elenco pronto in PuliziaMac/organizza. Ora scrivi a Claude nella chat del progetto: «Ho esportato l'elenco da rinominare, preparami i nomi». Quando ha finito, clicca «Importa i nomi di Claude»."
+                self.exported = err == nil
             }
         }
     }
@@ -311,15 +400,23 @@ final class RenameModel: ObservableObject {
         guard let p = try? JSONDecoder().decode(Proposal.self, from: data) else {
             message = "Il file di Claude non è nel formato giusto: chiedigli di riscriverlo."; return
         }
+        wrongFolder = nil
+        if let other = proposalFolder(p) {
+            // I nomi sono per un'altra cartella (magari con lo stesso nome): non li applico qui.
+            wrongFolder = other
+            message = nil
+            return
+        }
         func norm(_ s: String) -> String { s.precomposedStringWithCanonicalMapping }
         var byPath: [String: Int] = [:]
         for i in files.indices { byPath[norm(files[i].rel)] = i }
         var applied = 0, unknown = 0
+        var unknownNames: [String] = []
         var byFolder: [String: Int] = [:]
         for i in folders.indices { byFolder[norm(folders[i].rel)] = i }
         var foldersApplied = 0
         for c in p.cartelle ?? [] {
-            guard let i = byFolder[norm(c.percorso)] else { unknown += 1; continue }
+            guard let i = byFolder[norm(c.percorso)] else { unknown += 1; unknownNames.append(c.percorso); continue }
             let n = Renamer.cleanFolder(c.nome)
             guard !n.isEmpty else { continue }
             folders[i].newName = n
@@ -328,7 +425,7 @@ final class RenameModel: ObservableObject {
             foldersApplied += 1
         }
         for n in p.nomi ?? [] {
-            guard let i = byPath[norm(n.percorso)] else { unknown += 1; continue }
+            guard let i = byPath[norm(n.percorso)] else { unknown += 1; unknownNames.append(n.percorso); continue }
             if let d = n.descrizione.map(Renamer.clean), !d.isEmpty { files[i].desc = d }
             if let e = n.ente { files[i].ente = Renamer.clean(e) }
             if let d = n.dopo { files[i].dopo = Renamer.clean(d) }
@@ -341,14 +438,25 @@ final class RenameModel: ObservableObject {
             applied += 1
         }
         claudeUsed = applied > 0 || foldersApplied > 0
+        exported = false
+        lastUnknown = unknownNames
         refreshNames()
         message = "Nomi di Claude importati: \(applied) file" + (foldersApplied > 0 ? " e \(foldersApplied) cartell\(foldersApplied == 1 ? "a" : "e")." : ".") + (unknown > 0 ? " \(unknown) ignorati perché non sono nell'elenco." : "")
     }
+
+    /// Nomi della proposta di Claude che non erano nell'elenco (per il riepilogo).
+    private var lastUnknown: [String] = []
 
     // MARK: Rinomina
 
     func apply(into app: AppModel) {
         let list = toRename
+        let unchecked = files.filter { !$0.include && !$0.unchanged }.map(\.name)
+        let uncheckedDirs = folders.filter { !$0.include && $0.changed }.map(\.name)
+        let okAlready = alreadyOK
+        let unknown = lastUnknown
+        let cloudLeft = cloudOnly
+        let skippedN = skipped
         let dirList = foldersToRename.map { (url: $0.url, newName: $0.newName) }
         guard !list.isEmpty || !dirList.isEmpty else { return }
         phase = .applying
@@ -383,7 +491,34 @@ final class RenameModel: ObservableObject {
                     self.picked = p.map { u in renamed[u.path].map { URL(fileURLWithPath: $0) } ?? u }
                 }
                 self.progress = ""
+                // Riepilogo (1.10): rinominati, saltati e perché.
+                let fileN = fileResult.moved.count, dirN = dirResult.moved.count
+                var sum = WorkSummary(title: "Riepilogo: \(fileN) file" + (dirN > 0 ? " e \(dirN) cartell\(dirN == 1 ? "a" : "e")" : "") + " rinominati")
+                sum.lines.append(.init(icon: "checkmark.circle.fill", ok: true,
+                                       text: "\(fileN) file con il nome nuovo" + (dirN > 0 ? ", \(dirN) cartell\(dirN == 1 ? "a" : "e") rinominat\(dirN == 1 ? "a" : "e")." : ".")))
+                if okAlready > 0 { sum.lines.append(.init(icon: "checkmark.circle", ok: true, text: "\(okAlready) avevano già il nome giusto.")) }
+                sum.lines += WorkSummary.failures(result.failed).map {
+                    WorkSummary.Line(icon: $0.icon, ok: false, text: $0.text.replacingOccurrences(of: "non spostati", with: "non rinominati"), files: $0.files)
+                }
+                if !unchecked.isEmpty || !uncheckedDirs.isEmpty {
+                    sum.lines.append(.init(icon: "square", ok: false, text: "\(unchecked.count + uncheckedDirs.count) lasciati com'erano: hai tolto tu la spunta.",
+                                           files: unchecked + uncheckedDirs))
+                }
+                let stillCloud = cloudLeft.filter { CloudFetch.stillCloud($0) }
+                if !stillCloud.isEmpty {
+                    sum.lines.append(.init(icon: "icloud", ok: false, text: "\(stillCloud.count) non rinominati: sono ancora solo su iCloud.",
+                                           files: stillCloud.map(\.lastPathComponent)))
+                }
+                if skippedN > 0 {
+                    sum.lines.append(.init(icon: "lock", ok: false, text: "\(skippedN) mai toccati: file di sistema, in uso, di programmi o progetti, o di tipo sconosciuto."))
+                }
+                if !unknown.isEmpty {
+                    sum.lines.append(.init(icon: "questionmark.circle", ok: false,
+                                           text: "\(unknown.count) nomi della proposta di Claude non erano nell'elenco (forse già rinominati).", files: unknown))
+                }
+                self.lastUnknown = []
                 self.collect(keeping: result)
+                self.summary = sum
             }
         }
     }

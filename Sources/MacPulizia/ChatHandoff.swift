@@ -74,7 +74,9 @@ enum ChatHandoff {
 
     CARTELLA SCELTA (inventario-cartella.json, "versione": 2, "modalita": "cartella-scelta")
     Una cartella qualsiasi scelta da Ignazio. Come l'archivio unico ma senza "simili" e "cartelle":
-    { "versione": 2, "cartella": "<nome della cartella>", "assegnazioni": [ { "percorso": "<percorso esatto>", "macro": "…", "mini": "…" } ] }
+    { "versione": 2, "cartella": "<nome della cartella>", "percorso": "<il percorso COMPLETO copiato dall'inventario>",
+      "assegnazioni": [ { "percorso": "<percorso esatto>", "macro": "…", "mini": "…" } ] }
+    Il "percorso" in cima serve all'app per capire se la proposta è per un'altra cartella con lo stesso nome: scrivilo sempre.
     Le cartelle per argomento si creano in "destinazione". Riusa gli "argomentiEsistenti".
     Se un file è già nella cartella giusta, rimetti la sua macro e mini attuali.
     CARTELLE PROFONDE: "sottocartella" nell'inventario è dove sta il file sotto mini (es. "Emessi/2008/05_mag").
@@ -94,6 +96,11 @@ enum ChatHandoff {
     L'app compone "[Ente] Descrizione AAAA-MM dopo.ext". "nomeLocale" è la proposta dell'app.
 
     REGOLE DI IGNAZIO ("regole" nell'inventario): rispettale sempre; i file con "regola" hanno già la cartella giusta.
+
+    NOMI DELLE CARTELLE: solo l'iniziale maiuscola («Bollette luce», non «Bollette Luce» né «BOLLETTE LUCE»);
+    sigle e marchi restano come sono (FIN, XS, eSpring); le cartelle numerate in cima («3. BUSINESS») non si toccano.
+    VIDEO DI LAVORO: restano nella cartella dell'attività; con 5 o più video l'app li mette da sola in una sottocartella «Video».
+    «Filmati» è solo per i video personali.
 
     Regole: nomi di argomento brevi in italiano (max 3 parole, senza / e :), al massimo 10 macro in tutto,
     file poco chiari in "Da smistare" / "Vari". Non spostare né cancellare file: lo fa l'app dopo l'approvazione.
@@ -150,7 +157,44 @@ enum ChatHandoff {
         var sottocartella: String? = nil
     }
     struct Proposal: Codable { let versione: Int?; let cartella: String?; let assegnazioni: [Assignment]; let simili: [SimilarEntry]?; let cartelle: [FolderAssignment]?
-        var mantieniSottocartelle: Bool? = nil }
+        var mantieniSottocartelle: Bool? = nil
+        /// 1.10: il percorso completo della cartella (copiato dal "percorso" dell'inventario), per riconoscere
+        /// una proposta scritta per un'altra cartella con lo stesso nome (es. due «Pagamenti»).
+        var percorso: String? = nil }
+    /// Solo l'intestazione dell'inventario: a quale cartella si riferisce.
+    struct InventoryHeader: Codable { let percorso: String }
+
+    /// La cartella per cui Claude ha scritto davvero la proposta, se NON è quella aperta ora (1.10).
+    /// Si guarda il "percorso" della proposta; se manca, quello dell'ultimo inventario esportato,
+    /// ma solo se i file della proposta si trovano là e non qui.
+    static func otherFolder(proposal url: URL, inventory: URL, here: String) -> URL? {
+        guard let data = try? Data(contentsOf: url), let p = try? JSONDecoder().decode(Proposal.self, from: data) else { return nil }
+        let fm = FileManager.default
+        func std(_ s: String) -> String { nfc(URL(fileURLWithPath: s).standardizedFileURL.path) }
+        let herePath = std(here)
+        var candidate = p.percorso.flatMap { $0.hasPrefix("/") ? $0 : nil }
+        let explicit = candidate != nil
+        if candidate == nil, let d = try? Data(contentsOf: inventory), let h = try? JSONDecoder().decode(InventoryHeader.self, from: d) {
+            candidate = h.percorso
+        }
+        guard let c = candidate else { return nil }
+        let there = std(c)
+        var isDir: ObjCBool = false
+        guard there != herePath, fm.fileExists(atPath: there, isDirectory: &isDir), isDir.boolValue else { return nil }
+        if !explicit {
+            let names = p.assegnazioni.prefix(60).compactMap { $0.percorso ?? $0.nome }
+            let inThere = names.filter { fm.fileExists(atPath: there + "/" + $0) }.count
+            let inHere = names.filter { fm.fileExists(atPath: herePath + "/" + $0) }.count
+            guard inThere > inHere else { return nil }
+        }
+        return URL(fileURLWithPath: there)
+    }
+
+    /// La proposta indica file nelle sottocartelle («Sub/x.pdf»)?
+    static func proposalUsesSubfolders(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url), let p = try? JSONDecoder().decode(Proposal.self, from: data) else { return false }
+        return p.assegnazioni.contains { ($0.percorso ?? "").contains("/") }
+    }
 
     static func nfc(_ s: String) -> String { s.precomposedStringWithCanonicalMapping }
 

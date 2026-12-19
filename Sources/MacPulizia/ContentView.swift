@@ -140,11 +140,31 @@ struct Sidebar: View {
                 .frame(height: 6)
                 Text("Usati \(Int((used * 100).rounded()))% di \(Fmt.bytes(d.total))").font(.caption2).foregroundStyle(.secondary)
             }
+            savedRow
             Text("Versione \(AppInfo.version)").font(.caption2).foregroundStyle(.tertiary)
             UpdateFooter()
         }
         .padding(12)
         .background(.bar)
+    }
+
+    /// Il totale di spazio liberato finora con Neatnik (dal registro).
+    @ViewBuilder
+    private var savedRow: some View {
+        let saved = SpaceSaved.total(model.log)
+        if saved > 0 {
+            HStack(spacing: 6) {
+                Image(systemName: "leaf.fill").foregroundStyle(.green)
+                Text("Liberati con Neatnik").font(.caption.bold())
+                Spacer()
+                Text(Fmt.bytes(saved)).font(.caption.bold()).monospacedDigit().foregroundStyle(.green)
+                    .contentTransition(.numericText())
+                    .animation(.easeInOut, value: saved)
+            }
+            .help("Tutto lo spazio recuperato finora: file messi nel Cestino, compressi o convertiti"
+                  + (SpaceSaved.since(model.log).map { ", dal \($0.formatted(date: .long, time: .omitted))" } ?? "")
+                  + ". Quello che hai ripristinato non si conta. I file nel Cestino liberano spazio quando il Cestino si svuota.")
+        }
     }
 
     /// Lo spazio che si può recuperare, accanto alle voci dell'analisi.

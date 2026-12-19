@@ -25,6 +25,13 @@ struct HistoryView: View {
             Section {
                 InfoBox(icon: "arrow.uturn.backward.circle",
                         text: "Qui trovi tutto ciò che è stato spostato nel Cestino o riordinato in nuove cartelle, e gli originali dei file compressi. «Ripristina» rimette l'elemento esattamente dov'era (per i file compressi, la versione compressa va nel Cestino). Per le pulizie funziona finché non svuoti il Cestino.")
+                if SpaceSaved.total(model.log) > 0 {
+                    InfoBox(icon: "leaf.fill",
+                            text: "Finora con Neatnik hai liberato \(Fmt.bytes(SpaceSaved.total(model.log)))"
+                                + (SpaceSaved.since(model.log).map { ", dal \($0.formatted(date: .long, time: .omitted))" } ?? "")
+                                + ". Contano i file messi nel Cestino e quello che hai risparmiato comprimendo e convertendo; quello che hai ripristinato no.",
+                            tint: .green)
+                }
                 if let message {
                     InfoBox(icon: "exclamationmark.triangle", text: message, tint: .orange)
                 }
