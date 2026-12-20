@@ -342,12 +342,19 @@ enum Organizer {
     /// Restano come sono: le cartelle numerate («3. BUSINESS»), le parole con maiuscole in mezzo (eSpring, iCloud),
     /// le parole in `keep` (nomi di enti e persone) e le sigle: fino a 3 lettere (FIN, XS) o tra `knownAcronyms`
     /// (INPS, CONI, AMWAY…). «SPEECH» → «Speech», «FATTURE EMESSE» → «Fatture emesse».
-    static func sentenceCase(_ name: String, keep: Set<String> = []) -> String {
+    ///
+    /// Nomi propri (Ignazio, 2026-12-20): restano con l'iniziale maiuscola i nomi di persona (elenco `firstNames`
+    /// e il cognome che li segue: «Isabella Sammito») e le parole che il dizionario non conosce (`isCommon` dice
+    /// false): «AMWAY» → «Amway», «Corsi SAMMITO» → «Corsi Sammito», mentre «SPEECH» → «Speech» solo se è la prima
+    /// parola. Senza `isCommon` (nessun dizionario) ogni parola dopo la prima è considerata comune.
+    static func sentenceCase(_ name: String, keep: Set<String> = [], isCommon: ((String) -> Bool)? = nil) -> String {
         let t = name.trimmingCharacters(in: .whitespaces)
         if t.range(of: #"^\d+[.)]?\s"#, options: .regularExpression) != nil { return name }
         let keepFolded = Set(keep.map { OrgRules.fold($0) })
         var words = t.components(separatedBy: " ")
         var first = true
+        var afterName = false
+        func cap(_ s: String) -> String { let l = s.lowercased(); return l.prefix(1).uppercased() + l.dropFirst() }
         for i in words.indices {
             let w = words[i]
             let letters = w.filter { $0.isLetter }
@@ -362,8 +369,14 @@ enum Organizer {
             // Parole TUTTE MAIUSCOLE: restano solo le sigle brevi (FIN, XS) e quelle conosciute (INPS, AMWAY);
             // le altre («SPEECH», «BOLLETTE») prendono solo l'iniziale maiuscola (Ignazio, 2026-12-20).
             if allUpper && (letters.count <= 3 || knownAcronyms.contains(String(letters))) { continue }
-            let lower = w.lowercased()
-            words[i] = first ? lower.prefix(1).uppercased() + lower.dropFirst() : lower
+            let folded = OrgRules.fold(String(letters))
+            // Nome di persona («Isabella») e il cognome subito dopo («Sammito»): iniziale maiuscola.
+            if firstNames.contains(folded) { words[i] = cap(w); afterName = true; continue }
+            if afterName && (chars.first?.isUppercase ?? false) { words[i] = cap(w); afterName = false; continue }
+            afterName = false
+            // Parola che il dizionario non conosce (Amway, Sammito, Ragusa…): è un nome proprio.
+            if let isCommon, letters.count > 1, !isCommon(String(letters).lowercased()) { words[i] = cap(w); continue }
+            words[i] = first ? cap(w) : w.lowercased()
         }
         return words.joined(separator: " ")
     }
@@ -371,7 +384,19 @@ enum Organizer {
     /// Sigle che restano maiuscole anche dentro un nome tutto in maiuscolo («FATTURE INPS» → «Fatture INPS»).
     static let knownAcronyms: Set<String> = ["INPS", "INAIL", "CONI", "BAPR", "ACSI", "UISP", "IRPEF", "TARI", "TASI", "IMU",
                                              "ENEL", "SIAE", "CAAF", "ASL", "ASD", "SSD", "CUD", "UNILAV", "ISEE", "IBAN",
-                                             "BNL", "BPER", "UBI", "ING", "TIM", "RAI", "SKY", "AMWAY", "SIKLA"]
+                                             "BNL", "BPER", "UBI", "ING", "TIM", "RAI", "SKY", "FIN", "CSEN", "AICS"]
+
+    /// Nomi di persona comuni: con il cognome che li segue tengono l'iniziale maiuscola.
+    static let firstNames: Set<String> = Set("""
+    alessandro alessandra alberto alberta andrea angelo angela anna antonio antonella arianna aurora barbara beatrice \
+    carlo carla carmela carmelo caterina chiara claudio claudia concetta corrado cristina cristian daniele daniela \
+    davide debora domenico elena elisa elisabetta emanuele emanuela emma enrico enza fabio fabrizio federico federica \
+    filippo francesco francesca franco gabriele gaetano giacomo gianluca gianni giorgio giorgia giovanni giovanna \
+    giulia giulio giuseppe giuseppina giusy grazia ignazio ilaria irene isabella laura lorenzo luca lucia luigi luisa \
+    marco marcello maria mario marta martina massimo matteo maurizio michele michela nicola nicoletta paola paolo \
+    pietro raffaele riccardo roberto roberta rosa rosario salvatore samuele sara serena sergio silvia simona simone \
+    sofia stefano stefania teresa tiziana tommaso valentina valerio vincenzo veronica vittoria
+    """.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init))
 
     /// Cartelle che contengono persone, fornitori o enti: lì i nomi propri restano come sono.
     static let peopleParents: Set<String> = ["collaboratori", "atleti", "fornitori", "clienti", "persone", "famiglia",
@@ -586,3 +611,4 @@ final class ExcerptCache: @unchecked Sendable {
         }
     }
 }
+

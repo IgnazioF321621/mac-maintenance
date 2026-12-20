@@ -250,9 +250,15 @@ enum SelfTest {
         func fail(_ t: String) -> Never { print("ERRORE regole automatiche: \(t)"); exit(1) }
         let cases = ["Bollette Luce": "Bollette luce", "BOLLETTE LUCE": "Bollette luce", "3. BUSINESS": "3. BUSINESS",
                      "FIN": "FIN", "eSpring prodotti": "eSpring prodotti", "FATTURE INPS": "Fatture INPS", "2008": "2008",
-                     "SPEECH": "Speech", "AMWAY": "AMWAY", "Corsi SPEECH": "Corsi speech"]
+                     "SPEECH": "Speech", "Corsi SPEECH": "Corsi speech", "Isabella Sammito": "Isabella Sammito",
+                     "FOTO ISABELLA SAMMITO": "Foto Isabella Sammito"]
         for (a, b) in cases where Organizer.sentenceCase(a) != b { fail("\(a) → \(Organizer.sentenceCase(a)), atteso \(b)") }
         if Organizer.sentenceCase("Mario Rossi", keep: ["Mario", "Rossi"]) != "Mario Rossi" { fail("nomi propri") }
+        // Parole sconosciute al dizionario = nomi propri (qui un dizionario finto).
+        let known: Set<String> = ["corsi", "video", "prodotti", "speech"]
+        let fake: (String) -> Bool = { known.contains($0) }
+        for (a, b) in ["CORSI AMWAY": "Corsi Amway", "AMWAY": "Amway", "Video Prodotti": "Video prodotti", "Corsi SPEECH": "Corsi speech"]
+            where Organizer.sentenceCase(a, isCommon: fake) != b { fail("\(a) → \(Organizer.sentenceCase(a, isCommon: fake)), atteso \(b)") }
         let op = UUID()
         let log = [LogEntry(operationID: op, date: Date(), originalPath: "/a", trashPath: "/t/a", size: 1000, category: "Doppioni"),
                    LogEntry(operationID: op, date: Date(), originalPath: "/b", trashPath: "/b2", size: 5000, category: "Riordino"),

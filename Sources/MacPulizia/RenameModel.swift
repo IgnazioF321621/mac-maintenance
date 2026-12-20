@@ -144,7 +144,9 @@ final class RenameModel: ObservableObject {
             let folderList = dirs
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.folders = folderList
+                // Maiuscole (con il dizionario del Mac per riconoscere i nomi propri): sul thread principale.
+                let check = WordCheck.checker
+                self.folders = folderList.map { RenameModel.caseFixed($0, isCommon: check) }
                 self.files = c.files
                 self.skipped = c.skipped
                 self.cloudOnly = c.cloudOnly
@@ -165,11 +167,15 @@ final class RenameModel: ObservableObject {
     /// Una cartella dell'elenco. Regola automatica (1.10): solo l'iniziale maiuscola («Bollette Luce» → «Bollette luce»),
     /// tranne cartelle numerate, sigle, marchi e cartelle dentro «Collaboratori», «Fornitori»… (nomi di persone).
     nonisolated static func folderEntry(id: Int, url: URL, rel: String) -> RenFolder {
-        let name = url.lastPathComponent
-        let parent = url.deletingLastPathComponent().lastPathComponent
-        var f = RenFolder(id: id, url: url, rel: rel, newName: name)
+        RenFolder(id: id, url: url, rel: rel, newName: url.lastPathComponent)
+    }
+
+    static func caseFixed(_ entry: RenFolder, isCommon: ((String) -> Bool)?) -> RenFolder {
+        var f = entry
+        let name = f.name
+        let parent = f.url.deletingLastPathComponent().lastPathComponent
         guard !Organizer.peopleParents.contains(OrgRules.fold(parent)) else { return f }
-        let fixed = Renamer.cleanFolder(Organizer.sentenceCase(name))
+        let fixed = Renamer.cleanFolder(Organizer.sentenceCase(name, isCommon: isCommon))
         if !fixed.isEmpty && fixed != name {
             f.newName = fixed
             f.motivo = "Solo l'iniziale maiuscola"
