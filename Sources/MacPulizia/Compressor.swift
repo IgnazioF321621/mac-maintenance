@@ -3,6 +3,8 @@ import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 import Darwin
+import PDFKit
+import VideoToolbox
 
 // MARK: - Tipi
 
@@ -11,10 +13,29 @@ enum CompKind: String, CaseIterable, Codable {
     case photo = "Foto JPEG"
     case image = "Immagini non compresse"
     case audio = "Audio non compresso"
+    case videoStrong = "Video già compressi"
+    case document = "Documenti con foto e video"
+    case pdf = "PDF pesanti"
 
+    enum Mode { case lossless, invisible, light }
+
+    var mode: Mode {
+        switch self {
+        case .image, .audio: return .lossless
+        case .video, .photo: return .invisible
+        case .videoStrong, .document, .pdf: return .light
+        }
+    }
     /// Vero = il risultato è identico all'originale (controllato bit per bit).
-    var lossless: Bool { self == .image || self == .audio }
-    var modeLabel: String { lossless ? "Senza perdita" : "Perdita invisibile" }
+    var lossless: Bool { mode == .lossless }
+    var modeLabel: String {
+        switch mode {
+        case .lossless: return "Senza perdita"
+        case .invisible: return "Perdita invisibile"
+        case .light: return "Perdita leggera"
+        }
+    }
+    var isVideo: Bool { self == .video || self == .videoStrong }
 
     var title: String {
         switch self {
@@ -22,6 +43,9 @@ enum CompKind: String, CaseIterable, Codable {
         case .photo: return "Foto JPEG → HEIC"
         case .image: return "Immagini TIFF e BMP → compresse"
         case .audio: return "Audio WAV e AIFF → Apple Lossless"
+        case .videoStrong: return "Video già compressi (MP4, iPhone…) → riduzione forte"
+        case .document: return "PowerPoint, Keynote, Word e altri documenti con foto e video"
+        case .pdf: return "PDF pesanti → immagini alleggerite"
         }
     }
 
@@ -31,6 +55,9 @@ enum CompKind: String, CaseIterable, Codable {
         case .photo: return "photo"
         case .image: return "photo.artframe"
         case .audio: return "waveform"
+        case .videoStrong: return "film.stack"
+        case .document: return "doc.richtext"
+        case .pdf: return "doc.text.image"
         }
     }
 
@@ -44,6 +71,12 @@ enum CompKind: String, CaseIterable, Codable {
             return "Le immagini non compresse vengono compresse senza alcuna perdita: l'app controlla pixel per pixel che il risultato sia identico. I TIFF restano TIFF, i BMP diventano PNG."
         case .audio:
             return "L'audio non compresso diventa Apple Lossless (.m4a), che si apre con Musica e QuickTime. L'app controlla campione per campione che il suono sia identico all'originale."
+        case .videoStrong:
+            return "Video che sono già in un formato moderno: si riducono solo abbassando un po' la qualità. I video più grandi del Full HD (es. 4K dell'iPhone) diventano Full HD (1920×1080), perfetti su Mac, TV e telefono; i colori HDR restano HDR. Su uno schermo grande, guardando da vicino, si può notare un po' meno nitidezza: prova prima l'Anteprima. Il nome del file non cambia."
+        case .document:
+            return "Il testo e l'impaginazione non vengono toccati: si alleggeriscono solo le foto e i video messi dentro il documento. Le foto più grandi di 2560 pixel vengono ridimensionate (più che sufficienti per proiettare o stampare in A4) e i video portati in Full HD. Se un documento non si aprisse bene, «Ripristina» rimette l'originale."
+        case .pdf:
+            return "Il testo resta testo: si alleggeriscono solo le immagini dentro il PDF (scansioni e foto), con una risoluzione adatta allo schermo e alla stampa da ufficio. I PDF protetti da password o firmati digitalmente vengono lasciati com'erano."
         }
     }
 }
@@ -58,6 +91,11 @@ struct CompCandidate: Identifiable, Hashable {
     let modified: Date?
     /// Solo video: bit al secondo scelti per il video compresso.
     var targetBitrate: Double = 0
+    /// Solo video ridotti: dimensioni del video compresso (0 = come l'originale).
+    var targetWidth = 0
+    var targetHeight = 0
+    /// Solo video dentro i documenti: H.264, che si apre anche su PowerPoint per Windows.
+    var useH264 = false
 
     var name: String { url.lastPathComponent }
     var folder: String { Fmt.shortPath(url.deletingLastPathComponent()) }
@@ -94,13 +132,18 @@ enum CompressScanner {
     static let tiffExt: Set<String> = ["tif", "tiff"]
     static let bmpExt: Set<String> = ["bmp"]
     static let audioExt: Set<String> = ["wav", "wave", "aif", "aiff"]
+    /// Documenti che in realtà sono archivi zip (Office e iWork in un unico file).
+    static let documentExt: Set<String> = ["pptx", "ppsx", "potx", "docx", "dotx", "xlsx", "key", "pages", "numbers"]
+    static let pdfExt: Set<String> = ["pdf"]
 
     struct Limits {
         var video: Int64 = 20 * 1_024 * 1_024
         var photo: Int64 = 1 * 1_024 * 1_024
         var image: Int64 = 2 * 1_024 * 1_024
         var audio: Int64 = 5 * 1_024 * 1_024
-        static let tiny = Limits(video: 1, photo: 1, image: 1, audio: 1)
+        var document: Int64 = 10 * 1_024 * 1_024
+        var pdf: Int64 = 5 * 1_024 * 1_024
+        static let tiny = Limits(video: 1, photo: 1, image: 1, audio: 1, document: 1, pdf: 1)
     }
 
     struct RawFile {
@@ -128,6 +171,8 @@ enum CompressScanner {
         if jpegExt.contains(ext) { return .photo }
         if tiffExt.contains(ext) || bmpExt.contains(ext) { return .image }
         if audioExt.contains(ext) { return .audio }
+        if documentExt.contains(ext) { return .document }
+        if pdfExt.contains(ext) { return .pdf }
         return nil
     }
 
@@ -193,6 +238,9 @@ enum CompressScanner {
         case .photo: min = limits.photo
         case .image: min = limits.image
         case .audio: min = limits.audio
+        case .videoStrong: min = limits.video
+        case .document: min = limits.document
+        case .pdf: min = limits.pdf
         }
         guard size >= min, !seen.contains(url.path) else { return }
         seen.insert(url.path)
@@ -212,6 +260,9 @@ enum CompressScanner {
             case .photo: r = analyzePhoto(f)
             case .image: r = analyzeImage(f)
             case .audio: r = analyzeAudio(f)
+            case .videoStrong: r = await analyzeVideo(f)
+            case .document: r = analyzeDocument(f)
+            case .pdf: r = analyzePDF(f)
             case nil: continue
             }
             switch r {
@@ -265,12 +316,14 @@ enum CompressScanner {
         guard let (descs, rate, size, fps) = try? await vt.load(.formatDescriptions, .estimatedDataRate, .naturalSize, .nominalFrameRate),
               let desc = descs.first else { return .failure(CompError("Il Mac non riesce a leggerlo")) }
         let sub = fourCC(CMFormatDescriptionGetMediaSubType(desc))
-        if ["hvc1", "hev1", "dvh1", "dvhe"].contains(sub) { return .failure(CompError("È già in HEVC: non c'è nulla da guadagnare")) }
+        if ["hvc1", "hev1"].contains(sub) {
+            return await analyzeVideoStrong(f, otherwise: "È già in HEVC e non si può ridurre ancora")
+        }
+        if ["dvh1", "dvhe"].contains(sub) { return .failure(CompError("Video Dolby Vision: lo lascio com'è")) }
         if sub == "av01" { return .failure(CompError("È già in AV1, un formato efficiente")) }
         guard let codec = codecName(sub) else { return .failure(CompError("Formato video \(sub) non gestito")) }
-        if let tf = CMFormatDescriptionGetExtension(desc, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String,
-           tf == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) || tf == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) {
-            return .failure(CompError("Video HDR: lo lascio com'è per non perdere la luminosità"))
+        if isHDR(desc) {
+            return await analyzeVideoStrong(f, otherwise: "Video HDR già compresso: lo lascio com'è")
         }
         let secs = duration.seconds
         guard secs.isFinite, secs >= 1 else { return .failure(CompError("Troppo corto")) }
@@ -279,7 +332,7 @@ enum CompressScanner {
         let source = rate > 0 ? Double(rate) : Double(f.size) * 8 / secs
         let target = targetBitrate(source: source, width: w, height: h, fps: Double(fps))
         guard target <= source * 0.75 else {
-            return .failure(CompError("È già compresso in modo efficiente: si risparmierebbe poco"))
+            return await analyzeVideoStrong(f, otherwise: "È già compresso in modo efficiente: si risparmierebbe poco")
         }
         var audioBits: Double = 0
         if let at = audios.first, let (aDescs, aRate) = try? await at.load(.formatDescriptions, .estimatedDataRate) {
@@ -294,7 +347,7 @@ enum CompressScanner {
         }
         let estimated = Int64((target + audioBits) * secs / 8 * 1.03)
         guard Double(estimated) < Double(f.size) * 0.85 else {
-            return .failure(CompError("Si risparmierebbe meno del 15%"))
+            return await analyzeVideoStrong(f, otherwise: "Si risparmierebbe meno del 15%")
         }
         let minutes = secs >= 60 ? "\(Int(secs / 60)) min" : "\(Int(secs)) s"
         let detail = "\(codec) · \(Int(w))×\(Int(h)) · \(minutes) · \(String(format: "%.1f", source / 1_000_000)) → \(String(format: "%.1f", target / 1_000_000)) Mbit/s"
@@ -308,6 +361,148 @@ enum CompressScanner {
         let pixelsPerSecond = width * height * max(min(fps, 120), 24)
         let floor = pixelsPerSecond * 0.07
         return max(source * 0.5, floor)
+    }
+
+    static func transferFunction(_ desc: CMFormatDescription) -> String? {
+        CMFormatDescriptionGetExtension(desc, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+    }
+
+    static func isHDR(_ desc: CMFormatDescription) -> Bool {
+        guard let tf = transferFunction(desc) else { return false }
+        return tf == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
+            || tf == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
+    }
+
+    /// Dimensioni dentro il Full HD (lato lungo ≤ 1920, lato corto ≤ 1080), pari, stesse proporzioni.
+    static func fullHD(width: Double, height: Double) -> (Int, Int) {
+        let long = max(width, height), short = min(width, height)
+        let factor = min(1, 1920 / long, 1080 / short)
+        let w = Int((width * factor).rounded()) / 2 * 2
+        let h = Int((height * factor).rounded()) / 2 * 2
+        return (max(w, 2), max(h, 2))
+    }
+
+    /// Riduzione forte (perdita leggera): Full HD al massimo, HEVC con ~0,05 bit per pixel
+    /// (≈ 3,1 Mbit/s per 1080p a 30 fps; un po' di più per l'HDR).
+    static func strongBitrate(width: Int, height: Int, fps: Double, hdr: Bool) -> Double {
+        Double(width * height) * max(min(fps, 60), 24) * (hdr ? 0.06 : 0.05)
+    }
+
+    static func analyzeVideoStrong(_ f: RawFile, otherwise: String) async -> Result<CompCandidate, CompError> {
+        let asset = AVURLAsset(url: f.url)
+        guard let (duration, tracks) = try? await asset.load(.duration, .tracks),
+              let vt = tracks.first(where: { $0.mediaType == .video }),
+              let (descs, rate, size, fps) = try? await vt.load(.formatDescriptions, .estimatedDataRate, .naturalSize, .nominalFrameRate),
+              let desc = descs.first else { return .failure(CompError(otherwise)) }
+        guard fps <= 61 else { return .failure(CompError("Video al rallentatore: lo lascio com'è")) }
+        let secs = duration.seconds
+        guard secs.isFinite, secs >= 1 else { return .failure(CompError(otherwise)) }
+        let w = abs(size.width), h = abs(size.height)
+        guard w >= 16, h >= 16 else { return .failure(CompError(otherwise)) }
+        let hdr = isHDR(desc)
+        let (tw, th) = fullHD(width: w, height: h)
+        let source = rate > 0 ? Double(rate) : Double(f.size) * 8 / secs
+        let target = strongBitrate(width: tw, height: th, fps: Double(fps), hdr: hdr)
+        guard target <= source * 0.7 else { return .failure(CompError(otherwise + " (è già leggero)")) }
+        var audioBits: Double = 0
+        if let at = tracks.first(where: { $0.mediaType == .audio }),
+           let (aDescs, aRate) = try? await at.load(.formatDescriptions, .estimatedDataRate) {
+            let aac = aDescs.first.map { CMFormatDescriptionGetMediaSubType($0) == kAudioFormatMPEG4AAC } ?? false
+            let channels = aDescs.first.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame } ?? 2
+            if aac || fileType(for: f.ext) == .mov {
+                audioBits = Double(aRate)
+            } else {
+                guard channels <= 2 else { return .failure(CompError("Audio multicanale in MP4: lo lascio com'è")) }
+                audioBits = 256_000
+            }
+        }
+        let estimated = Int64((target + audioBits) * secs / 8 * 1.03)
+        guard Double(estimated) < Double(f.size) * 0.8 else { return .failure(CompError(otherwise)) }
+        let codec = codecName(fourCC(CMFormatDescriptionGetMediaSubType(desc))) ?? "HEVC"
+        let minutes = secs >= 60 ? "\(Int(secs / 60)) min" : "\(Int(secs)) s"
+        let dims = (tw == Int(w) / 2 * 2 && th == Int(h) / 2 * 2) ? "\(Int(w))×\(Int(h))" : "\(Int(w))×\(Int(h)) → \(tw)×\(th)"
+        let detail = "\(codec)\(hdr ? " HDR" : "") · \(dims) · \(minutes) · \(String(format: "%.1f", source / 1_000_000)) → \(String(format: "%.1f", target / 1_000_000)) Mbit/s"
+        return .success(CompCandidate(url: f.url, kind: .videoStrong, size: f.size, estimated: estimated, detail: detail,
+                                      modified: f.modified, targetBitrate: target, targetWidth: tw, targetHeight: th))
+    }
+
+    // MARK: Documenti (zip con foto e video dentro)
+
+    static let docImageExt: Set<String> = ["jpg", "jpeg", "png", "tif", "tiff", "heic"]
+    static let docVideoExt: Set<String> = ["mp4", "mov", "m4v"]
+
+    /// Le foto e i video dentro un documento che vale la pena alleggerire.
+    static func heavyMedia(_ entries: [ZipEntry]) -> [ZipEntry] {
+        entries.filter { e in
+            let lower = e.name.lowercased()
+            if lower.hasPrefix("docprops/") || lower.hasPrefix("preview") || lower.hasPrefix("quicklook/") { return false }
+            if e.name.contains(where: { "*?[]\\".contains($0) }) { return false }
+            let ext = (lower as NSString).pathExtension
+            if docImageExt.contains(ext) { return e.size >= 400_000 }
+            if docVideoExt.contains(ext) { return e.size >= 3_000_000 }
+            return false
+        }
+    }
+
+    static func analyzeDocument(_ f: RawFile) -> Result<CompCandidate, CompError> {
+        guard let entries = ZipReader.entries(f.url) else {
+            return .failure(CompError(f.ext == "key" || f.ext == "pages" || f.ext == "numbers"
+                                      ? "Formato iWork vecchio o non leggibile" : "Il Mac non riesce a leggerlo"))
+        }
+        if entries.contains(where: { $0.encrypted }) { return .failure(CompError("Protetto da password: lo lascio com'è")) }
+        let media = heavyMedia(entries)
+        guard !media.isEmpty else { return .failure(CompError("Non contiene foto o video pesanti")) }
+        var saving: Int64 = 0
+        var photos = 0, videos = 0
+        for e in media {
+            if docVideoExt.contains((e.name.lowercased() as NSString).pathExtension) {
+                videos += 1
+                saving += e.size * 6 / 10
+            } else {
+                photos += 1
+                saving += e.size * (e.size > 1_500_000 ? 65 : 35) / 100
+            }
+        }
+        guard saving >= 2_000_000, Double(saving) >= Double(f.size) * 0.15 else {
+            return .failure(CompError("Le foto e i video dentro sono già leggeri"))
+        }
+        let app: String
+        switch f.ext {
+        case "pptx", "ppsx", "potx": app = "PowerPoint"
+        case "docx", "dotx": app = "Word"
+        case "xlsx": app = "Excel"
+        case "key": app = "Keynote"
+        case "pages": app = "Pages"
+        default: app = "Numbers"
+        }
+        var parts: [String] = []
+        if photos > 0 { parts.append("\(photos) foto") }
+        if videos > 0 { parts.append("\(videos) video") }
+        let detail = "\(app) · dentro: \(parts.joined(separator: " e ")) da alleggerire · stima indicativa"
+        return .success(CompCandidate(url: f.url, kind: .document, size: f.size, estimated: f.size - saving,
+                                      detail: detail, modified: f.modified))
+    }
+
+    // MARK: PDF
+
+    static func analyzePDF(_ f: RawFile) -> Result<CompCandidate, CompError> {
+        guard let doc = PDFDocument(url: f.url) else { return .failure(CompError("Il Mac non riesce a leggerlo")) }
+        if doc.isEncrypted || doc.isLocked { return .failure(CompError("Protetto da password: lo lascio com'è")) }
+        if isSigned(f.url) { return .failure(CompError("Firmato digitalmente: la firma non sarebbe più valida, lo lascio com'è")) }
+        let pages = doc.pageCount
+        guard pages > 0 else { return .failure(CompError("Non ha pagine")) }
+        let perPage = f.size / Int64(pages)
+        guard perPage >= 150_000 else { return .failure(CompError("Contiene poche immagini: si risparmierebbe poco")) }
+        let estimated = Int64(Double(f.size) * (perPage > 1_000_000 ? 0.3 : 0.5))
+        let detail = "PDF · \(pages) \(pages == 1 ? "pagina" : "pagine") · circa \(Fmt.bytes(perPage)) per pagina · stima indicativa"
+        return .success(CompCandidate(url: f.url, kind: .pdf, size: f.size, estimated: estimated,
+                                      detail: detail, modified: f.modified))
+    }
+
+    /// Un PDF firmato contiene il campo «/ByteRange» della firma.
+    static func isSigned(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return false }
+        return data.range(of: Data("/ByteRange".utf8)) != nil
     }
 
     // MARK: Immagini
@@ -388,6 +583,7 @@ enum Compressor {
         case .photo: return "heic"
         case .image: return CompressScanner.bmpExt.contains(ext) ? "png" : c.url.pathExtension
         case .audio: return "m4a"
+        case .videoStrong, .document, .pdf: return c.url.pathExtension
         }
     }
 
@@ -500,7 +696,7 @@ enum Compressor {
     /// Anteprima: comprime una parte (video, primi 15 secondi) o tutta l'immagine in un file temporaneo.
     static func preview(_ c: CompCandidate) async throws -> URL {
         let out = newWorkURL(ext: outputExtension(c), prefix: "anteprima-")
-        try await encode(c, to: out, previewSeconds: c.kind == .video ? 15 : nil, isCancelled: { false }, progress: { _ in })
+        try await encode(c, to: out, previewSeconds: c.kind.isVideo ? 15 : nil, isCancelled: { false }, progress: { _ in })
         return out
     }
 
@@ -521,6 +717,12 @@ enum Compressor {
             }
         case .audio:
             try encodeALAC(c.url, to: out, isCancelled: isCancelled, progress: progress)
+        case .videoStrong:
+            try await encodeVideo(c, to: out, limit: previewSeconds, isCancelled: isCancelled, progress: progress)
+        case .document:
+            try await encodeDocument(c, to: out, isCancelled: isCancelled, progress: progress)
+        case .pdf:
+            try encodePDF(c.url, to: out)
         }
     }
 
@@ -532,7 +734,12 @@ enum Compressor {
         let (duration, tracks, metadata) = try await asset.load(.duration, .tracks, .metadata)
         guard let vt = tracks.first(where: { $0.mediaType == .video }) else { throw CompError("nessuna traccia video") }
         let at = tracks.first(where: { $0.mediaType == .audio })
-        let (rate, size, fps, transform) = try await vt.load(.estimatedDataRate, .naturalSize, .nominalFrameRate, .preferredTransform)
+        let (rate, size, fps, transform, vDescs) = try await vt.load(.estimatedDataRate, .naturalSize, .nominalFrameRate,
+                                                                      .preferredTransform, .formatDescriptions)
+        // HDR: si lavora a 10 bit e si conservano i colori HDR (solo in HEVC).
+        let tf = vDescs.first.flatMap { CompressScanner.transferFunction($0) }
+        let hdr = vDescs.first.map { CompressScanner.isHDR($0) } ?? false
+        if hdr && c.useH264 { throw CompError("video HDR: lasciato com'era") }
         let secs = duration.seconds
         let total = limit.map { min($0, secs) } ?? secs
         let target = c.targetBitrate > 0 ? c.targetBitrate
@@ -544,7 +751,8 @@ enum Compressor {
             reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: total, preferredTimescale: 600))
         }
         let vOut = AVAssetReaderTrackOutput(track: vt, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            kCVPixelBufferPixelFormatTypeKey as String: hdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+                                                            : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         ])
         vOut.alwaysCopiesSampleData = false
         guard reader.canAdd(vOut) else { throw CompError("video non leggibile") }
@@ -555,22 +763,40 @@ enum Compressor {
         // Data di ripresa, luogo e altre informazioni del video (in MP4 solo quelle compatibili).
         writer.metadata = fileType == .mov ? metadata
             : metadata.filter { $0.keySpace == .common || $0.keySpace == .iTunes }
-        let w = Int(abs(size.width).rounded()) / 2 * 2
-        let h = Int(abs(size.height).rounded()) / 2 * 2
+        let w = c.targetWidth > 0 ? c.targetWidth : Int(abs(size.width).rounded()) / 2 * 2
+        let h = c.targetHeight > 0 ? c.targetHeight : Int(abs(size.height).rounded()) / 2 * 2
         var compression: [String: Any] = [
             AVVideoAverageBitRateKey: Int(target),
             AVVideoMaxKeyFrameIntervalDurationKey: 2,
         ]
         if fps > 0 { compression[AVVideoExpectedSourceFrameRateKey] = Int(fps.rounded()) }
-        let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.hevc,
+        if c.useH264 {
+            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+        } else if hdr {
+            compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String
+        }
+        var videoSettings: [String: Any] = [
+            AVVideoCodecKey: c.useH264 ? AVVideoCodecType.h264 : AVVideoCodecType.hevc,
             AVVideoWidthKey: w,
             AVVideoHeightKey: h,
             AVVideoCompressionPropertiesKey: compression,
-        ])
+        ]
+        if w != Int(abs(size.width).rounded()) / 2 * 2 || h != Int(abs(size.height).rounded()) / 2 * 2 {
+            // Video ridotto: il Mac ridimensiona ogni fotogramma mantenendo le proporzioni.
+            videoSettings[AVVideoScalingModeKey] = AVVideoScalingModeResizeAspect
+        }
+        if hdr, let tf {
+            videoSettings[AVVideoColorPropertiesKey] = [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+                AVVideoTransferFunctionKey: tf == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
+                    ? AVVideoTransferFunction_SMPTE_ST_2084_PQ : AVVideoTransferFunction_ITU_R_2100_HLG,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
+            ]
+        }
+        let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         vIn.transform = transform
         vIn.expectsMediaDataInRealTime = false
-        guard writer.canAdd(vIn) else { throw CompError("il Mac non accetta le impostazioni HEVC") }
+        guard writer.canAdd(vIn) else { throw CompError("il Mac non accetta le impostazioni del video") }
         writer.add(vIn)
 
         var aOut: AVAssetReaderTrackOutput?
@@ -699,10 +925,13 @@ enum Compressor {
         case .photo: return verifyPhoto(c.url, output)
         case .image: return verifyPixels(c.url, output)
         case .audio: return verifySamples(c.url, output)
+        case .videoStrong: return await verifyVideo(c.url, output, width: c.targetWidth, height: c.targetHeight)
+        case .document: return verifyDocument(c.url, output)
+        case .pdf: return verifyPDF(c.url, output)
         }
     }
 
-    static func verifyVideo(_ original: URL, _ output: URL) async -> String? {
+    static func verifyVideo(_ original: URL, _ output: URL, width: Int = 0, height: Int = 0) async -> String? {
         let a = AVURLAsset(url: original), b = AVURLAsset(url: output)
         guard let (da, ta) = try? await a.load(.duration, .tracks) else { return "originale non leggibile" }
         guard let (db, tb) = try? await b.load(.duration, .tracks) else { return "il nuovo video non si apre" }
@@ -715,9 +944,11 @@ enum Compressor {
             return "durata diversa (\(Int(da.seconds)) s contro \(Int(db.seconds)) s)"
         }
         if let va = ta.first(where: { $0.mediaType == .video }),
-           let sa = try? await va.load(.naturalSize), let sb = try? await vb.load(.naturalSize),
-           abs(abs(sa.width) - abs(sb.width)) > 2 || abs(abs(sa.height) - abs(sb.height)) > 2 {
-            return "dimensioni dell'immagine diverse"
+           let sa = try? await va.load(.naturalSize), let sb = try? await vb.load(.naturalSize) {
+            let ew = width > 0 ? CGFloat(width) : abs(sa.width), eh = height > 0 ? CGFloat(height) : abs(sa.height)
+            if abs(ew - abs(sb.width)) > 2 || abs(eh - abs(sb.height)) > 2 {
+                return "dimensioni dell'immagine diverse"
+            }
         }
         let gen = AVAssetImageGenerator(asset: b)
         gen.requestedTimeToleranceBefore = .positiveInfinity

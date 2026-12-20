@@ -12,7 +12,7 @@ struct CompressView: View {
             LazyList {
                 VStack(alignment: .leading, spacing: 12) {
                     InfoBox(icon: "arrow.down.right.and.arrow.up.left",
-                            text: "Riduce lo spazio di video, foto, immagini e audio pesanti. «Senza perdita» vuol dire che il file resta identico (l'app lo controlla). «Perdita invisibile» vuol dire che il file cambia, ma a occhio e orecchio non si nota: è lì che si recuperano più giga. Prima di decidere puoi vedere un'anteprima. Ogni originale va nel Cestino e si ripristina da «Cronologia e ripristino». La libreria Foto non viene mai toccata.")
+                            text: "Riduce lo spazio di video, foto, immagini, audio, presentazioni, documenti e PDF pesanti. «Senza perdita»: il file resta identico (l'app lo controlla). «Perdita invisibile»: il file cambia, ma a occhio e orecchio non si nota. «Perdita leggera»: per file già compressi (video MP4 e dell'iPhone, foto dentro PowerPoint, Keynote e Word, PDF scansionati) si abbassa un po' la qualità; guardando da vicino si può notare, quindi lo scegli tu file per file. Prima di decidere puoi vedere un'anteprima. Ogni originale va nel Cestino e si ripristina da «Cronologia e ripristino». La libreria Foto non viene mai toccata.")
                     controls
                     if let s = comp.summary { summaryBox(s) }
                 }
@@ -199,7 +199,14 @@ struct ModeBadge: View {
         Text(kind.modeLabel)
             .font(.caption2.bold())
             .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Capsule().fill((kind.lossless ? Color.green : Color.blue).opacity(0.2)))
+            .background(Capsule().fill(color.opacity(0.2)))
+    }
+    private var color: Color {
+        switch kind.mode {
+        case .lossless: return .green
+        case .invisible: return .blue
+        case .light: return .orange
+        }
     }
 }
 
@@ -222,7 +229,7 @@ struct CompRow: View {
             Text("\(Fmt.bytes(c.size)) → ~\(Fmt.bytes(c.estimated))")
                 .monospacedDigit()
                 .frame(width: 190, alignment: .trailing)
-            if c.kind == .video || c.kind == .photo {
+            if c.kind.isVideo || c.kind == .photo {
                 Button("Anteprima") { comp.makePreview(c) }
                     .controlSize(.small)
                     .disabled(comp.busy)
@@ -247,13 +254,13 @@ struct CompressPreviewSheet: View {
             if let error = state.error {
                 InfoBox(icon: "exclamationmark.triangle", text: "Non sono riuscito a preparare l'anteprima: \(error)", tint: .orange)
             } else if let out = state.output {
-                Text(state.candidate.kind == .video
+                Text(state.candidate.kind.isVideo
                      ? "Primi 15 secondi. Avvia entrambi e confronta: se non vedi differenza, la compressione fa per te."
                      : "Confronta le due foto. Con «Apri entrambe in Anteprima» puoi ingrandire i dettagli.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack(alignment: .top, spacing: 16) {
                     pane(title: "Originale", subtitle: Fmt.bytes(state.candidate.size), url: state.candidate.url)
-                    pane(title: "Compressa", subtitle: state.candidate.kind == .video
+                    pane(title: "Compressa", subtitle: state.candidate.kind.isVideo
                          ? "\(Fmt.bytes(state.outputSize)) per 15 s · intero circa \(Fmt.bytes(state.candidate.estimated))"
                          : Fmt.bytes(state.outputSize), url: out)
                 }
@@ -287,7 +294,7 @@ struct CompressPreviewSheet: View {
                 Text(title).font(.headline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
-            if state.candidate.kind == .video {
+            if state.candidate.kind.isVideo {
                 PlayerPane(url: url).frame(height: 420)
             } else if let img = NSImage(contentsOf: url) {
                 Image(nsImage: img)

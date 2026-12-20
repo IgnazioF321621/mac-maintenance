@@ -71,6 +71,7 @@ enum Archive {
             // I file appena arrivati restano in Download e Scrivania (non in Documenti, che è l'archivio).
             let c = Organizer.collect(in: f.url, keepRecentDays: f == .documents ? 0 : keepRecentDays)
             out.skippedCloud += c.skippedCloud
+            out.cloudURLs += c.cloudURLs
             out.skippedOther += c.skippedOther
             out.skippedRecent += c.skippedRecent
             for var file in c.files where seen.insert(file.url.standardizedFileURL.path).inserted {
@@ -98,7 +99,7 @@ enum Archive {
             let v = try? url.resourceValues(forKeys: keys)
             guard v?.isRegularFile == true else { continue }     // non c'è più o è cambiato
             if Safety.isProtected(url) { out.skippedOther += 1; continue }
-            if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
+            if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; out.cloudURLs.append(url); continue }
             let kind = Organizer.kindName(of: url)
             // Proposta locale: l'argomento in cui il file si trova già.
             let r = rel(url).split(separator: "/").map(String.init)
@@ -160,7 +161,7 @@ enum Archive {
                   !Organizer.skipExtensions.contains(u.pathExtension.lowercased()), !Safety.isProtected(u) else {
                 out.skippedOther += 1; continue
             }
-            if Safety.isCloudOnly(u, values: v) { out.skippedCloud += 1; continue }
+            if Safety.isCloudOnly(u, values: v) { out.skippedCloud += 1; out.cloudURLs.append(u); continue }
             if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue }
             let path = u.standardizedFileURL.path
             guard !seen.contains(path) else { continue }
@@ -319,7 +320,7 @@ enum Archive {
         if lstat(file.url.path, &st) != 0 { return "Il file non esiste più" }
         if (st.st_mode & S_IFMT) != S_IFREG { return "Non è un file normale" }
         if Safety.isProtected(file.url) { return "Elemento protetto" }
-        if Safety.isCloudOnly(file.url) { return "File solo in iCloud" }
+        if CloudFetch.stillCloud(file.url) { return "è ancora solo su iCloud" }
         return nil
     }
 

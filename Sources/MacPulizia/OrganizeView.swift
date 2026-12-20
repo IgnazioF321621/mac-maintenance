@@ -191,6 +191,16 @@ struct OrganizeView: View {
                 sourceBar
                 optionsBar
             }
+            if org.fetchingCloud {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(org.progress.isEmpty ? "Scarico da iCloud…" : org.progress).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let note = org.cloudNote {
+                Label(note, systemImage: "icloud.and.arrow.down")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         if ready {
             StepCard(n: 2, title: "Chiedi aiuto a Claude", note: "facoltativo", done: org.claudeUsed) {
@@ -200,7 +210,9 @@ struct OrganizeView: View {
         if let msg = org.message {
             InfoBox(icon: "info.circle", text: msg, tint: msg.hasPrefix("Non") || msg.contains("non ha") ? .orange : .green)
         }
-        if let r = org.lastResult {
+        if let s = org.summary {
+            WorkSummaryCard(summary: s, onClose: { org.summary = nil })
+        } else if let r = org.lastResult {
             InfoBox(icon: "checkmark.circle",
                     text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano. Motivi: \(Dictionary(grouping: r.failed, by: { $0.reason }).map { "\($0.key) (\($0.value.count), es. \($0.value[0].item.url.lastPathComponent))" }.sorted().joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
                     tint: .green)
@@ -212,7 +224,9 @@ struct OrganizeView: View {
 
     @ViewBuilder
     private var chatStep: some View {
-        if org.claudeUsed {
+        if let other = org.wrongFolder {
+            WrongFolderBanner(folder: other, open: { org.openWrongFolder(log: model.log) }, dismiss: { org.wrongFolder = nil })
+        } else if org.claudeUsed {
             HStack {
                 Label("Proposta di Claude caricata: la vedi qui sotto.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
@@ -602,7 +616,7 @@ struct OrganizeView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if org.skippedCloud + org.skippedOther > 0 {
-                Text("Saltati: \(org.skippedCloud) file solo in iCloud, \(org.skippedOther) file in uso, temporanei, di sistema o di progetti.")
+                Text("Saltati: \(org.skippedCloud) file ancora solo in iCloud, \(org.skippedOther) file in uso, temporanei, di sistema o di progetti.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 

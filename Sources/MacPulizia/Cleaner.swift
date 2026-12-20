@@ -239,3 +239,26 @@ enum TimeMachine {
         return f.date(from: String(text[range]))
     }
 }
+
+// MARK: Spazio recuperato (1.10)
+
+/// Quanto spazio Neatnik ha liberato finora, contato dal registro (Cronologia).
+/// - pulizie (Doppioni, File grandi, Cache, App…): tutto il file;
+/// - Comprimi e Converti: la differenza fra l'originale e la versione nuova;
+/// - riordini, nomi nuovi, zip aperti e app all'avvio non liberano spazio e non si contano.
+/// Ciò che hai ripristinato non si conta. Il Cestino si svuota da solo dopo 30 giorni (o lo svuoti tu).
+enum SpaceSaved {
+    static let notSaving: Set<String> = ["Riordino", "Rinomina", "Rinomina cartella", "Avvio",
+                                         CleanupCategory.extracted.rawValue]
+
+    static func bytes(in entry: LogEntry) -> Int64 {
+        guard !entry.restored, !notSaving.contains(entry.category) else { return 0 }
+        if let n = entry.newSize { return max(0, entry.size - n) }
+        return max(0, entry.size)
+    }
+
+    static func total(_ log: [LogEntry]) -> Int64 { log.reduce(0) { $0 + bytes(in: $1) } }
+
+    /// Da quando si conta (la prima voce del registro).
+    static func since(_ log: [LogEntry]) -> Date? { log.map(\.date).min() }
+}

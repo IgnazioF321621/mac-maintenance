@@ -54,6 +54,8 @@ struct OrgFile: Identifiable {
     var rule: String? = nil
     /// Spostato a mano nell'anteprima: le regole e Claude non lo cambiano più.
     var manual = false
+    /// La sottocartella «Video» l'ha messa la regola automatica (5+ video nella stessa cartella).
+    var autoVideo = false
 
     var name: String { url.lastPathComponent }
     var display: String { rel.isEmpty ? name : rel }
@@ -102,6 +104,8 @@ enum Organizer {
     struct Collected {
         var files: [OrgFile] = []
         var skippedCloud = 0
+        /// I file saltati perché solo su iCloud (1.10: si scaricano da soli prima di procedere).
+        var cloudURLs: [URL] = []
         var skippedOther = 0
         var dirs: [OrgDir] = []
         /// File arrivati da poco, lasciati dove sono (come la cartella «Recenti» di Sparkle).
@@ -138,7 +142,7 @@ enum Organizer {
                 out.skippedOther += 1; continue
             }
             if Safety.isProtected(url) { out.skippedOther += 1; continue }
-            if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
+            if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; out.cloudURLs.append(url); continue }
             if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue } // forse in uso
             if isRecent(v, days: keepRecentDays) { out.skippedRecent += 1; continue }
             let kind = kindName(of: url)
@@ -184,7 +188,7 @@ enum Organizer {
                     out.skippedOther += 1; continue
                 }
                 if Safety.isProtected(url) { out.skippedOther += 1; continue }
-                if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; continue }
+                if Safety.isCloudOnly(url, values: v) { out.skippedCloud += 1; out.cloudURLs.append(url); continue }
                 if let m = v?.contentModificationDate, m > recent { out.skippedOther += 1; continue }
                 if isRecent(v, days: keepRecentDays) { out.skippedRecent += 1; continue }
                 if out.files.count >= maxFiles { out.tooMany = true; return out }
@@ -332,6 +336,55 @@ enum Organizer {
         return box.out
     }
 
+    // MARK: Regole automatiche di Ignazio (1.10)
+
+    /// Solo l'iniziale maiuscola: «Bollette Luce» e «BOLLETTE LUCE» → «Bollette luce».
+    /// Restano come sono: le cartelle numerate («3. BUSINESS»), le parole con maiuscole in mezzo (eSpring, iCloud),
+    /// le parole in `keep` (nomi di enti e persone) e le parole TUTTE MAIUSCOLE (sigle e marchi: FIN, XS, AMWAY),
+    /// tranne quando è tutto il nome a essere scritto in maiuscolo con più parole («FATTURE EMESSE»):
+    /// lì restano solo le sigle fino a 4 lettere.
+    static func sentenceCase(_ name: String, keep: Set<String> = []) -> String {
+        let t = name.trimmingCharacters(in: .whitespaces)
+        if t.range(of: #"^\d+[.)]?\s"#, options: .regularExpression) != nil { return name }
+        let keepFolded = Set(keep.map { OrgRules.fold($0) })
+        var words = t.components(separatedBy: " ")
+        let wordy = words.filter { $0.contains { $0.isLetter } }
+        let shouting = wordy.count > 1 && wordy.allSatisfy { w in w.filter { $0.isLetter }.allSatisfy { $0.isUppercase } }
+        var first = true
+        for i in words.indices {
+            let w = words[i]
+            let letters = w.filter { $0.isLetter }
+            guard !letters.isEmpty else { continue }
+            defer { first = false }
+            if keepFolded.contains(OrgRules.fold(w)) { continue }
+            let chars = Array(letters)
+            let allUpper = letters.allSatisfy { $0.isUppercase }
+            // eSpring, iCloud, McDonald: maiuscola dopo una minuscola → è un marchio.
+            let mixed = zip(chars, chars.dropFirst()).contains { $0.0.isLowercase && $0.1.isUppercase }
+            if mixed { continue }
+            if allUpper && (!shouting || letters.count <= 3 || knownAcronyms.contains(String(letters))) { continue }
+            let lower = w.lowercased()
+            words[i] = first ? lower.prefix(1).uppercased() + lower.dropFirst() : lower
+        }
+        return words.joined(separator: " ")
+    }
+
+    /// Sigle che restano maiuscole anche dentro un nome tutto in maiuscolo («FATTURE INPS» → «Fatture INPS»).
+    static let knownAcronyms: Set<String> = ["INPS", "INAIL", "CONI", "BAPR", "ACSI", "UISP", "IRPEF", "TARI", "TASI", "IMU",
+                                             "ENEL", "SIAE", "CAAF", "ASL", "ASD", "SSD", "CUD", "UNILAV", "ISEE", "IBAN",
+                                             "BNL", "BPER", "UBI", "ING", "TIM", "RAI", "SKY", "AMWAY", "SIKLA"]
+
+    /// Cartelle che contengono persone, fornitori o enti: lì i nomi propri restano come sono.
+    static let peopleParents: Set<String> = ["collaboratori", "atleti", "fornitori", "clienti", "persone", "famiglia",
+                                             "contatti", "soci", "dipendenti", "allievi", "enti"]
+
+    /// Con 5 o più video nella stessa cartella (non personale), vanno nella sottocartella «Video».
+    static let videoThreshold = 5
+    static func isVideoFolder(_ name: String) -> Bool {
+        let f = OrgRules.fold(name)
+        return f.contains("video") || f.contains("filmat") || f.contains("film")
+    }
+
     static func cleanTopic(_ s: String, fallback: String) -> String {
         var t = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
             .replacingOccurrences(of: "\\", with: "-").replacingOccurrences(of: "..", with: ".")
@@ -363,7 +416,7 @@ enum Organizer {
         if lstat(file.url.path, &st) != 0 { return "Il file non esiste più" }
         if (st.st_mode & S_IFMT) != S_IFREG { return "Non è un file normale" }
         if Safety.isProtected(file.url) { return "Elemento protetto" }
-        if Safety.isCloudOnly(file.url) { return "File solo in iCloud" }
+        if CloudFetch.stillCloud(file.url) { return "è ancora solo su iCloud" }
         return nil
     }
 

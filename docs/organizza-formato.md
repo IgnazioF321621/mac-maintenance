@@ -265,3 +265,31 @@ Claude risponde con `proposta-mappa.json`:
 - Operazioni in ordine; rifiutate: percorsi con `..`, fuori da Documenti, `a` dentro `da`, progetti, cartelle protette.
 - Le cartelle rimaste vuote vanno nel Cestino. Ogni spostamento è in Cronologia (categoria «Unisci cartelle»).
 - I file solo su iCloud si spostano così come sono (restano su iCloud).
+
+## Novità 1.10
+
+**Percorso della cartella nella proposta**: la cartella scelta (`proposta-cartella.json`) ha anche
+`"percorso"` in cima, copiato dal `percorso` dell'inventario (percorso completo); Rinomina ha `"cartella"`, copiata
+dalla `cartella` dell'inventario. Se la proposta è per un'altra cartella (per esempio due cartelle «Pagamenti» in
+posti diversi), l'app non la carica e propone «Apri quella cartella e carica lì la proposta». Senza questo campo
+l'app guarda l'ultimo inventario esportato e dove si trovano i file della proposta.
+
+```json
+{ "versione": 2, "cartella": "Pagamenti", "percorso": "/Users/nome/Documents/7. PERSONALE/Pagamenti",
+  "assegnazioni": [ { "percorso": "assegno 12.pdf", "macro": "Banca", "mini": "Assegni" } ] }
+```
+
+**File solo su iCloud**: Organizza e Rinomina li scaricano da sole (se sul disco restano almeno 3 GB liberi) e
+rileggono la cartella, così entrano nell'elenco per Claude. Prima di spostare, l'app riscarica anche quelli che
+macOS ha rimesso solo su iCloud nel frattempo.
+
+**Regole automatiche** (l'app le applica da sola, non serve scriverle nella proposta):
+- le cartelle nuove hanno solo l'iniziale maiuscola («Bollette Luce» → «Bollette luce»); restano come sono le
+  cartelle che esistono già, quelle numerate («3. BUSINESS»), le sigle e i marchi (FIN, XS, eSpring, AMWAY) e
+  i nomi dentro Collaboratori, Fornitori, Atleti e simili. In Rinomina l'app propone da sola il nome corretto
+  delle cartelle esistenti (motivo «Solo l'iniziale maiuscola»).
+- con 5 o più video nella stessa cartella (che non sia già «Video» o «Filmati»), i video vanno nella
+  sottocartella «Video».
+
+**Riepilogo**: dopo «Sposta» e «Rinomina» l'app mostra quanti file sono andati a posto e quanti no, con il motivo
+e l'elenco dei nomi.

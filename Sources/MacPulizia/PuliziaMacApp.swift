@@ -126,6 +126,7 @@ enum SelfTest {
         deepFolderTest()
         ocrTest()
         dropTest()
+        autoRulesTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -243,6 +244,41 @@ enum SelfTest {
 
     /// Unisci cartelle doppie: mappa, proposta, controlli, unione senza sovrascrivere, Cestino e ripristino.
     /// Cartelle profonde: le sottocartelle (anni, mesi) restano quando Claude cambia macro/mini.
+    /// 1.10: maiuscole automatiche, spazio recuperato, proposta per un'altra cartella.
+    static func autoRulesTest() {
+        let fm = FileManager.default
+        func fail(_ t: String) -> Never { print("ERRORE regole automatiche: \(t)"); exit(1) }
+        let cases = ["Bollette Luce": "Bollette luce", "BOLLETTE LUCE": "Bollette luce", "3. BUSINESS": "3. BUSINESS",
+                     "FIN": "FIN", "eSpring prodotti": "eSpring prodotti", "FATTURE INPS": "Fatture INPS", "2008": "2008"]
+        for (a, b) in cases where Organizer.sentenceCase(a) != b { fail("\(a) → \(Organizer.sentenceCase(a)), atteso \(b)") }
+        if Organizer.sentenceCase("Mario Rossi", keep: ["Mario", "Rossi"]) != "Mario Rossi" { fail("nomi propri") }
+        let op = UUID()
+        let log = [LogEntry(operationID: op, date: Date(), originalPath: "/a", trashPath: "/t/a", size: 1000, category: "Doppioni"),
+                   LogEntry(operationID: op, date: Date(), originalPath: "/b", trashPath: "/b2", size: 5000, category: "Riordino"),
+                   LogEntry(operationID: op, date: Date(), originalPath: "/c", trashPath: "/t/c", size: 3000, category: "Compressione",
+                            replacementPath: "/c2", newSize: 1000)]
+        if SpaceSaved.total(log) != 3000 { fail("spazio recuperato \(SpaceSaved.total(log))") }
+        // Due cartelle «Pagamenti»: la proposta dice quale.
+        let base = Safety.home.appendingPathComponent("Documents/doppia-test", isDirectory: true)
+        let one = base.appendingPathComponent("A/Pagamenti"), two = base.appendingPathComponent("B/Pagamenti")
+        for d in [one, two] { try? fm.createDirectory(at: d, withIntermediateDirectories: true) }
+        fm.createFile(atPath: one.appendingPathComponent("x.pdf").path, contents: Data("x".utf8))
+        let prop = base.appendingPathComponent("proposta.json"), inv = base.appendingPathComponent("inventario.json")
+        try? #"{"versione":2,"cartella":"Pagamenti","percorso":"\#(one.path)","assegnazioni":[{"percorso":"x.pdf","macro":"Banca","mini":""}]}"#
+            .write(to: prop, atomically: true, encoding: .utf8)
+        if ChatHandoff.otherFolder(proposal: prop, inventory: inv, here: two.path)?.standardizedFileURL.path != one.standardizedFileURL.path {
+            fail("proposta per l'altra «Pagamenti» non riconosciuta")
+        }
+        if ChatHandoff.otherFolder(proposal: prop, inventory: inv, here: one.path) != nil { fail("proposta giusta scambiata per sbagliata") }
+        // Senza "percorso" nella proposta: decide l'ultimo inventario, se i file sono là.
+        try? #"{"versione":2,"cartella":"Pagamenti","assegnazioni":[{"percorso":"x.pdf","macro":"Banca","mini":""}]}"#
+            .write(to: prop, atomically: true, encoding: .utf8)
+        try? #"{"percorso":"\#(one.path)"}"#.write(to: inv, atomically: true, encoding: .utf8)
+        if ChatHandoff.otherFolder(proposal: prop, inventory: inv, here: two.path) == nil { fail("proposta senza percorso") }
+        try? fm.removeItem(at: base)
+        print("Regole automatiche, spazio recuperato e proposta per un'altra cartella ok")
+    }
+
     static func deepFolderTest() {
         let fm = FileManager.default
         func fail(_ t: String) -> Never { print("ERRORE cartelle profonde: \(t)"); exit(1) }

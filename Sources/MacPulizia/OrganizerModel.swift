@@ -43,6 +43,9 @@ final class OrganizerModel: ObservableObject {
     @Published var files: [OrgFile] = []
     @Published var phase: Phase = .idle
     @Published var skippedCloud = 0
+    /// File solo su iCloud trovati nella cartella: si scaricano da soli (1.10).
+    @Published var cloudURLs: [URL] = []
+    @Published var fetchingCloud = false
     @Published var skippedOther = 0
     @Published var skippedRecent = 0
     @Published var tooMany = false
@@ -266,6 +269,7 @@ final class OrganizerModel: ObservableObject {
         zipsSkipped = false
         files = []; similar = []; dirs = []; selection = []; extraTopics = [:]
         phase = .idle; lastResult = nil; message = nil; claudeUsed = false; exportedURL = nil
+        cloudURLs = []; cloudNote = nil; wrongFolder = nil; summary = nil
     }
 
     // MARK: Zip trovati (1.8.1)
@@ -283,7 +287,10 @@ final class OrganizerModel: ObservableObject {
         let opID = UUID()
         Task.detached(priority: .userInitiated) {
             let r = ZipTool.open(zips, operationID: opID) { i, name in
-                Task { @MainActor [weak self] in self?.progress = "Apro \(i + 1) di \(zips.count) · \(name)" }
+                Task { @MainActor [weak self] in
+                    // Un avanzamento arrivato in ritardo, a lavoro finito, non deve lasciare la scritta (e i pulsanti bloccati).
+                    if self?.progress.isEmpty == false { self?.progress = "Apro \(i + 1) di \(zips.count) · \(name)" }
+                }
             }
             await MainActor.run { [weak self] in
                 app.log.append(contentsOf: r.log)
@@ -310,11 +317,16 @@ final class OrganizerModel: ObservableObject {
     /// Ci sono file in sottocartelle sotto mini (cartelle profonde)?
     var hasSubfolders: Bool { files.contains { !$0.sub.isEmpty } }
 
-    var busy: Bool { [.collecting, .asking, .applying].contains(phase) || naming }
+    var busy: Bool { [.collecting, .asking, .applying].contains(phase) || naming || fetchingCloud }
 
     // MARK: 1. Raccolta e regole locali
 
-    func collect(log: [LogEntry]) {
+    /// Il registro usato per l'ultima raccolta (per rileggere la cartella dopo il download da iCloud).
+    private var collectLog: [LogEntry] = []
+
+    func collect(log: [LogEntry], fetchCloud: Bool = true) {
+        collectLog = log
+        if fetchCloud { cloudNote = nil }
         phase = .collecting
         message = nil
         lastResult = nil
@@ -366,14 +378,63 @@ final class OrganizerModel: ObservableObject {
                 self.dirs = collected.dirs
                 self.diskTopics = topics
                 self.skippedCloud = collected.skippedCloud
+                self.cloudURLs = collected.cloudURLs
                 self.skippedOther = collected.skippedOther
                 self.skippedRecent = collected.skippedRecent
                 self.tooMany = collected.tooMany
                 self.applyRules()
                 self.phase = .ready
+                if fetchCloud && !collected.cloudURLs.isEmpty {
+                    // Alcuni file sono solo su iCloud: li scarico io e rileggo la cartella, così entrano nell'elenco.
+                    self.downloadCloud()
+                } else {
+                    self.afterCollect()
+                }
             }
         }
     }
+
+    /// Scarica da iCloud i file rimasti solo nel cloud, poi rilegge la cartella.
+    func downloadCloud() {
+        let urls = cloudURLs
+        guard !urls.isEmpty, !fetchingCloud else { return }
+        fetchingCloud = true
+        progress = "Scarico da iCloud \(urls.count) file…"
+        Task.detached(priority: .userInitiated) {
+            let o = await CloudFetch.download(urls) { done, n in
+                Task { @MainActor [weak self] in
+                    if self?.fetchingCloud == true { self?.progress = "Scarico da iCloud: \(done) di \(n) file…" }
+                }
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.fetchingCloud = false
+                self.progress = ""
+                let note = CloudFetch.leftText(o)
+                if !o.fetched.isEmpty {
+                    self.collect(log: self.collectLog, fetchCloud: false)
+                    self.cloudNote = (o.fetched.count == 1 ? "1 file era solo su iCloud: l'ho scaricato." : "\(o.fetched.count) file erano solo su iCloud: li ho scaricati.")
+                        + (note.map { " " + $0 } ?? "")
+                } else {
+                    self.cloudNote = note
+                    self.afterCollect()
+                }
+            }
+        }
+    }
+
+    /// Avviso sul download da iCloud (mostrato nel passo 1).
+    @Published var cloudNote: String?
+
+    /// Dopo una raccolta: se aspettavi di caricare la proposta di Claude in un'altra cartella, la carico ora.
+    private func afterCollect() {
+        if importWhenReady {
+            importWhenReady = false
+            importFromChat()
+        }
+    }
+    /// Carica la proposta di Claude appena la cartella è pronta (dopo «Apri quella cartella»).
+    private var importWhenReady = false
 
     // MARK: 1b. Riordino + Rinomina
 
@@ -529,7 +590,7 @@ final class OrganizerModel: ObservableObject {
 
     /// Applica le regole attive (la prima che vale vince). I file spostati a mano restano dove li hai messi.
     func applyRules() {
-        defer { applyJunk() }
+        defer { applyJunk(); applyAutoRules() }
         guard rulesActive else {
             for i in files.indices { files[i].rule = nil }
             return
@@ -551,6 +612,42 @@ final class OrganizerModel: ObservableObject {
                 files[i].ren = parts
                 files[i].refreshName(enabled: true)
             }
+        }
+    }
+
+    /// Regole automatiche (1.10), senza bisogno di chiederle a Claude:
+    /// 1. le cartelle NUOVE hanno solo l'iniziale maiuscola (quelle che esistono già tengono il loro nome);
+    /// 2. con 5 o più video nella stessa cartella, i video vanno nella sottocartella «Video».
+    private func applyAutoRules() {
+        let topics = diskTopics
+        let fold = OrgRules.fold
+        let existingMacros = Set(topics.keys.map(fold))
+        // Nomi propri da non toccare: gli enti dei nomi nuovi (es. «[Mario Rossi] Compenso…»).
+        let enti = Set(files.compactMap { $0.ren?.ente }.filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
+        for i in files.indices where !files[i].manual && files[i].macro != Organizer.junkFolder {
+            let macro = files[i].macro
+            if !existingMacros.contains(fold(macro)) {
+                files[i].macro = Organizer.sentenceCase(macro, keep: enti)
+            }
+            let mini = files[i].mini
+            let minis = Set((topics.first { fold($0.key) == fold(files[i].macro) }?.value ?? []).map(fold))
+            if !mini.isEmpty, !minis.contains(fold(mini)), !Organizer.peopleParents.contains(fold(files[i].macro)) {
+                let own = Set((files[i].ren?.ente ?? "").components(separatedBy: " "))
+                files[i].mini = Organizer.sentenceCase(mini, keep: enti.union(own))
+            }
+        }
+        // Video: conto quelli che vanno direttamente nella stessa cartella (o che ci ho già messo in «Video»).
+        for i in files.indices where files[i].autoVideo && !files[i].manual {
+            files[i].sub = ""; files[i].autoVideo = false
+        }
+        var groups: [String: [Int]] = [:]
+        for i in files.indices where !files[i].manual && files[i].kind == "Video" && files[i].sub.isEmpty
+            && wholeDir(files[i]) == nil && files[i].macro != Organizer.junkFolder
+            && !Organizer.isVideoFolder(files[i].macro) && !Organizer.isVideoFolder(files[i].mini) {
+            groups["\(fold(files[i].macro))|\(fold(files[i].mini))", default: []].append(i)
+        }
+        for (_, idx) in groups where idx.count >= Organizer.videoThreshold {
+            for i in idx { files[i].sub = "Video"; files[i].autoVideo = true }
         }
     }
 
@@ -655,7 +752,10 @@ final class OrganizerModel: ObservableObject {
             let r = ChatHandoff.export(files: snapshot, target: t, withExcerpt: withExcerpt, similar: groups, dirs: folders,
                                        rename: names, rules: activeRules, truncated: truncated, keepSub: keepSub,
                                        progress: { d, n in
-                                           Task { @MainActor [weak self] in self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
+                                           Task { @MainActor [weak self] in
+                    // Un avanzamento arrivato in ritardo, a lavoro finito, non deve lasciare la scritta (e i pulsanti bloccati).
+                    if self?.progress.isEmpty == false { self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
+                }
                                        })
             await MainActor.run { [weak self] in
                 guard let self else { return }
@@ -671,8 +771,37 @@ final class OrganizerModel: ObservableObject {
         }
     }
 
+    /// Riepilogo dell'ultimo spostamento (1.10).
+    @Published var summary: WorkSummary?
+    /// Nomi della proposta di Claude che non sono nella cartella (per il riepilogo).
+    private var lastUnknown: [String] = []
+
+    /// La proposta caricata era per un'altra cartella (1.10): quale.
+    @Published var wrongFolder: URL?
+
+    /// Apre la cartella giusta per la proposta di Claude e la carica appena è pronta.
+    func openWrongFolder(log: [LogEntry]) {
+        guard let url = wrongFolder, !busy else { return }
+        let subs = ChatHandoff.proposalUsesSubfolders(target.proposalURL)
+        wrongFolder = nil
+        custom = url
+        onlyFiles = nil
+        customInside = true
+        if subs { customRecursive = true }
+        reset()
+        importWhenReady = true
+        collect(log: log)
+    }
+
     func importFromChat() {
         let t = target
+        wrongFolder = nil
+        if !t.unified, let other = ChatHandoff.otherFolder(proposal: t.proposalURL, inventory: t.inventoryURL, here: t.path) {
+            // Due cartelle con lo stesso nome (es. due «Pagamenti»): non applico la proposta a quella sbagliata.
+            wrongFolder = other
+            message = nil
+            return
+        }
         let r = ChatHandoff.importProposal(from: t.proposalURL, into: &files, similar: &similar, dirs: &dirs, target: t,
                                            keepSub: keepSubfolders)
         switch r {
@@ -691,6 +820,7 @@ final class OrganizerModel: ObservableObject {
             if res.dirs > 0 { text += " \(res.dirs) cartelle esistenti sistemate." }
             if res.similarGroups > 0 { text += " Claude ha trovato \(res.similarGroups) gruppi di file simili: scegli tu quale tenere." }
             if !res.unknown.isEmpty { text += " \(res.unknown.count) nomi ignorati perché non sono nella cartella." }
+            lastUnknown = res.unknown
             message = text
         case .failure(let e):
             message = e.text
@@ -717,6 +847,9 @@ final class OrganizerModel: ObservableObject {
 
     func apply(into app: AppModel) {
         let toMove = included
+        let unchecked = files.filter { !$0.include && !discardedIDs.contains($0.id) }.map(\.name)
+        let skippedAtStart = (other: skippedOther, recent: skippedRecent)
+        let unknown = lastUnknown
         let trash = unified ? toTrash : []
         guard !toMove.isEmpty || !trash.isEmpty else { return }
         phase = .applying
@@ -732,6 +865,13 @@ final class OrganizerModel: ObservableObject {
         // Cartelle per argomento create dai riordini precedenti (dal registro): se restano vuote, vanno nel Cestino.
         let earlierDirs: Set<URL> = all ? Self.riordinoDirs(app.log) : []
         Task.detached(priority: .userInitiated) { [weak self] in
+            // 0. File tornati «solo su iCloud» nel frattempo (macOS libera spazio da solo): li riscarico prima di spostarli.
+            let cloudNow = toMove.map(\.url).filter { CloudFetch.stillCloud($0) }
+            if !cloudNow.isEmpty {
+                _ = await CloudFetch.download(cloudNow) { done, n in
+                    Task { @MainActor [weak self] in self?.progress = "Scarico da iCloud: \(done) di \(n) file…" }
+                }
+            }
             // 1. I file simili scartati vanno nel Cestino (annotati, si possono ripristinare).
             let trashed = Cleaner.run(trash.map { CleanupItem(url: $0.url, size: $0.size, category: .similar, reason: "Simile a un altro file") },
                                       operationID: opID) { i, name in
@@ -783,6 +923,35 @@ final class OrganizerModel: ObservableObject {
                 if renamedN > 0 { text += " \(renamedN) con il nome nuovo." }
                 if trashedCount > 0 { text += " \(trashedCount) file simili nel Cestino." }
                 if !result.failed.isEmpty { text += " \(result.failed.count) lasciati dove erano (dettagli nella pagina Organizza)." }
+                // Riepilogo (1.10): spostati, saltati e perché.
+                var sum = WorkSummary(title: "Riepilogo: \(result.moved.count) file spostati")
+                sum.lines.append(.init(icon: "checkmark.circle.fill", ok: true,
+                                       text: "\(result.moved.count) file spostati in \(topics) cartelle" + (renamedN > 0 ? ", \(renamedN) con il nome nuovo." : ".")))
+                if trashedCount > 0 {
+                    sum.lines.append(.init(icon: "trash.fill", ok: true, text: "\(trashedCount) file simili messi nel Cestino.",
+                                           files: trashed.moved.map(\.name)))
+                }
+                sum.lines += WorkSummary.failures(result.failed)
+                if !unchecked.isEmpty {
+                    sum.lines.append(.init(icon: "square", ok: false, text: "\(unchecked.count) non spostati: hai tolto tu la spunta.", files: unchecked))
+                }
+                let cloudLeft = self.cloudURLs.filter { CloudFetch.stillCloud($0) }
+                if !cloudLeft.isEmpty {
+                    sum.lines.append(.init(icon: "icloud", ok: false, text: "\(cloudLeft.count) non spostati: sono ancora solo su iCloud (non si sono scaricati).",
+                                           files: cloudLeft.map(\.lastPathComponent)))
+                }
+                if skippedAtStart.recent > 0 {
+                    sum.lines.append(.init(icon: "clock", ok: false, text: "\(skippedAtStart.recent) lasciati dove sono perché arrivati negli ultimi \(self.recentDays) giorni."))
+                }
+                if skippedAtStart.other > 0 {
+                    sum.lines.append(.init(icon: "lock", ok: false, text: "\(skippedAtStart.other) mai toccati: file di sistema, di programmi o progetti, o modificati negli ultimi 10 minuti (forse aperti)."))
+                }
+                if !unknown.isEmpty {
+                    sum.lines.append(.init(icon: "questionmark.circle", ok: false,
+                                           text: "\(unknown.count) nomi della proposta di Claude non erano nella cartella (forse già spostati o rinominati).",
+                                           files: unknown))
+                }
+                self.summary = sum
                 // Lascio finire gli ultimi voli prima del riepilogo.
                 DispatchQueue.main.asyncAfter(deadline: .now() + MoveShow.flightTime + 0.1) {
                     live.finish(summary: text)

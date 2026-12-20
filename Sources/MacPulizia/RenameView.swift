@@ -16,35 +16,153 @@ struct RenameView: View {
     static let teal = Color(red: 0.16, green: 0.55, blue: 0.62)
     static let indigo = Color(red: 0.33, green: 0.36, blue: 0.78)
 
+    private var ready: Bool { ren.phase == .ready || ren.phase == .applying }
+
     var body: some View {
         LazyList {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 hero
-                InfoBox(icon: "character.cursor.ibeam",
-                        text: "Dà a tutti i file lo stesso tipo di nome, chiaro e ordinato. La data è quella del documento: dal nome, dai dati della foto o del PDF, altrimenti dal giorno di creazione. Prima vedi l'anteprima, poi decidi tu, e ogni nome si rimette com'era da «Cronologia e ripristino». File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.")
-                sourceRow
-                DropTip(item: .rename)
-                if let msg = ren.message {
-                    InfoBox(icon: "info.circle", text: msg, tint: msg.contains("Non") || msg.contains("non è") ? .orange : .green)
-                }
-                if let r = ren.lastResult {
-                    InfoBox(icon: "checkmark.circle",
-                            text: "Rinominati \(r.moved.count) file." + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati com'erano (es. \(r.failed[0].item.url.lastPathComponent): \(r.failed[0].reason)).") + " Per annullare: «Cronologia e ripristino».",
-                            tint: .green)
-                }
                 if !ren.zipsFound.isEmpty {
                     ZipBanner(zips: ren.zipsFound, busy: ren.busy || !ren.progress.isEmpty,
                               open: { ren.openZips(into: model) }, skip: { ren.zipsSkipped = true })
                 }
-                if ren.phase == .ready && (!ren.files.isEmpty || !ren.folders.isEmpty) { chatBox }
+                steps
             }
-            if ren.phase == .ready || ren.phase == .applying { preview }
+            if ready { preview }
         }
         .alert("Rinominare \(countText)?", isPresented: $ren.showConfirm) {
             Button("Annulla", role: .cancel) {}
             Button("Rinomina") { ren.apply(into: model) }
         } message: {
             Text("File e cartelle restano dove sono, cambia solo il nome. Potrai rimettere i nomi di prima dalla sezione «Cronologia e ripristino».")
+        }
+    }
+
+    // MARK: I tre passi (1.10, come in Organizza)
+
+    @ViewBuilder
+    private var steps: some View {
+        StepCard(n: 1, title: ready ? "Cartella" : "Scegli la cartella o i file", done: ready) {
+            if ready {
+                HStack(spacing: 10) {
+                    Text(ren.picked != nil ? ren.sourceLabel : Fmt.shortPath(ren.root))
+                        .font(.callout).lineLimit(1).truncationMode(.head)
+                    Text("· \(ren.files.count) file").font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button("Cambia") { ren.reset() }.disabled(ren.busy)
+                }
+                if ren.picked == nil {
+                    Toggle("Anche le sottocartelle", isOn: Binding(get: { ren.recursive },
+                                                                   set: { ren.recursive = $0; ren.collect() }))
+                        .font(.callout)
+                        .disabled(ren.busy)
+                }
+            } else {
+                Text("Scegli una cartella (o trascinala qui), poi premi «Prepara i nuovi nomi». Prima di cambiare qualcosa vedrai l'anteprima.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                sourceRow
+                DropTip(item: .rename)
+            }
+            if ren.downloadingCloud {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(ren.progress.isEmpty ? "Scarico da iCloud…" : ren.progress).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let note = ren.cloudNote {
+                Label(note, systemImage: "icloud.and.arrow.down")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if ready {
+            StepCard(n: 2, title: "Chiedi aiuto a Claude", note: "facoltativo", done: ren.claudeUsed) {
+                chatStep
+            }
+            StepCard(n: 3, title: "Controlla e rinomina", done: ren.summary != nil && ren.renameCount == 0) {
+                applyStep
+            }
+        }
+        if let msg = ren.message {
+            InfoBox(icon: "info.circle", text: msg, tint: msg.contains("Non") || msg.contains("non è") ? .orange : .green)
+        }
+        if let s = ren.summary {
+            WorkSummaryCard(summary: s, onClose: { ren.summary = nil })
+        }
+    }
+
+    @ViewBuilder
+    private var chatStep: some View {
+        let working = ren.busy || !ren.progress.isEmpty
+        if let other = ren.wrongFolder {
+            WrongFolderBanner(folder: other, open: { ren.openWrongFolder() }, dismiss: { ren.wrongFolder = nil })
+        } else if ren.claudeUsed {
+            HStack {
+                Label("Nomi di Claude caricati: li vedi qui sotto.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Spacer()
+                Button("Chiedi di nuovo") { ren.exportForChat() }.buttonStyle(.link).disabled(working)
+            }
+            .font(.callout)
+        } else if ren.exported {
+            Text("Ora scrivi a Claude nella chat del progetto:").font(.callout)
+            ChatPhrase(text: ren.chatPhrase)
+            HStack {
+                Button {
+                    ren.importFromChat()
+                } label: {
+                    Label("Claude ha finito: carica i nomi", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Self.teal)
+                .disabled(working)
+                Button("Lascia stare") { ren.exported = false }.buttonStyle(.link)
+            }
+        } else {
+            Text("Claude legge i nomi (e se vuoi l'inizio) dei file e propone descrizione, ente e data più precisi, anche per le cartelle. Se salti questo passo valgono i nomi automatici qui sotto.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                Button {
+                    ren.exportForChat()
+                } label: {
+                    Label("Chiedi a Claude", systemImage: "bubble.left.and.text.bubble.right")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Self.teal)
+                .disabled(working || (ren.files.isEmpty && ren.folders.isEmpty))
+                Toggle("Fagli leggere l'inizio di PDF, testi e scansioni", isOn: $ren.includeExcerpt)
+                    .font(.caption)
+                Spacer()
+                if ren.proposalExists {
+                    Button("Carica l'ultima proposta") { ren.importFromChat() }
+                        .buttonStyle(.link).disabled(working)
+                        .help("Claude ha già scritto dei nomi")
+                }
+            }
+        }
+        if !ren.progress.isEmpty && !ren.downloadingCloud {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(ren.progress).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var applyStep: some View {
+        if ren.renameCount == 0 {
+            Text(ren.files.isEmpty && ren.folders.isEmpty ? "Nessun file da rinominare qui. 👍" : "Tutti i nomi vanno già bene: non c'è niente da cambiare. 👍")
+                .font(.callout).foregroundStyle(.secondary)
+        } else {
+            Text("Guarda l'elenco qui sotto: a sinistra il nome di adesso, sotto quello nuovo. Con la matita correggi descrizione, ente e la parola dopo la data; togli la spunta ai file da lasciare come sono.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button {
+                ren.showConfirm = true
+            } label: {
+                Label("Rinomina \(countText)", systemImage: "pencil.line")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Self.teal)
+            .disabled(ren.busy || !ren.progress.isEmpty)
         }
     }
 
@@ -182,7 +300,7 @@ struct RenameView: View {
             Button {
                 ren.collect()
             } label: {
-                Label(ren.phase == .idle ? "Prepara i nuovi nomi" : "Ricomincia", systemImage: "wand.and.stars")
+                Label("Prepara i nuovi nomi", systemImage: "wand.and.stars")
             }
             .buttonStyle(.borderedProminent)
             .tint(Self.teal)
@@ -200,25 +318,6 @@ struct RenameView: View {
         return false
     }
 
-    // MARK: Claude in chat
-
-    private var chatBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Nomi più precisi con Claude in chat (gratis, con il tuo abbonamento), anche per le cartelle", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
-            Text("1. Clicca «Esporta per Claude».\n2. Nella chat del progetto scrivi: «Ho esportato l'elenco da rinominare, preparami i nomi».\n3. Quando Claude ha finito, clicca «Importa i nomi di Claude» e controlla l'anteprima.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
-            Toggle("Includi le prime righe di PDF, testi e scansioni (più preciso)", isOn: $ren.includeExcerpt)
-            HStack {
-                Button { ren.exportForChat() } label: { Label("Esporta per Claude", systemImage: "square.and.arrow.up") }
-                    .disabled(ren.busy)
-                Button { ren.importFromChat() } label: { Label("Importa i nomi di Claude", systemImage: "square.and.arrow.down") }
-                    .disabled(ren.busy)
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 8).stroke(Self.teal.opacity(0.5)))
-    }
-
     // MARK: Anteprima
 
     @ViewBuilder
@@ -231,14 +330,6 @@ struct RenameView: View {
                     Text("· \(ren.alreadyOK) hanno già il nome giusto").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button {
-                    ren.showConfirm = true
-                } label: {
-                    Label("Rinomina \(countText)", systemImage: "pencil.line")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Self.teal)
-                .disabled(ren.busy || ren.renameCount == 0)
             }
             Text((ren.claudeUsed ? "Descrizioni proposte da Claude. " : "Descrizioni ricavate dal nome attuale. ")
                  + "Clicca la matita per correggere descrizione, ente (all'inizio tra parentesi quadre) e la parola dopo la data (es. «saldo» per il pagamento, che così sta subito dopo la sua bolletta), togli la spunta ai file da lasciare come sono.")
@@ -249,7 +340,7 @@ struct RenameView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(ren.skippedCloud == 1 ? "1 file è solo in iCloud" : "\(ren.skippedCloud) file sono solo in iCloud")
                             .fontWeight(.semibold)
-                        Text("Per rinominarli bisogna prima scaricarli sul Mac. " + ren.cloudOnly.prefix(3).map { $0.lastPathComponent }.joined(separator: ", ")
+                        Text("Ho provato a scaricarli da solo ma non sono ancora arrivati. " + ren.cloudOnly.prefix(3).map { $0.lastPathComponent }.joined(separator: ", ")
                              + (ren.skippedCloud > 3 ? "…" : ""))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
@@ -260,7 +351,7 @@ struct RenameView: View {
                     } else {
                         Button {
                             ren.downloadCloud()
-                        } label: { Label("Scarica da iCloud", systemImage: "icloud.and.arrow.down") }
+                        } label: { Label("Riprova a scaricarli", systemImage: "icloud.and.arrow.down") }
                         .disabled(ren.busy)
                     }
                 }
