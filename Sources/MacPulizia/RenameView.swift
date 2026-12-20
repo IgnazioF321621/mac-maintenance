@@ -13,7 +13,8 @@ struct RenameView: View {
     @State private var editingFolder: Int?
     @State private var folderText = ""
 
-    static let teal = Color(red: 0.16, green: 0.55, blue: 0.62)
+    /// Il colore della sezione (come la sua icona viola nella barra laterale).
+    static let teal = Color.purple
     static let indigo = Color(red: 0.33, green: 0.36, blue: 0.78)
 
     private var ready: Bool { ren.phase == .ready || ren.phase == .applying }
@@ -277,7 +278,7 @@ struct RenameView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 14)
-                .fill(LinearGradient(colors: [Self.teal, Self.indigo], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(SidebarItem.rename.heroGradient)
         )
     }
 

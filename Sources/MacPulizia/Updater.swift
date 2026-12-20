@@ -51,7 +51,22 @@ enum UpdateLogic {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         var req = URLRequest(url: zipURL)
         req.setValue("Neatnik", forHTTPHeaderField: "User-Agent")
-        let (tmp, resp) = try await URLSession.shared.download(for: req)
+        // Rete lenta o GitHub che tarda a rispondere: attese più lunghe e fino a 3 tentativi (1.10.1).
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 120
+        cfg.timeoutIntervalForResource = 900
+        cfg.waitsForConnectivity = true
+        let session = URLSession(configuration: cfg)
+        var got: (URL, URLResponse)?
+        var lastError: Error?
+        for attempt in 1...3 {
+            do { got = try await session.download(for: req); break } catch {
+                lastError = error
+                if attempt < 3 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 3_000_000_000) }
+            }
+        }
+        guard let got else { throw lastError ?? Failure(text: "Il download non è riuscito.") }
+        let (tmp, resp) = got
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw Failure(text: "Il download non è riuscito.") }
         let zip = work.appendingPathComponent("Neatnik.zip")
         try fm.moveItem(at: tmp, to: zip)

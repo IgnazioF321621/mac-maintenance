@@ -622,18 +622,19 @@ final class OrganizerModel: ObservableObject {
         let topics = diskTopics
         let fold = OrgRules.fold
         let existingMacros = Set(topics.keys.map(fold))
+        let check = WordCheck.checker
         // Nomi propri da non toccare: gli enti dei nomi nuovi (es. «[Mario Rossi] Compenso…»).
         let enti = Set(files.compactMap { $0.ren?.ente }.filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
         for i in files.indices where !files[i].manual && files[i].macro != Organizer.junkFolder {
             let macro = files[i].macro
             if !existingMacros.contains(fold(macro)) {
-                files[i].macro = Organizer.sentenceCase(macro, keep: enti)
+                files[i].macro = Organizer.sentenceCase(macro, keep: enti, isCommon: check)
             }
             let mini = files[i].mini
             let minis = Set((topics.first { fold($0.key) == fold(files[i].macro) }?.value ?? []).map(fold))
             if !mini.isEmpty, !minis.contains(fold(mini)), !Organizer.peopleParents.contains(fold(files[i].macro)) {
                 let own = Set((files[i].ren?.ente ?? "").components(separatedBy: " "))
-                files[i].mini = Organizer.sentenceCase(mini, keep: enti.union(own))
+                files[i].mini = Organizer.sentenceCase(mini, keep: enti.union(own), isCommon: check)
             }
         }
         // Video: conto quelli che vanno direttamente nella stessa cartella (o che ci ho già messo in «Video»).

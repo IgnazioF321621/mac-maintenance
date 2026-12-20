@@ -92,7 +92,7 @@ enum ChatHandoff {
     RIORDINO + RINOMINA (inventario con "rinomina": true)
     In ogni assegnazione aggiungi anche il nome nuovo, come in Rinomina:
     "descrizione" (1-2 parole, es. "Luce", "Estratto conto"), "ente" (chi: "Enegan", "BAPR", "" se nessuno),
-    "data" (data del documento, AAAA-MM-GG, oppure null), "dopo" (facoltativo: "Fattura", "Saldo").
+    "data" (data del documento, AAAA-MM-GG, oppure null; "" = nome senza data, es. libri), "dopo" (facoltativo: "Fattura", "Saldo").
     L'app compone "[Ente] Descrizione AAAA-MM dopo.ext". "nomeLocale" è la proposta dell'app.
 
     REGOLE DI IGNAZIO ("regole" nell'inventario): rispettale sempre; i file con "regola" hanno già la cartella giusta.
@@ -332,7 +332,8 @@ enum ChatHandoff {
                 if let d = a.descrizione.map(Renamer.clean), !d.isEmpty { parts.desc = d }
                 if let e = a.ente { parts.ente = Renamer.clean(e) }
                 if let d = a.dopo { parts.dopo = Renamer.clean(d) }
-                if let d = Renamer.parseDay(a.data) { parts.date = d }
+                if Renamer.wantsNoDate(a.data) { parts.date = nil }
+                else if let d = Renamer.parseDay(a.data) { parts.date = d }
                 files[i].ren = parts
                 files[i].refreshName(enabled: true)
                 r.renamed += 1

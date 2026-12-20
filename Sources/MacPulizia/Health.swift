@@ -132,10 +132,7 @@ struct HealthView: View {
             Text("macOS \(Health.macOSVersion)").font(.callout.bold()).foregroundStyle(.white.opacity(0.9))
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(
-            colors: issues == 0 ? [Color(red: 0.18, green: 0.62, blue: 0.42), Color(red: 0.12, green: 0.50, blue: 0.55)]
-                                : [Color(red: 0.90, green: 0.52, blue: 0.22), Color(red: 0.82, green: 0.36, blue: 0.36)],
-            startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(SidebarItem.health.heroGradient))
     }
 
     enum Level { case good, warn, bad, unknown

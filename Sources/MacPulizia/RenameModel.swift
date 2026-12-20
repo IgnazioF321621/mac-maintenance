@@ -144,7 +144,9 @@ final class RenameModel: ObservableObject {
             let folderList = dirs
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.folders = folderList
+                // Maiuscole (con il dizionario del Mac per riconoscere i nomi propri): sul thread principale.
+                let check = WordCheck.checker
+                self.folders = folderList.map { RenameModel.caseFixed($0, isCommon: check) }
                 self.files = c.files
                 self.skipped = c.skipped
                 self.cloudOnly = c.cloudOnly
@@ -165,11 +167,15 @@ final class RenameModel: ObservableObject {
     /// Una cartella dell'elenco. Regola automatica (1.10): solo l'iniziale maiuscola («Bollette Luce» → «Bollette luce»),
     /// tranne cartelle numerate, sigle, marchi e cartelle dentro «Collaboratori», «Fornitori»… (nomi di persone).
     nonisolated static func folderEntry(id: Int, url: URL, rel: String) -> RenFolder {
-        let name = url.lastPathComponent
-        let parent = url.deletingLastPathComponent().lastPathComponent
-        var f = RenFolder(id: id, url: url, rel: rel, newName: name)
+        RenFolder(id: id, url: url, rel: rel, newName: url.lastPathComponent)
+    }
+
+    static func caseFixed(_ entry: RenFolder, isCommon: ((String) -> Bool)?) -> RenFolder {
+        var f = entry
+        let name = f.name
+        let parent = f.url.deletingLastPathComponent().lastPathComponent
         guard !Organizer.peopleParents.contains(OrgRules.fold(parent)) else { return f }
-        let fixed = Renamer.cleanFolder(Organizer.sentenceCase(name))
+        let fixed = Renamer.cleanFolder(Organizer.sentenceCase(name, isCommon: isCommon))
         if !fixed.isEmpty && fixed != name {
             f.newName = fixed
             f.motivo = "Solo l'iniziale maiuscola"
@@ -277,6 +283,7 @@ final class RenameModel: ObservableObject {
     - "ente": l'azienda, l'ufficio o la persona a cui si riferisce (es. "Enel", "Agenzia delle Entrate", "Mamma"),
       oppure "" se non c'è. Non ripeterlo nella descrizione: l'app lo mette all'inizio tra parentesi quadre.
     - "data": la data del documento (non del file) se l'estratto la mostra, AAAA-MM-GG, altrimenti null.
+      "" = nome senza data (per libri e simili, dove la data del file è solo quella del download).
     - "dopo" (facoltativo): parola messa dopo la data, per tenere vicini documenti collegati dello stesso mese.
       Usa "saldo" per pagamenti, ricevute e bonifici di una bolletta o fattura: «[Enel] Bolletta luce 2024-07 saldo»
       viene subito dopo «[Enel] Bolletta luce 2024-07». In quel caso la descrizione è quella del documento pagato.
@@ -429,7 +436,10 @@ final class RenameModel: ObservableObject {
             if let d = n.descrizione.map(Renamer.clean), !d.isEmpty { files[i].desc = d }
             if let e = n.ente { files[i].ente = Renamer.clean(e) }
             if let d = n.dopo { files[i].dopo = Renamer.clean(d) }
-            if let ds = n.data, let d = Renamer.dayFormat.date(from: ds),
+            if Renamer.wantsNoDate(n.data) {
+                files[i].date = nil
+                files[i].dateSource = "tolta da Claude"
+            } else if let ds = n.data, let d = Renamer.dayFormat.date(from: ds),
                (1990...(Calendar.current.component(.year, from: Date()) + 1)).contains(Calendar.current.component(.year, from: d)) {
                 files[i].date = d
                 files[i].dateSource = "da Claude"
