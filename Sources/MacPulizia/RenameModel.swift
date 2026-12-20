@@ -283,6 +283,7 @@ final class RenameModel: ObservableObject {
     - "ente": l'azienda, l'ufficio o la persona a cui si riferisce (es. "Enel", "Agenzia delle Entrate", "Mamma"),
       oppure "" se non c'è. Non ripeterlo nella descrizione: l'app lo mette all'inizio tra parentesi quadre.
     - "data": la data del documento (non del file) se l'estratto la mostra, AAAA-MM-GG, altrimenti null.
+      "" = nome senza data (per libri e simili, dove la data del file è solo quella del download).
     - "dopo" (facoltativo): parola messa dopo la data, per tenere vicini documenti collegati dello stesso mese.
       Usa "saldo" per pagamenti, ricevute e bonifici di una bolletta o fattura: «[Enel] Bolletta luce 2024-07 saldo»
       viene subito dopo «[Enel] Bolletta luce 2024-07». In quel caso la descrizione è quella del documento pagato.
@@ -435,7 +436,10 @@ final class RenameModel: ObservableObject {
             if let d = n.descrizione.map(Renamer.clean), !d.isEmpty { files[i].desc = d }
             if let e = n.ente { files[i].ente = Renamer.clean(e) }
             if let d = n.dopo { files[i].dopo = Renamer.clean(d) }
-            if let ds = n.data, let d = Renamer.dayFormat.date(from: ds),
+            if Renamer.wantsNoDate(n.data) {
+                files[i].date = nil
+                files[i].dateSource = "tolta da Claude"
+            } else if let ds = n.data, let d = Renamer.dayFormat.date(from: ds),
                (1990...(Calendar.current.component(.year, from: Date()) + 1)).contains(Calendar.current.component(.year, from: d)) {
                 files[i].date = d
                 files[i].dateSource = "da Claude"

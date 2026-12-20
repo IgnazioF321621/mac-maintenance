@@ -547,6 +547,12 @@ enum Renamer {
     }
 
     /// Data scritta da Claude: «AAAA-MM-GG» oppure «AAAA-MM».
+    /// "data": "" (o "senza") nella proposta di Claude = nome senza data (es. i libri: la data era solo quella del download).
+    static func wantsNoDate(_ s: String?) -> Bool {
+        guard let s = s?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return s.isEmpty || s == "senza" || s == "nessuna"
+    }
+
     static func parseDay(_ s: String?) -> Date? {
         guard let s = s?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
         guard let d = dayFormat.date(from: s) ?? monthFormat.date(from: s) else { return nil }
