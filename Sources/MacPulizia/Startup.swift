@@ -149,9 +149,7 @@ struct StartupView: View {
             Spacer()
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(
-            colors: [Color(red: 0.42, green: 0.34, blue: 0.78), Color(red: 0.25, green: 0.45, blue: 0.80)],
-            startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(SidebarItem.startup.heroGradient))
     }
 
     private func row(_ item: StartupItem) -> some View {

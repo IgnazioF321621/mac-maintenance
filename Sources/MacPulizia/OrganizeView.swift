@@ -499,8 +499,7 @@ struct OrganizeView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 14)
-                .fill(LinearGradient(colors: [MoveShowView.claudeOrange, Color(red: 0.80, green: 0.33, blue: 0.45)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(SidebarItem.organize.heroGradient)
         )
     }
 

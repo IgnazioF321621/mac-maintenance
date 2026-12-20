@@ -54,7 +54,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .compress: return .green
         case .convert: return .cyan
         case .rename: return .purple
-        case .folderIcons: return .mint
+        case .folderIcons: return Color(red: 0.12, green: 0.62, blue: 0.55)
         case .history: return .gray
         case .safety: return Color(red: 0.2, green: 0.55, blue: 0.35)
         }
@@ -67,6 +67,23 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         MenuSection(title: "Riordino", items: [.organize, .rename, .compress, .convert, .folderIcons]),
         MenuSection(title: "Sicurezza", items: [.history, .safety]),
     ]
+}
+
+/// Lo sfondo dell'intestazione di ogni sezione ha lo stesso colore della sua icona nella barra laterale (1.10.1).
+extension SidebarItem {
+    var heroColors: [Color] {
+        switch self {
+        case .organize: return [MoveShowView.claudeOrange, Color(red: 0.80, green: 0.33, blue: 0.45)]
+        case .rename: return [.purple, Color(red: 0.42, green: 0.24, blue: 0.72)]
+        case .health: return [.pink, Color(red: 0.80, green: 0.24, blue: 0.44)]
+        case .startup: return [.red, Color(red: 0.76, green: 0.20, blue: 0.30)]
+        case .folderIcons: return [color, Color(red: 0.05, green: 0.45, blue: 0.47)]
+        default: return [color, color.opacity(0.85)]
+        }
+    }
+    var heroGradient: LinearGradient {
+        LinearGradient(colors: heroColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
 }
 
 /// Barra laterale: intestazione con l'icona, voci a gruppi con icone colorate e spazio recuperabile,

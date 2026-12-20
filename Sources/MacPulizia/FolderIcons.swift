@@ -218,9 +218,7 @@ struct FolderIconsView: View {
             Spacer()
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(
-            colors: [Color(red: 0.95, green: 0.60, blue: 0.25), Color(red: 0.85, green: 0.35, blue: 0.55)],
-            startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(SidebarItem.folderIcons.heroGradient))
     }
 
     private var previewPane: some View {
