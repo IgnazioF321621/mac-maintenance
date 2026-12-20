@@ -340,16 +340,13 @@ enum Organizer {
 
     /// Solo l'iniziale maiuscola: «Bollette Luce» e «BOLLETTE LUCE» → «Bollette luce».
     /// Restano come sono: le cartelle numerate («3. BUSINESS»), le parole con maiuscole in mezzo (eSpring, iCloud),
-    /// le parole in `keep` (nomi di enti e persone) e le parole TUTTE MAIUSCOLE (sigle e marchi: FIN, XS, AMWAY),
-    /// tranne quando è tutto il nome a essere scritto in maiuscolo con più parole («FATTURE EMESSE»):
-    /// lì restano solo le sigle fino a 4 lettere.
+    /// le parole in `keep` (nomi di enti e persone) e le sigle: fino a 3 lettere (FIN, XS) o tra `knownAcronyms`
+    /// (INPS, CONI, AMWAY…). «SPEECH» → «Speech», «FATTURE EMESSE» → «Fatture emesse».
     static func sentenceCase(_ name: String, keep: Set<String> = []) -> String {
         let t = name.trimmingCharacters(in: .whitespaces)
         if t.range(of: #"^\d+[.)]?\s"#, options: .regularExpression) != nil { return name }
         let keepFolded = Set(keep.map { OrgRules.fold($0) })
         var words = t.components(separatedBy: " ")
-        let wordy = words.filter { $0.contains { $0.isLetter } }
-        let shouting = wordy.count > 1 && wordy.allSatisfy { w in w.filter { $0.isLetter }.allSatisfy { $0.isUppercase } }
         var first = true
         for i in words.indices {
             let w = words[i]
@@ -362,7 +359,9 @@ enum Organizer {
             // eSpring, iCloud, McDonald: maiuscola dopo una minuscola → è un marchio.
             let mixed = zip(chars, chars.dropFirst()).contains { $0.0.isLowercase && $0.1.isUppercase }
             if mixed { continue }
-            if allUpper && (!shouting || letters.count <= 3 || knownAcronyms.contains(String(letters))) { continue }
+            // Parole TUTTE MAIUSCOLE: restano solo le sigle brevi (FIN, XS) e quelle conosciute (INPS, AMWAY);
+            // le altre («SPEECH», «BOLLETTE») prendono solo l'iniziale maiuscola (Ignazio, 2026-12-20).
+            if allUpper && (letters.count <= 3 || knownAcronyms.contains(String(letters))) { continue }
             let lower = w.lowercased()
             words[i] = first ? lower.prefix(1).uppercased() + lower.dropFirst() : lower
         }

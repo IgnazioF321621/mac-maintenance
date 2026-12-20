@@ -249,7 +249,8 @@ enum SelfTest {
         let fm = FileManager.default
         func fail(_ t: String) -> Never { print("ERRORE regole automatiche: \(t)"); exit(1) }
         let cases = ["Bollette Luce": "Bollette luce", "BOLLETTE LUCE": "Bollette luce", "3. BUSINESS": "3. BUSINESS",
-                     "FIN": "FIN", "eSpring prodotti": "eSpring prodotti", "FATTURE INPS": "Fatture INPS", "2008": "2008"]
+                     "FIN": "FIN", "eSpring prodotti": "eSpring prodotti", "FATTURE INPS": "Fatture INPS", "2008": "2008",
+                     "SPEECH": "Speech", "AMWAY": "AMWAY", "Corsi SPEECH": "Corsi speech"]
         for (a, b) in cases where Organizer.sentenceCase(a) != b { fail("\(a) → \(Organizer.sentenceCase(a)), atteso \(b)") }
         if Organizer.sentenceCase("Mario Rossi", keep: ["Mario", "Rossi"]) != "Mario Rossi" { fail("nomi propri") }
         let op = UUID()
