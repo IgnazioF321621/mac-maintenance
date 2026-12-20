@@ -25,7 +25,7 @@ struct WorkSummary: Equatable {
     }
 }
 
-struct SummaryCard: View {
+struct WorkSummaryCard: View {
     let summary: WorkSummary
     var onClose: (() -> Void)? = nil
     @State private var open: Set<String> = []

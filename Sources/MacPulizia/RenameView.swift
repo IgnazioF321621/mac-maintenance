@@ -86,7 +86,7 @@ struct RenameView: View {
             InfoBox(icon: "info.circle", text: msg, tint: msg.contains("Non") || msg.contains("non è") ? .orange : .green)
         }
         if let s = ren.summary {
-            SummaryCard(summary: s, onClose: { ren.summary = nil })
+            WorkSummaryCard(summary: s, onClose: { ren.summary = nil })
         }
     }
 
