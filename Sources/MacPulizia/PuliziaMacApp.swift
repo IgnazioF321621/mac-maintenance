@@ -254,10 +254,13 @@ enum SelfTest {
                      "FOTO ISABELLA SAMMITO": "Foto Isabella Sammito"]
         for (a, b) in cases where Organizer.sentenceCase(a) != b { fail("\(a) → \(Organizer.sentenceCase(a)), atteso \(b)") }
         if Organizer.sentenceCase("Mario Rossi", keep: ["Mario", "Rossi"]) != "Mario Rossi" { fail("nomi propri") }
+        // Rinomina: gli enti dei file nella cartella (es. «[Brian Tracy] …») restano maiuscoli anche se il dizionario li conosce.
+        if Organizer.sentenceCase("Brian Tracy", keep: ["Brian", "Tracy"], isCommon: { _ in true }) != "Brian Tracy" { fail("enti nelle cartelle") }
         // Parole sconosciute al dizionario = nomi propri (qui un dizionario finto).
         let known: Set<String> = ["corsi", "video", "prodotti", "speech"]
         let fake: (String) -> Bool = { known.contains($0) }
-        for (a, b) in ["CORSI AMWAY": "Corsi Amway", "AMWAY": "Amway", "Video Prodotti": "Video prodotti", "Corsi SPEECH": "Corsi speech"]
+        for (a, b) in ["CORSI AMWAY": "Corsi Amway", "AMWAY": "Amway", "Video Prodotti": "Video prodotti", "Corsi SPEECH": "Corsi speech",
+                       "Napoleon Hill": "Napoleon Hill", "Wayne W. Dyer": "Wayne W. Dyer", "Corsi Video": "Corsi video"]
             where Organizer.sentenceCase(a, isCommon: fake) != b { fail("\(a) → \(Organizer.sentenceCase(a, isCommon: fake)), atteso \(b)") }
         let op = UUID()
         let log = [LogEntry(operationID: op, date: Date(), originalPath: "/a", trashPath: "/t/a", size: 1000, category: "Doppioni"),

@@ -146,7 +146,9 @@ final class RenameModel: ObservableObject {
                 guard let self else { return }
                 // Maiuscole (con il dizionario del Mac per riconoscere i nomi propri): sul thread principale.
                 let check = WordCheck.checker
-                self.folders = folderList.map { RenameModel.caseFixed($0, isCommon: check) }
+                // Gli enti dei file (es. «[Brian Tracy] Goals!») sono nomi propri: nelle cartelle restano maiuscoli.
+                let enti = Set(c.files.map(\.ente).filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
+                self.folders = folderList.map { RenameModel.caseFixed($0, isCommon: check, keep: enti) }
                 self.files = c.files
                 self.skipped = c.skipped
                 self.cloudOnly = c.cloudOnly
@@ -170,12 +172,12 @@ final class RenameModel: ObservableObject {
         RenFolder(id: id, url: url, rel: rel, newName: url.lastPathComponent)
     }
 
-    static func caseFixed(_ entry: RenFolder, isCommon: ((String) -> Bool)?) -> RenFolder {
+    static func caseFixed(_ entry: RenFolder, isCommon: ((String) -> Bool)?, keep: Set<String> = []) -> RenFolder {
         var f = entry
         let name = f.name
         let parent = f.url.deletingLastPathComponent().lastPathComponent
         guard !Organizer.peopleParents.contains(OrgRules.fold(parent)) else { return f }
-        let fixed = Renamer.cleanFolder(Organizer.sentenceCase(name, isCommon: isCommon))
+        let fixed = Renamer.cleanFolder(Organizer.sentenceCase(name, keep: keep, isCommon: isCommon))
         if !fixed.isEmpty && fixed != name {
             f.newName = fixed
             f.motivo = "Solo l'iniziale maiuscola"
@@ -415,6 +417,10 @@ final class RenameModel: ObservableObject {
             return
         }
         func norm(_ s: String) -> String { s.precomposedStringWithCanonicalMapping }
+        // Lavoro su copie e le rimetto una volta sola: modificare `files` (pubblicato) file per file
+        // ridisegnava l'elenco a ogni campo e con 1500 libri l'app restava bloccata (Ignazio, 2026-12-20).
+        var files = self.files
+        var folders = self.folders
         var byPath: [String: Int] = [:]
         for i in files.indices { byPath[norm(files[i].rel)] = i }
         var applied = 0, unknown = 0
@@ -447,6 +453,8 @@ final class RenameModel: ObservableObject {
             files[i].byClaude = true
             applied += 1
         }
+        self.files = files
+        self.folders = folders
         claudeUsed = applied > 0 || foldersApplied > 0
         exported = false
         lastUnknown = unknownNames

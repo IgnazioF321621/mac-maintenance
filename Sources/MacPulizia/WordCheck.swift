@@ -18,7 +18,9 @@ enum WordCheck {
         let w = word.lowercased()
         if let c = cache[w] { return c }
         var common = false
-        for lang in languages {
+        // Solo l'italiano: in inglese «hill», «tracy», «brian» sono parole note e i cognomi diventavano minuscoli
+        // («Napoleon hill»). Le parole che l'italiano non conosce tengono l'iniziale maiuscola.
+        for lang in languages where lang.hasPrefix("it") {
             let r = NSSpellChecker.shared.checkSpelling(of: w, startingAt: 0, language: lang, wrap: false,
                                                         inSpellDocumentWithTag: 0, wordCount: nil)
             if r.location == NSNotFound { common = true; break }

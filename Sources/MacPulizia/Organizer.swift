@@ -368,6 +368,8 @@ enum Organizer {
             if mixed { continue }
             // Parole TUTTE MAIUSCOLE: restano solo le sigle brevi (FIN, XS) e quelle conosciute (INPS, AMWAY);
             // le altre («SPEECH», «BOLLETTE») prendono solo l'iniziale maiuscola (Ignazio, 2026-12-20).
+            // Iniziale puntata di un nome («Wayne W. Dyer»): resta com'è, e il cognome che segue anche.
+            if letters.count == 1 && allUpper { afterName = true; continue }
             if allUpper && (letters.count <= 3 || knownAcronyms.contains(String(letters))) { continue }
             let folded = OrgRules.fold(String(letters))
             // Nome di persona («Isabella») e il cognome subito dopo («Sammito»): iniziale maiuscola.
@@ -375,7 +377,13 @@ enum Organizer {
             if afterName && (chars.first?.isUppercase ?? false) { words[i] = cap(w); afterName = false; continue }
             afterName = false
             // Parola che il dizionario non conosce (Amway, Sammito, Ragusa…): è un nome proprio.
-            if let isCommon, letters.count > 1, !isCommon(String(letters).lowercased()) { words[i] = cap(w); continue }
+            if let isCommon, letters.count > 1, !isCommon(String(letters).lowercased()) {
+                words[i] = cap(w)
+                // Dopo un nome proprio con l'iniziale maiuscola, anche la parola maiuscola che segue è un nome
+                // («Napoleon Hill», «Brian Tracy»).
+                afterName = chars.first?.isUppercase ?? false
+                continue
+            }
             words[i] = first ? cap(w) : w.lowercased()
         }
         return words.joined(separator: " ")
