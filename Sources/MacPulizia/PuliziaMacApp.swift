@@ -903,6 +903,38 @@ enum SelfTest {
         let movedContent = try? String(contentsOf: swapDir.appendingPathComponent(sw.files[0].newName), encoding: .utf8)
         if movedContent != (sw.files[0].name == "a.txt" ? "A" : "B") { fail("scambio: contenuto sbagliato") }
         try? fm.removeItem(at: swapDir)
+        // 1.10.4: come «Corso esercizi» (≈1.700 file in 3 cartelle, cartelle rinominate): deve finire in fretta.
+        let corso = root.appendingPathComponent("Corso esercizi", isDirectory: true)
+        for k in 0..<1_700 {
+            let d = corso.appendingPathComponent("ESERCIZI \(k % 3)", isDirectory: true)
+            if k < 3 { try? fm.createDirectory(at: d, withIntermediateDirectories: true) }
+            let f = d.appendingPathComponent("esercizio \(k).gif")
+            fm.createFile(atPath: f.path, contents: Data("GIF89a\(k)".utf8))
+            try? fm.setAttributes([.modificationDate: old, .creationDate: old], ofItemAtPath: f.path)
+        }
+        let t0 = Date()
+        var big = Renamer.collect(root: corso, recursive: true)
+        if big.files.count != 1_700 { fail("Corso esercizi: raccolti \(big.files.count) file su 1.700") }
+        for i in big.files.indices { big.files[i].newName = "[IF] Esercizio \(i + 1).gif" }
+        let bigR = Renamer.apply(big.files, operationID: UUID()) { _, _ in }
+        if bigR.moved.count != 1_700 { fail("Corso esercizi: rinominati \(bigR.moved.count) su 1.700") }
+        let dirs = (0..<3).map { (url: corso.appendingPathComponent("ESERCIZI \($0)", isDirectory: true), newName: "Esercizi \($0)") }
+        let dirR = Renamer.applyFolders(dirs, operationID: UUID())
+        if dirR.moved.count != 3 { fail("Corso esercizi: cartelle rinominate \(dirR.moved.count) su 3") }
+        MainActor.assumeIsolated {
+            let saved = try? Data(contentsOf: CleanupLog.fileURL)
+            let m = AppModel()
+            m.log.append(contentsOf: bigR.moved)
+            m.appendFolderRenames(dirR.moved)
+            if saved != nil { try? saved!.write(to: CleanupLog.fileURL) } else { try? fm.removeItem(at: CleanupLog.fileURL) }
+            if let e = m.log.first(where: { $0.category == "Rinomina" }), !fm.fileExists(atPath: e.trashPath) {
+                fail("registro non segue le cartelle rinominate: \(e.trashPath)")
+            }
+        }
+        let tBig = Date().timeIntervalSince(t0)
+        print("Corso esercizi (1.700 file, 3 cartelle): \(String(format: "%.1f", tBig)) s")
+        if tBig > 60 { fail("Corso esercizi troppo lento: \(Int(tBig)) s") }
+        try? fm.removeItem(at: corso)
         // «X» accanto a «X 2» (vecchia numerazione): il primo diventa «X 1», il secondo resta.
         let pairDir = root.appendingPathComponent("coppia", isDirectory: true)
         try? fm.createDirectory(at: pairDir, withIntermediateDirectories: true)
