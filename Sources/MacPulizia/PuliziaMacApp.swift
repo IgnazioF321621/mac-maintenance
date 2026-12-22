@@ -268,6 +268,16 @@ enum SelfTest {
                    LogEntry(operationID: op, date: Date(), originalPath: "/c", trashPath: "/t/c", size: 3000, category: "Compressione",
                             replacementPath: "/c2", newSize: 1000)]
         if SpaceSaved.total(log) != 3000 { fail("spazio recuperato \(SpaceSaved.total(log))") }
+        // 1.10.3: un file appena arrivato resta fuori da Rinomina, ma si vede e si può includere.
+        let fresh = Safety.home.appendingPathComponent("Documents/recente-test", isDirectory: true)
+        try? fm.createDirectory(at: fresh, withIntermediateDirectories: true)
+        fm.createFile(atPath: fresh.appendingPathComponent("fattura lifegate.pdf").path, contents: Data("%PDF-1.4".utf8))
+        let without = Renamer.collect(root: fresh, recursive: false)
+        let with = Renamer.collect(root: fresh, recursive: false, includeRecent: true)
+        if without.recent.count != 1 || !without.files.isEmpty || with.files.count != 1 {
+            fail("file recente: fuori \(without.recent.count), elenco \(without.files.count) / \(with.files.count)")
+        }
+        try? fm.removeItem(at: fresh)
         // Due cartelle «Pagamenti»: la proposta dice quale.
         let base = Safety.home.appendingPathComponent("Documents/doppia-test", isDirectory: true)
         let one = base.appendingPathComponent("A/Pagamenti"), two = base.appendingPathComponent("B/Pagamenti")
@@ -574,7 +584,7 @@ enum SelfTest {
         fm.createFile(atPath: pmURL.path, contents: pm)
         let jpURL = root.appendingPathComponent("02_Iscrizione_03.11")
         fm.createFile(atPath: jpURL.path, contents: page)
-        // File «vecchi»: quelli modificati da meno di 10 minuti Rinomina li salta (potrebbero essere in uso).
+        // File «vecchi»: quelli modificati nell'ultimo minuto Rinomina li lascia fuori (potrebbero essere in uso).
         for u in [pmURL, jpURL] { try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400)], ofItemAtPath: u.path) }
         guard Renamer.realExt(pmURL) == "", Renamer.stem(pmURL) == "01_Noleggio Cappello_21.02",
               Renamer.realExt(URL(fileURLWithPath: "/a/b.PDF")) == "pdf", Renamer.realExt(URL(fileURLWithPath: "/a/b.7z")) == "7z",
@@ -622,6 +632,34 @@ enum SelfTest {
         guard Renamer.sniffExtension(coniURL) == "efx" else { fail("PaperMaster «Coni» non riconosciuto da Rinomina") }
         try? fm.removeItem(at: cPDF.0); try? fm.removeItem(at: coniURL)
         print("Converti: PaperMaster «Coni» (27 strisce) → PDF di 1 pagina")
+        // 1.10.3: PaperMaster senza JPEG, con strisce JBIG (come «IF Variazione punteggio 2005-08.efx»).
+        // Striscia di prova 600 × 280 (barre, diagonale, cerchio: 56 806 pixel neri) fatta con il codificatore JBIG di riferimento.
+        let jbg = Data(base64Encoded: "AAABAAAAAlgAAAEYAAAAgAgAAwD/AGnoX+VrlQAAaOacwFBQAApREOae3W4oocmm3be0AABzfnfHNgY9m6ty6aV+wADaHWEW1nbhzRuf9HKjcEsqTlYQzRnL7izBHXevi5mmsXM0QSbsuoNHULxTQLKFE4JsPycqnRYX7Yb7XQUtJiYAB1fFR3C2AElRhClVaLo4e+jnXl9tHRdJxLFZH6IloPY4LVLOYM5Uvqe2HmHl3r5iQpMCJFjIa1z7Y4AAAT8t6KKdkMAEg8sHHl/NNleKOF7NwnMTwcX+EeOU7p3wEldzOBer1DqwvjDOwSaE6lAAAAkF23BcwP8CAPMEvuHiqV887OAQ1E2iJO5/1vdn9ko/kvu4AAABbDd+u9+pqf07SsOueiLkE0OI40HXrP7dRWSU9slMcNaWFxcJDduqC7xqv+IVHwkBPQyWf/Du5z5yG7Xo0guiBwBXRLd6fhXOwi0qYaUGPVRfhRY8EeW8F/fXjg2R2+8AAAAOm5dc3ZHOwH93zXmhnz8eAEXoofVABHE1jgmps3/GDUrs+1WFlfMA7hfEOz1Xea9g3JV+e19TkscGOcdc67HeAAHuyJXQAKzoAzAw1oPTfFBzp5Ew/wKSWEm8AAAAGIqtpShEzwXeaNrlbyng/wI=")!
+        var pmj = Data([0xDC, 0xFE, 0x78, 0x87, 0, 0, 0, 0, 0xFF, 0xFF, 0xDC, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0x17, 0x01, 0x24, 0x24, 0xC4, 0xE0])
+            + Data("PaperMaster Pro".utf8) + Data(repeating: 0, count: 0xBD)
+        for _ in 0..<3 { pmj += Data([0xE4, 0x16, 0, 0, 0x0E, 0, 0, 0, 0, 0] + [UInt8](repeating: 0, count: 8)) + jbg }
+        let jbigImgs = JBIG.images(in: [UInt8](pmj))
+        func blackPixels(_ img: CGImage) -> Int {
+            let ctx = CGContext(data: nil, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: img.width,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
+            let p = ctx.data!.bindMemory(to: UInt8.self, capacity: img.width * img.height)
+            return (0..<(img.width * img.height)).reduce(0) { $0 + (p[$1] < 128 ? 1 : 0) }
+        }
+        guard jbigImgs.count == 3, jbigImgs.allSatisfy({ $0.width == 600 && $0.height == 280 && blackPixels($0) == 56_806 }) else {
+            fail("JBIG: \(jbigImgs.map { "\($0.width)×\($0.height) neri \(blackPixels($0))" })")
+        }
+        let pmjURL = root.appendingPathComponent("IF Variazione punteggio 2005-08.efx")
+        fm.createFile(atPath: pmjURL.path, contents: pmj)
+        found = Converter.find(in: root, recursive: true)
+        guard let iJ = byName("IF Variazione punteggio 2005-08.efx"), found.items[iJ].target == .pdf,
+              found.items[iJ].what.hasPrefix("Scansione PaperMaster"),
+              let jPDF = Converter.prepare(found.items[iJ]), let jDoc = CGPDFDocument(jPDF.0 as CFURL), jDoc.numberOfPages == 1,
+              let jr = jDoc.page(at: 1)?.getBoxRect(.mediaBox), jr.height / jr.width > 1.3, jr.height / jr.width < 1.5 else {
+            fail("PaperMaster JBIG → PDF di 1 pagina: \(found.items.map { "\($0.url.lastPathComponent)=\($0.what)" })")
+        }
+        print("Converti: PaperMaster con strisce JBIG (3 strisce) → PDF di 1 pagina \(Fmt.bytes(jPDF.1))")
+        try? fm.removeItem(at: jPDF.0); try? fm.removeItem(at: pmjURL)
         try? fm.removeItem(at: pmPDF.0)
         try? fm.removeItem(at: pmURL); try? fm.removeItem(at: jpURL)
         found = Converter.find(in: root, recursive: true)

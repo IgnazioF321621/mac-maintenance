@@ -145,7 +145,7 @@ enum Archive {
         var found: [OrgFile] = []
         var subdirs = Set<String>()
         var maxDepth = 0, size: Int64 = 0, count = 0, tooBig = false
-        let recent = Date().addingTimeInterval(-10 * 60)
+        let recent = Date().addingTimeInterval(-Renamer.busySeconds)
         for case let u as URL in en {
             let v = try? u.resourceValues(forKeys: Set(keys))
             let comps = Array(u.standardizedFileURL.pathComponents.dropFirst(base))

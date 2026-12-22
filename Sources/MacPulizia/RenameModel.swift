@@ -17,6 +17,10 @@ final class RenameModel: ObservableObject {
     @Published var cloudOnly: [URL] = []
     @Published var downloadingCloud = false
     var skippedCloud: Int { cloudOnly.count }
+    /// File modificati nell'ultimo minuto, lasciati fuori (1.10.3): si possono includere con «Includi comunque».
+    @Published var recentFiles: [URL] = []
+    /// «Includi comunque» premuto: per questa cartella i file recenti entrano nell'elenco.
+    @Published var includeRecent = false
     @Published var tooMany = false
     @Published var message: String?
     @Published var lastResult: CleanupResult?
@@ -114,6 +118,7 @@ final class RenameModel: ObservableObject {
         zipsSkipped = false
         files = []; folders = []; phase = .idle; lastResult = nil; message = nil; claudeUsed = false
         exported = false; wrongFolder = nil; summary = nil; cloudNote = nil; cloudOnly = []
+        recentFiles = []; includeRecent = false
     }
 
     // MARK: Raccolta
@@ -127,12 +132,12 @@ final class RenameModel: ObservableObject {
         exported = false
         wrongFolder = nil
         if fetchCloud { cloudNote = nil }
-        let rootURL = root, rec = recursive, only = picked
+        let rootURL = root, rec = recursive, only = picked, withRecent = includeRecent
         var isCustom = false
         if case .custom = source { isCustom = true }
         let withRoot = isCustom
         Task.detached(priority: .userInitiated) {
-            let c = Renamer.collect(root: rootURL, recursive: rec, only: only)
+            let c = Renamer.collect(root: rootURL, recursive: rec, only: only, includeRecent: withRecent)
             // Cartelle: solo quando si lavora su una cartella (non su file scelti uno per uno).
             var dirs: [RenFolder] = []
             if only == nil {
@@ -152,6 +157,7 @@ final class RenameModel: ObservableObject {
                 self.files = c.files
                 self.skipped = c.skipped
                 self.cloudOnly = c.cloudOnly
+                self.recentFiles = c.recent
                 self.tooMany = c.tooMany
                 self.refreshNames()
                 self.phase = .ready
@@ -164,6 +170,13 @@ final class RenameModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// «Includi comunque»: rilegge la cartella prendendo anche i file appena modificati.
+    func includeRecentFiles() {
+        guard !busy, !recentFiles.isEmpty else { return }
+        includeRecent = true
+        collect(keeping: lastResult, fetchCloud: false)
     }
 
     /// Una cartella dell'elenco. Regola automatica (1.10): solo l'iniziale maiuscola («Bollette Luce» → «Bollette luce»),
@@ -475,6 +488,7 @@ final class RenameModel: ObservableObject {
         let unknown = lastUnknown
         let cloudLeft = cloudOnly
         let skippedN = skipped
+        let recentLeft = recentFiles
         let dirList = foldersToRename.map { (url: $0.url, newName: $0.newName) }
         guard !list.isEmpty || !dirList.isEmpty else { return }
         phase = .applying
@@ -526,6 +540,10 @@ final class RenameModel: ObservableObject {
                 if !stillCloud.isEmpty {
                     sum.lines.append(.init(icon: "icloud", ok: false, text: "\(stillCloud.count) non rinominati: sono ancora solo su iCloud.",
                                            files: stillCloud.map(\.lastPathComponent)))
+                }
+                if !recentLeft.isEmpty {
+                    sum.lines.append(.init(icon: "clock", ok: false, text: "\(recentLeft.count) lasciati fuori perché modificati nell'ultimo minuto (forse ancora in download o aperti).",
+                                           files: recentLeft.map(\.lastPathComponent)))
                 }
                 if skippedN > 0 {
                     sum.lines.append(.init(icon: "lock", ok: false, text: "\(skippedN) mai toccati: file di sistema, in uso, di programmi o progetti, o di tipo sconosciuto."))

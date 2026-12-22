@@ -64,7 +64,12 @@ enum Renamer {
     // MARK: Raccolta (sola lettura)
 
     struct Collected { var files: [RenFile] = []; var skipped = 0; var cloudOnly: [URL] = []; var tooMany = false
+        /// File modificati nell'ultimo minuto (forse ancora in download o aperti): lasciati fuori, salvo «Includi comunque».
+        var recent: [URL] = []
         var skippedCloud: Int { cloudOnly.count } }
+
+    /// Un file modificato da meno di così si considera ancora in lavorazione (1.10.3: era 10 minuti).
+    static let busySeconds: TimeInterval = 60
 
     /// Le cartelle che non si possono scegliere: troppo ampie o gestite da macOS e dalle app.
     static func refusal(forRoot root: URL) -> String? {
@@ -91,13 +96,13 @@ enum Renamer {
         return items.contains { $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") }
     }
 
-    static func collect(root: URL, recursive: Bool, only: [URL]? = nil) -> Collected {
+    static func collect(root: URL, recursive: Bool, only: [URL]? = nil, includeRecent: Bool = false) -> Collected {
         var out = Collected()
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isAliasFileKey,
                                       .fileSizeKey, .contentModificationDateKey, .creationDateKey,
                                       .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .isHiddenKey]
-        let recent = Date().addingTimeInterval(-10 * 60)
+        let recent = Date().addingTimeInterval(-busySeconds)
         var urls: [URL] = []
         if let only {
             urls = only
@@ -132,7 +137,7 @@ enum Renamer {
             }
             if Safety.isProtected(url) || refusal(forRoot: url.deletingLastPathComponent()) != nil { out.skipped += 1; continue }
             if Safety.isCloudOnly(url, values: v) { out.cloudOnly.append(url); continue }
-            if let m = v?.contentModificationDate, m > recent { out.skipped += 1; continue }
+            if !includeRecent, let m = v?.contentModificationDate, m > recent { out.recent.append(url); continue }
             // File senza estensione (es. «Ginevra - CI Fronte»): il tipo si riconosce dal contenuto
             // e l'estensione giusta si aggiunge rinominando. Se non si riconosce, il file resta com'è.
             var addedExt = ""

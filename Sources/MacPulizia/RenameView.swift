@@ -359,6 +359,27 @@ struct RenameView: View {
                 .padding(10)
                 .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
+            if !ren.recentFiles.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.badge.exclamationmark").font(.title3).foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ren.recentFiles.count == 1 ? "1 file troppo recente" : "\(ren.recentFiles.count) file troppo recenti")
+                            .fontWeight(.semibold)
+                        Text((ren.recentFiles.count == 1 ? "Cambiato meno di un minuto fa, forse ancora in download o aperto: per ora resta fuori. "
+                                                          : "Cambiati meno di un minuto fa, forse ancora in download o aperti: per ora restano fuori. ")
+                             + ren.recentFiles.prefix(3).map { "«\($0.lastPathComponent)»" }.joined(separator: ", ")
+                             + (ren.recentFiles.count > 3 ? "…" : ""))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    }
+                    Spacer()
+                    Button {
+                        ren.includeRecentFiles()
+                    } label: { Label("Includi comunque", systemImage: "plus.circle") }
+                    .disabled(ren.busy)
+                }
+                .padding(10)
+                .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
             if ren.skipped > 0 || ren.tooMany {
                 Text("Saltati: \(ren.skipped) file di sistema, in uso, di programmi o progetti, o di tipo sconosciuto." + (ren.tooMany ? " Ci sono più di \(Renamer.maxFiles) file: scegli una cartella più piccola." : ""))
                     .font(.caption).foregroundStyle(.secondary)
