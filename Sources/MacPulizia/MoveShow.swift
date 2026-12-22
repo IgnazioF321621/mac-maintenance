@@ -41,7 +41,7 @@ final class MoveShow: ObservableObject {
         var lastMini = ""
     }
     struct Item { let url: URL; let name: String; let source: Int; let dest: Int; let mini: String }
-    struct Flight: Identifiable { let id: Int; let url: URL; let name: String; let source: Int; let dest: Int; let icon: NSImage; var landed = false }
+    struct Flight: Identifiable { let id: Int; let url: URL; let name: String; let source: Int; let dest: Int; let icon: NSImage; var start = Date() }
 
     let mode: Mode
     let byClaude: Bool
@@ -163,14 +163,13 @@ final class MoveShow: ObservableObject {
             let start = 0.02 + Double(k) * Self.tick / Double(max(flyCount, 1))
             DispatchQueue.main.asyncAfter(deadline: .now() + start) { [weak self] in
                 guard let self else { return }
+                // Il volo è disegnato fotogramma per fotogramma dall'ora di partenza (vedi FlyingFile):
+                // prima era un'animazione SwiftUI avviata 0,03 s dopo, e con migliaia di file il Mac,
+                // occupato, mostrava partenza e arrivo nello stesso fotogramma: l'icona compariva già arrivata.
+                var f = f
+                f.start = Date()
                 self.flights.append(f)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
-                    guard let self else { return }
-                    withAnimation(.spring(response: Self.flightTime, dampingFraction: 0.82)) {
-                        if let j = self.flights.firstIndex(where: { $0.id == i }) { self.flights[j].landed = true }
-                    }
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03 + Self.flightTime) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.flightTime + 0.03) { [weak self] in
                     guard let self else { return }
                     self.flights.removeAll { $0.id == i }
                     self.land(dest: it.dest, mini: it.mini, count: 1)
@@ -358,8 +357,7 @@ struct MoveShowView: View {
                 .position(l.center)
                 .zIndex(5)
             ForEach(show.flights) { f in
-                FlyingFile(flight: f)
-                    .position(f.landed ? l.dests[min(f.dest, l.dests.count - 1)] : l.center)
+                FlyingFile(flight: f, from: l.center, to: l.dests[min(f.dest, l.dests.count - 1)])
                     .zIndex(10)
             }
         }
@@ -487,9 +485,28 @@ private struct DestTile: View {
     }
 }
 
+/// Un file in volo dal centro alla sua cartella. La posizione si calcola a ogni fotogramma dall'ora di partenza,
+/// così il volo si vede sempre, anche quando il Mac è occupato a spostare migliaia di file.
 private struct FlyingFile: View {
     let flight: MoveShow.Flight
+    let from: CGPoint
+    let to: CGPoint
+
     var body: some View {
+        TimelineView(.animation) { ctx in
+            let t = min(1, max(0, ctx.date.timeIntervalSince(flight.start) / MoveShow.flightTime))
+            let e = 1 - pow(1 - t, 3)                       // parte veloce e rallenta all'arrivo
+            let lift = -50 * sin(Double.pi * t)             // piccolo arco verso l'alto
+            content
+                .scaleEffect(1 - 0.55 * e)
+                .rotationEffect(.degrees(e * Double(flight.id % 2 == 0 ? 12 : -12)))
+                .opacity(t > 0.85 ? max(0.15, 1 - (t - 0.85) / 0.15) : 1)
+                .position(x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e + lift)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var content: some View {
         VStack(spacing: 2) {
             Image(nsImage: flight.icon)
                 .resizable()
@@ -502,8 +519,5 @@ private struct FlyingFile: View {
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .background(Capsule().fill(.regularMaterial))
         }
-        .scaleEffect(flight.landed ? 0.45 : 1.0)
-        .rotationEffect(.degrees(flight.landed ? Double(flight.id % 2 == 0 ? 12 : -12) : 0))
-        .opacity(flight.landed ? 0.2 : 1)
     }
 }
