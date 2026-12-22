@@ -64,6 +64,39 @@ final class RenameModel: ObservableObject {
     var alreadyOK: Int { files.filter { $0.unchanged }.count }
     var busy: Bool { phase == .collecting || phase == .applying || downloadingCloud }
 
+    /// Che cosa sta facendo l'app adesso, da mostrare accanto ai pulsanti grigi (1.10.4). nil = niente.
+    var activity: String? {
+        if downloadingCloud { return nil }   // ha già la sua riga nel passo 1
+        if !progress.isEmpty { return progress }
+        switch phase {
+        case .applying: return "Rinomino i file…"
+        case .collecting: return "Leggo la cartella…"
+        default: return nil
+        }
+    }
+
+    // MARK: Proposta già pronta (1.10.4)
+
+    /// Copia di riserva dei nomi di Claude, fatta quando si esporta di nuovo (prima venivano cancellati).
+    nonisolated static var previousProposalURL: URL { ChatHandoff.folder.appendingPathComponent("proposta-rinomina-precedente.json") }
+    /// Chiede conferma prima di esportare di nuovo quando ci sono nomi di Claude non ancora caricati.
+    @Published var confirmReexport = false
+    var previousProposalExists: Bool { FileManager.default.fileExists(atPath: Self.previousProposalURL.path) }
+
+    /// «Chiedi a Claude»: se ci sono già nomi pronti non caricati, prima chiede.
+    func askClaude() {
+        if proposalExists && !claudeUsed { confirmReexport = true } else { exportForChat() }
+    }
+
+    /// Rimette i nomi di Claude messi da parte e li carica.
+    func importPrevious() {
+        let fm = FileManager.default
+        guard previousProposalExists else { return }
+        try? fm.removeItem(at: Self.proposalURL)
+        try? fm.moveItem(at: Self.previousProposalURL, to: Self.proposalURL)
+        importFromChat()
+    }
+
     // MARK: Passi come in Organizza (1.10)
 
     /// «Chiedi a Claude» premuto: ora si mostra la frase da copiare in chat.
@@ -124,7 +157,12 @@ final class RenameModel: ObservableObject {
     // MARK: Raccolta
 
     func collect(keeping result: CleanupResult? = nil, fetchCloud: Bool = true) {
-        if let r = Renamer.refusal(forRoot: root), picked == nil { message = r; return }
+        if let r = Renamer.refusal(forRoot: root), picked == nil {
+            message = r
+            // Mai lasciare l'app «occupata» per sempre (pulsanti grigi, icona che pulsa): 1.10.4.
+            if phase == .collecting || phase == .applying { phase = files.isEmpty ? .idle : .ready }
+            return
+        }
         phase = .collecting
         message = nil
         lastResult = result
@@ -404,7 +442,12 @@ final class RenameModel: ObservableObject {
                 let enc = JSONEncoder()
                 enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
                 try enc.encode(inv).write(to: Self.inventoryURL, options: .atomic)
-                try? FileManager.default.removeItem(at: Self.proposalURL)
+                // I nomi di Claude già pronti non si cancellano più: vanno da parte (si recuperano con «Recupera»).
+                let fm = FileManager.default
+                if fm.fileExists(atPath: Self.proposalURL.path) {
+                    try? fm.removeItem(at: Self.previousProposalURL)
+                    try? fm.moveItem(at: Self.proposalURL, to: Self.previousProposalURL)
+                }
             } catch { err = error.localizedDescription }
             await MainActor.run { [weak self] in
                 guard let self else { return }
@@ -417,7 +460,9 @@ final class RenameModel: ObservableObject {
 
     func importFromChat() {
         guard let data = try? Data(contentsOf: Self.proposalURL) else {
-            message = "Non trovo ancora i nomi di Claude (proposta-rinomina.json in PuliziaMac/organizza)."; return
+            message = "Non trovo ancora i nomi di Claude (proposta-rinomina.json in PuliziaMac/organizza)."
+                + (previousProposalExists ? " Ci sono però i nomi che Claude aveva preparato prima: puoi recuperarli con «Recupera i nomi precedenti»." : "")
+            return
         }
         guard let p = try? JSONDecoder().decode(Proposal.self, from: data) else {
             message = "Il file di Claude non è nel formato giusto: chiedigli di riscriverlo."; return
@@ -492,6 +537,8 @@ final class RenameModel: ObservableObject {
         let dirList = foldersToRename.map { (url: $0.url, newName: $0.newName) }
         guard !list.isEmpty || !dirList.isEmpty else { return }
         phase = .applying
+        // Subito una scritta: con molti file (o in iCloud) la rinomina può durare, e senza sembrava bloccata.
+        progress = "Rinomino \(list.count) file" + (dirList.isEmpty ? "" : " e \(dirList.count) cartelle") + "…"
         let opID = UUID()
         let oldRoot = root
         Task.detached(priority: .userInitiated) {
@@ -509,8 +556,8 @@ final class RenameModel: ObservableObject {
             let result = both
             await MainActor.run { [weak self] in
                 app.log.append(contentsOf: fileResult.moved)
-                CleanupLog.save(app.log)
-                app.appendFolderRenames(dirResult.moved)
+                // Un solo salvataggio del registro (con migliaia di righe ogni salvataggio pesa).
+                if dirResult.moved.isEmpty { CleanupLog.save(app.log) } else { app.appendFolderRenames(dirResult.moved) }
                 guard let self else { return }
                 // La cartella scelta ha cambiato nome: si continua a lavorare su quella nuova.
                 if let e = dirResult.moved.first(where: { $0.originalPath == oldRoot.path }) {

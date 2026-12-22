@@ -287,40 +287,65 @@ final class AppModel: ObservableObject {
 
     // MARK: Ripristino
 
+    // `log` è pubblicato: cambiarne una riga alla volta copia tutto il registro (decine di migliaia di righe)
+    // e avvisa l'interfaccia a ogni modifica. Con 1.600 file e qualche cartella rinominata l'app restava
+    // ferma con la rotellina (Ignazio, 2026-12-22). Ora si lavora su una copia e si salva una volta sola.
+
     @discardableResult
     func restore(_ entryID: UUID) -> String? {
-        guard let i = log.firstIndex(where: { $0.id == entryID }), !log[i].restored else { return nil }
-        if let error = Cleaner.restore(log[i]) { return "\(log[i].name): \(error)" }
-        log[i].restored = true
+        var l = log
+        let err = Self.restore(entryID, in: &l)
+        if err == nil { log = l; CleanupLog.save(l) }
+        return err
+    }
+
+    private static func restore(_ entryID: UUID, in l: inout [LogEntry]) -> String? {
+        guard let i = l.firstIndex(where: { $0.id == entryID }), !l[i].restored else { return nil }
+        if let error = Cleaner.restore(l[i]) { return "\(l[i].name): \(error)" }
+        l[i].restored = true
         // Cartella rinominata e rimessa com'era: i file dentro tornano sotto il nome di prima anche nel registro.
-        if log[i].category == "Rinomina cartella" { relocateLog(from: log[i].trashPath, to: log[i].originalPath, except: log[i].id) }
-        CleanupLog.save(log)
+        if l[i].category == "Rinomina cartella" { relocate(&l, from: l[i].trashPath, to: l[i].originalPath, except: l[i].id) }
         return nil
     }
 
     /// Una cartella ha cambiato nome o posto: le righe del registro con file lì dentro seguono il nuovo percorso,
     /// così «Ripristina» continua a trovarli. Tocca solo il registro, non i file.
     func relocateLog(from old: String, to new: String, except: UUID? = nil) {
+        var l = log
+        Self.relocate(&l, from: old, to: new, except: except)
+        log = l
+        CleanupLog.save(l)
+    }
+
+    private static func relocate(_ l: inout [LogEntry], from old: String, to new: String, except: UUID? = nil) {
         guard old != new else { return }
         func swap(_ p: String) -> String { p.hasPrefix(old + "/") ? new + p.dropFirst(old.count) : p }
-        for i in log.indices where !log[i].restored && log[i].id != except {
-            log[i].originalPath = swap(log[i].originalPath)
-            log[i].trashPath = swap(log[i].trashPath)
-            log[i].replacementPath = log[i].replacementPath.map(swap)
+        for i in l.indices where !l[i].restored && l[i].id != except {
+            l[i].originalPath = swap(l[i].originalPath)
+            l[i].trashPath = swap(l[i].trashPath)
+            l[i].replacementPath = l[i].replacementPath.map(swap)
         }
-        CleanupLog.save(log)
     }
 
     /// Registra le cartelle rinominate una alla volta, aggiornando le righe precedenti.
     func appendFolderRenames(_ entries: [LogEntry]) {
+        guard !entries.isEmpty else { return }
+        var l = log
         for e in entries {
-            relocateLog(from: e.originalPath, to: e.trashPath)
-            log.append(e)
+            Self.relocate(&l, from: e.originalPath, to: e.trashPath)
+            l.append(e)
         }
-        CleanupLog.save(log)
+        log = l
+        CleanupLog.save(l)
     }
 
     func restoreOperation(_ opID: UUID) -> [String] {
-        log.filter { $0.operationID == opID && !$0.restored }.compactMap { restore($0.id) }
+        var l = log
+        // Dalla più recente alla più vecchia, come prima (ordine del registro).
+        let ids = l.filter { $0.operationID == opID && !$0.restored }.map(\.id)
+        let errors = ids.compactMap { Self.restore($0, in: &l) }
+        log = l
+        CleanupLog.save(l)
+        return errors
     }
 }

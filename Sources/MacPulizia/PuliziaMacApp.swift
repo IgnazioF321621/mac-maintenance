@@ -251,7 +251,7 @@ enum SelfTest {
         let cases = ["Bollette Luce": "Bollette luce", "BOLLETTE LUCE": "Bollette luce", "3. BUSINESS": "3. BUSINESS",
                      "FIN": "FIN", "eSpring prodotti": "eSpring prodotti", "FATTURE INPS": "Fatture INPS", "2008": "2008",
                      "SPEECH": "Speech", "Corsi SPEECH": "Corsi speech", "Isabella Sammito": "Isabella Sammito",
-                     "FOTO ISABELLA SAMMITO": "Foto Isabella Sammito"]
+                     "FOTO ISABELLA SAMMITO": "Foto Isabella Sammito", "5° GIF DI MUSCOLAZIONE": "5° GIF di muscolazione"]
         for (a, b) in cases where Organizer.sentenceCase(a) != b { fail("\(a) → \(Organizer.sentenceCase(a)), atteso \(b)") }
         if Organizer.sentenceCase("Mario Rossi", keep: ["Mario", "Rossi"]) != "Mario Rossi" { fail("nomi propri") }
         // Rinomina: gli enti dei file nella cartella (es. «[Brian Tracy] …») restano maiuscoli anche se il dizionario li conosce.
@@ -278,6 +278,26 @@ enum SelfTest {
             fail("file recente: fuori \(without.recent.count), elenco \(without.files.count) / \(with.files.count)")
         }
         try? fm.removeItem(at: fresh)
+        // 1.10.4: registro grande + cartelle rinominate non deve bloccare l'app (prima: rotellina, ⌘Q inutile).
+        MainActor.assumeIsolated {
+            let saved = try? Data(contentsOf: CleanupLog.fileURL)
+            let m = AppModel()
+            let opBig = UUID()
+            m.log = (0..<20_000).map { k in
+                LogEntry(operationID: opBig, date: Date(), originalPath: "/tmp/nn/Corso/sub\(k % 3)/f\(k).gif",
+                         trashPath: "/tmp/nn/Corso/sub\(k % 3)/g\(k).gif", size: 10, category: "Rinomina")
+            }
+            let start = Date()
+            m.appendFolderRenames((0..<3).map { k in
+                LogEntry(operationID: opBig, date: Date(), originalPath: "/tmp/nn/Corso/sub\(k)", trashPath: "/tmp/nn/Corso/Sub \(k)",
+                         size: 0, category: "Rinomina cartella")
+            })
+            let took = Date().timeIntervalSince(start)
+            if saved != nil { try? saved!.write(to: CleanupLog.fileURL) } else { try? fm.removeItem(at: CleanupLog.fileURL) }
+            if took > 5 { fail("registro con 20.000 righe e 3 cartelle rinominate: \(String(format: "%.1f", took)) s") }
+            if m.log[1].trashPath != "/tmp/nn/Corso/Sub 1/g1.gif" { fail("registro non aggiornato: \(m.log[1].trashPath)") }
+            print("Registro grande con cartelle rinominate: \(String(format: "%.2f", took)) s")
+        }
         // Due cartelle «Pagamenti»: la proposta dice quale.
         let base = Safety.home.appendingPathComponent("Documents/doppia-test", isDirectory: true)
         let one = base.appendingPathComponent("A/Pagamenti"), two = base.appendingPathComponent("B/Pagamenti")
@@ -883,6 +903,45 @@ enum SelfTest {
         let movedContent = try? String(contentsOf: swapDir.appendingPathComponent(sw.files[0].newName), encoding: .utf8)
         if movedContent != (sw.files[0].name == "a.txt" ? "A" : "B") { fail("scambio: contenuto sbagliato") }
         try? fm.removeItem(at: swapDir)
+        // 1.10.4: come «Corso esercizi» (≈1.700 file in 3 cartelle, cartelle rinominate): deve finire in fretta.
+        let corso = root.appendingPathComponent("Corso esercizi", isDirectory: true)
+        for k in 0..<1_700 {
+            let d = corso.appendingPathComponent("ESERCIZI \(k % 3)", isDirectory: true)
+            if k < 3 { try? fm.createDirectory(at: d, withIntermediateDirectories: true) }
+            let f = d.appendingPathComponent("esercizio \(k).gif")
+            fm.createFile(atPath: f.path, contents: Data("GIF89a\(k)".utf8))
+            try? fm.setAttributes([.modificationDate: old, .creationDate: old], ofItemAtPath: f.path)
+        }
+        let t0 = Date()
+        var big = Renamer.collect(root: corso, recursive: true)
+        let tCollect = Date().timeIntervalSince(t0)
+        if big.files.count != 1_700 { fail("Corso esercizi: raccolti \(big.files.count) file su 1.700") }
+        for i in big.files.indices { big.files[i].newName = "[IF] Esercizio \(i + 1).gif" }
+        let t1 = Date()
+        let bigR = Renamer.apply(big.files, operationID: UUID()) { _, _ in }
+        let tApply = Date().timeIntervalSince(t1)
+        if bigR.moved.count != 1_700 { fail("Corso esercizi: rinominati \(bigR.moved.count) su 1.700") }
+        let dirs = (0..<3).map { (url: corso.appendingPathComponent("ESERCIZI \($0)", isDirectory: true), newName: "Esercizi \($0)") }
+        let t2 = Date()
+        let dirR = Renamer.applyFolders(dirs, operationID: UUID())
+        let tDirs = Date().timeIntervalSince(t2)
+        let t3 = Date()
+        if dirR.moved.count != 3 { fail("Corso esercizi: cartelle rinominate \(dirR.moved.count) su 3") }
+        MainActor.assumeIsolated {
+            let saved = try? Data(contentsOf: CleanupLog.fileURL)
+            let m = AppModel()
+            m.log.append(contentsOf: bigR.moved)
+            m.appendFolderRenames(dirR.moved)
+            if saved != nil { try? saved!.write(to: CleanupLog.fileURL) } else { try? fm.removeItem(at: CleanupLog.fileURL) }
+            if let e = m.log.first(where: { $0.category == "Rinomina" }), !fm.fileExists(atPath: e.trashPath) {
+                fail("registro non segue le cartelle rinominate: \(e.trashPath)")
+            }
+        }
+        let tLog = Date().timeIntervalSince(t3)
+        let tBig = Date().timeIntervalSince(t0)
+        print("Corso esercizi (1.700 file, 3 cartelle): \(String(format: "%.1f", tBig)) s — lettura \(String(format: "%.1f", tCollect)), rinomina \(String(format: "%.1f", tApply)), cartelle \(String(format: "%.1f", tDirs)), registro \(String(format: "%.1f", tLog))")
+        if tBig > 60 { fail("Corso esercizi troppo lento: \(Int(tBig)) s") }
+        try? fm.removeItem(at: corso)
         // «X» accanto a «X 2» (vecchia numerazione): il primo diventa «X 1», il secondo resta.
         let pairDir = root.appendingPathComponent("coppia", isDirectory: true)
         try? fm.createDirectory(at: pairDir, withIntermediateDirectories: true)
