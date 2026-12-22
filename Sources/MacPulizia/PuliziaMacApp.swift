@@ -914,12 +914,18 @@ enum SelfTest {
         }
         let t0 = Date()
         var big = Renamer.collect(root: corso, recursive: true)
+        let tCollect = Date().timeIntervalSince(t0)
         if big.files.count != 1_700 { fail("Corso esercizi: raccolti \(big.files.count) file su 1.700") }
         for i in big.files.indices { big.files[i].newName = "[IF] Esercizio \(i + 1).gif" }
+        let t1 = Date()
         let bigR = Renamer.apply(big.files, operationID: UUID()) { _, _ in }
+        let tApply = Date().timeIntervalSince(t1)
         if bigR.moved.count != 1_700 { fail("Corso esercizi: rinominati \(bigR.moved.count) su 1.700") }
         let dirs = (0..<3).map { (url: corso.appendingPathComponent("ESERCIZI \($0)", isDirectory: true), newName: "Esercizi \($0)") }
+        let t2 = Date()
         let dirR = Renamer.applyFolders(dirs, operationID: UUID())
+        let tDirs = Date().timeIntervalSince(t2)
+        let t3 = Date()
         if dirR.moved.count != 3 { fail("Corso esercizi: cartelle rinominate \(dirR.moved.count) su 3") }
         MainActor.assumeIsolated {
             let saved = try? Data(contentsOf: CleanupLog.fileURL)
@@ -931,8 +937,9 @@ enum SelfTest {
                 fail("registro non segue le cartelle rinominate: \(e.trashPath)")
             }
         }
+        let tLog = Date().timeIntervalSince(t3)
         let tBig = Date().timeIntervalSince(t0)
-        print("Corso esercizi (1.700 file, 3 cartelle): \(String(format: "%.1f", tBig)) s")
+        print("Corso esercizi (1.700 file, 3 cartelle): \(String(format: "%.1f", tBig)) s — lettura \(String(format: "%.1f", tCollect)), rinomina \(String(format: "%.1f", tApply)), cartelle \(String(format: "%.1f", tDirs)), registro \(String(format: "%.1f", tLog))")
         if tBig > 60 { fail("Corso esercizi troppo lento: \(Int(tBig)) s") }
         try? fm.removeItem(at: corso)
         // «X» accanto a «X 2» (vecchia numerazione): il primo diventa «X 1», il secondo resta.
