@@ -104,7 +104,7 @@ enum Converter {
         }
         // Fax eFax (.efx): intestazione chiusa seguita da normali JPEG (pagine intere o strisce).
         if let pages = efxPages(u), !pages.isEmpty {
-            let single = pages.count == 1 && pages[0].count == 1
+            let single = pages.count == 1 && pages[0].count == 1 && !pages[0][0].data.isEmpty   // un solo JPEG
             let kind = isPaperMaster(firstBytes(u, 64)) ? "Scansione PaperMaster" : "Fax eFax"
             return Item(id: id, url: u, size: size, what: kind + (pages.count > 1 ? ", \(pages.count) pagine" : ""),
                         target: single ? .jpeg : .pdf)
@@ -172,7 +172,7 @@ enum Converter {
             return (dst, item.size, .pdf)
         }
         if let pages = efxPages(item.url), !pages.isEmpty {
-            if pages.count == 1 && pages[0].count == 1 {
+            if pages.count == 1 && pages[0].count == 1 && !pages[0][0].data.isEmpty {
                 // Una pagina in un solo JPEG: lo si tiene così com'è (nessuna perdita di qualità).
                 let dst = base.appendingPathExtension("jpg")
                 guard (try? pages[0][0].data.write(to: dst)) != nil else { return nil }
@@ -288,7 +288,7 @@ enum Converter {
         return pages.isEmpty ? nil : pages
     }
 
-    struct Strip { let data: Data; let img: CGImage; let w: Double; let h: Double }   // misure in punti
+    struct Strip { let data: Data; let img: CGImage; let w: Double; let h: Double }   // misure in punti; data vuoto = non JPEG (JBIG)
 
     static func strip(_ d: Data) -> Strip? {
         guard let provider = CGDataProvider(data: d as CFData),
@@ -304,9 +304,12 @@ enum Converter {
     /// Le pagine del fax: eFax spesso salva una pagina come tante strisce JPEG una sotto l'altra.
     /// Le strisce larghe uguali si impilano finché la pagina arriva a misura A4 (altezza ≈ 1,41 × larghezza).
     static func efxPages(_ u: URL) -> [[Strip]]? {
-        guard let datas = efxStrips(u) else { return nil }
+        let strips: [Strip]
+        if let datas = efxStrips(u) { strips = datas.compactMap(strip) }
+        else if let j = jbigStrips(u) { strips = j }
+        else { return nil }
         var pages: [[Strip]] = [], cur: [Strip] = [], curH = 0.0
-        for st in datas.compactMap(strip) {
+        for st in strips {
             if let first = cur.first {
                 let W = first.w
                 let full = st.h / st.w >= 0.9                      // già una pagina intera
@@ -318,6 +321,16 @@ enum Converter {
         }
         if !cur.isEmpty { pages.append(cur) }
         return pages.isEmpty ? nil : pages
+    }
+
+    /// Scansioni PaperMaster senza JPEG: le strisce sono in JBIG, il formato in bianco e nero dei fax
+    /// (es. «IF Variazione punteggio 2005-08.efx»). Le strisce non hanno risoluzione: la pagina si porta ad A4.
+    static func jbigStrips(_ u: URL) -> [Strip]? {
+        guard isFaxContainer(firstBytes(u, 64)), fileSize(u) < 50_000_000,
+              let data = try? Data(contentsOf: u, options: .mappedIfSafe) else { return nil }
+        let imgs = JBIG.images(in: [UInt8](data))
+        guard !imgs.isEmpty else { return nil }
+        return imgs.map { Strip(data: Data(), img: $0, w: Double($0.width), h: Double($0.height)) }
     }
 
     /// Una pagina ricomposta come immagine (per l'OCR).
