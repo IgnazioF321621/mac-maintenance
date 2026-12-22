@@ -31,6 +31,13 @@ struct RenameView: View {
             }
             if ready { preview }
         }
+        .alert("Claude ha già preparato i nomi", isPresented: $ren.confirmReexport) {
+            Button("Carica quelli pronti") { ren.importFromChat() }
+            Button("Chiedi di nuovo") { ren.exportForChat() }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Non li hai ancora caricati. Se chiedi di nuovo, quelli pronti vengono messi da parte e li puoi recuperare.")
+        }
         .alert("Rinominare \(countText)?", isPresented: $ren.showConfirm) {
             Button("Annulla", role: .cancel) {}
             Button("Rinomina") { ren.apply(into: model) }
@@ -123,7 +130,7 @@ struct RenameView: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 Button {
-                    ren.exportForChat()
+                    ren.askClaude()
                 } label: {
                     Label("Chiedi a Claude", systemImage: "bubble.left.and.text.bubble.right")
                 }
@@ -140,10 +147,15 @@ struct RenameView: View {
                 }
             }
         }
-        if !ren.progress.isEmpty && !ren.downloadingCloud {
+        if !ren.exported && !ren.claudeUsed && ren.wrongFolder == nil && !ren.proposalExists && ren.previousProposalExists {
+            Button("Recupera i nomi precedenti di Claude") { ren.importPrevious() }
+                .buttonStyle(.link).font(.caption).disabled(working)
+                .help("I nomi che Claude aveva preparato prima dell'ultimo «Chiedi a Claude»")
+        }
+        if let a = ren.activity, ren.phase != .applying {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(ren.progress).font(.caption).foregroundStyle(.secondary)
+                Text(a).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -164,6 +176,12 @@ struct RenameView: View {
             .buttonStyle(.borderedProminent)
             .tint(Self.teal)
             .disabled(ren.busy || !ren.progress.isEmpty)
+        }
+        if ren.phase == .applying, let a = ren.activity {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(a).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

@@ -370,6 +370,7 @@ enum Organizer {
             // le altre («SPEECH», «BOLLETTE») prendono solo l'iniziale maiuscola (Ignazio, 2026-12-20).
             // Iniziale puntata di un nome («Wayne W. Dyer»): resta com'è, e il cognome che segue anche.
             if letters.count == 1 && allUpper { afterName = true; continue }
+            if smallWords.contains(String(letters).lowercased()) { words[i] = first ? cap(w) : w.lowercased(); continue }
             if allUpper && (letters.count <= 3 || knownAcronyms.contains(String(letters))) { continue }
             let folded = OrgRules.fold(String(letters))
             // Nome di persona («Isabella») e il cognome subito dopo («Sammito»): iniziale maiuscola.
@@ -393,6 +394,10 @@ enum Organizer {
     static let knownAcronyms: Set<String> = ["INPS", "INAIL", "CONI", "BAPR", "ACSI", "UISP", "IRPEF", "TARI", "TASI", "IMU",
                                              "ENEL", "SIAE", "CAAF", "ASL", "ASD", "SSD", "CUD", "UNILAV", "ISEE", "IBAN",
                                              "BNL", "BPER", "UBI", "ING", "TIM", "RAI", "SKY", "FIN", "CSEN", "AICS"]
+
+    /// Articoli e preposizioni: in maiuscolo non sono sigle («5° GIF DI MUSCOLAZIONE» → «5° GIF di muscolazione»).
+    static let smallWords: Set<String> = ["di", "da", "del", "dei", "dal", "e", "ed", "il", "la", "lo", "le", "gli", "i", "un",
+                                          "in", "con", "per", "su", "tra", "fra", "a", "al", "ai", "o", "nel", "sul", "ad"]
 
     /// Nomi di persona comuni: con il cognome che li segue tengono l'iniziale maiuscola.
     static let firstNames: Set<String> = Set("""

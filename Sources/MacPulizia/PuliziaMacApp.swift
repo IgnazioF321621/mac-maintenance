@@ -251,7 +251,7 @@ enum SelfTest {
         let cases = ["Bollette Luce": "Bollette luce", "BOLLETTE LUCE": "Bollette luce", "3. BUSINESS": "3. BUSINESS",
                      "FIN": "FIN", "eSpring prodotti": "eSpring prodotti", "FATTURE INPS": "Fatture INPS", "2008": "2008",
                      "SPEECH": "Speech", "Corsi SPEECH": "Corsi speech", "Isabella Sammito": "Isabella Sammito",
-                     "FOTO ISABELLA SAMMITO": "Foto Isabella Sammito"]
+                     "FOTO ISABELLA SAMMITO": "Foto Isabella Sammito", "5° GIF DI MUSCOLAZIONE": "5° GIF di muscolazione"]
         for (a, b) in cases where Organizer.sentenceCase(a) != b { fail("\(a) → \(Organizer.sentenceCase(a)), atteso \(b)") }
         if Organizer.sentenceCase("Mario Rossi", keep: ["Mario", "Rossi"]) != "Mario Rossi" { fail("nomi propri") }
         // Rinomina: gli enti dei file nella cartella (es. «[Brian Tracy] …») restano maiuscoli anche se il dizionario li conosce.
