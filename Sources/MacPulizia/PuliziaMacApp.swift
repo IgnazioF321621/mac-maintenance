@@ -278,6 +278,26 @@ enum SelfTest {
             fail("file recente: fuori \(without.recent.count), elenco \(without.files.count) / \(with.files.count)")
         }
         try? fm.removeItem(at: fresh)
+        // 1.10.4: registro grande + cartelle rinominate non deve bloccare l'app (prima: rotellina, ⌘Q inutile).
+        MainActor.assumeIsolated {
+            let saved = try? Data(contentsOf: CleanupLog.fileURL)
+            let m = AppModel()
+            let opBig = UUID()
+            m.log = (0..<20_000).map { k in
+                LogEntry(operationID: opBig, date: Date(), originalPath: "/tmp/nn/Corso/sub\(k % 3)/f\(k).gif",
+                         trashPath: "/tmp/nn/Corso/sub\(k % 3)/g\(k).gif", size: 10, category: "Rinomina")
+            }
+            let start = Date()
+            m.appendFolderRenames((0..<3).map { k in
+                LogEntry(operationID: opBig, date: Date(), originalPath: "/tmp/nn/Corso/sub\(k)", trashPath: "/tmp/nn/Corso/Sub \(k)",
+                         size: 0, category: "Rinomina cartella")
+            })
+            let took = Date().timeIntervalSince(start)
+            if saved != nil { try? saved!.write(to: CleanupLog.fileURL) } else { try? fm.removeItem(at: CleanupLog.fileURL) }
+            if took > 5 { fail("registro con 20.000 righe e 3 cartelle rinominate: \(String(format: "%.1f", took)) s") }
+            if m.log[1].trashPath != "/tmp/nn/Corso/Sub 1/g1.gif" { fail("registro non aggiornato: \(m.log[1].trashPath)") }
+            print("Registro grande con cartelle rinominate: \(String(format: "%.2f", took)) s")
+        }
         // Due cartelle «Pagamenti»: la proposta dice quale.
         let base = Safety.home.appendingPathComponent("Documents/doppia-test", isDirectory: true)
         let one = base.appendingPathComponent("A/Pagamenti"), two = base.appendingPathComponent("B/Pagamenti")

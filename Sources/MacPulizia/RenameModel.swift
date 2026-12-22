@@ -556,8 +556,8 @@ final class RenameModel: ObservableObject {
             let result = both
             await MainActor.run { [weak self] in
                 app.log.append(contentsOf: fileResult.moved)
-                CleanupLog.save(app.log)
-                app.appendFolderRenames(dirResult.moved)
+                // Un solo salvataggio del registro (con migliaia di righe ogni salvataggio pesa).
+                if dirResult.moved.isEmpty { CleanupLog.save(app.log) } else { app.appendFolderRenames(dirResult.moved) }
                 guard let self else { return }
                 // La cartella scelta ha cambiato nome: si continua a lavorare su quella nuova.
                 if let e = dirResult.moved.first(where: { $0.originalPath == oldRoot.path }) {
