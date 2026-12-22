@@ -945,7 +945,7 @@ final class OrganizerModel: ObservableObject {
                     sum.lines.append(.init(icon: "clock", ok: false, text: "\(skippedAtStart.recent) lasciati dove sono perché arrivati negli ultimi \(self.recentDays) giorni."))
                 }
                 if skippedAtStart.other > 0 {
-                    sum.lines.append(.init(icon: "lock", ok: false, text: "\(skippedAtStart.other) mai toccati: file di sistema, di programmi o progetti, o modificati negli ultimi 10 minuti (forse aperti)."))
+                    sum.lines.append(.init(icon: "lock", ok: false, text: "\(skippedAtStart.other) mai toccati: file di sistema, di programmi o progetti, o modificati nell'ultimo minuto (forse ancora in download o aperti)."))
                 }
                 if !unknown.isEmpty {
                     sum.lines.append(.init(icon: "questionmark.circle", ok: false,

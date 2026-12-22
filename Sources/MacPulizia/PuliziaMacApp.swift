@@ -268,6 +268,16 @@ enum SelfTest {
                    LogEntry(operationID: op, date: Date(), originalPath: "/c", trashPath: "/t/c", size: 3000, category: "Compressione",
                             replacementPath: "/c2", newSize: 1000)]
         if SpaceSaved.total(log) != 3000 { fail("spazio recuperato \(SpaceSaved.total(log))") }
+        // 1.10.3: un file appena arrivato resta fuori da Rinomina, ma si vede e si può includere.
+        let fresh = Safety.home.appendingPathComponent("Documents/recente-test", isDirectory: true)
+        try? fm.createDirectory(at: fresh, withIntermediateDirectories: true)
+        fm.createFile(atPath: fresh.appendingPathComponent("fattura lifegate.pdf").path, contents: Data("%PDF-1.4".utf8))
+        let without = Renamer.collect(root: fresh, recursive: false)
+        let with = Renamer.collect(root: fresh, recursive: false, includeRecent: true)
+        if without.recent.count != 1 || !without.files.isEmpty || with.files.count != 1 {
+            fail("file recente: fuori \(without.recent.count), elenco \(without.files.count) / \(with.files.count)")
+        }
+        try? fm.removeItem(at: fresh)
         // Due cartelle «Pagamenti»: la proposta dice quale.
         let base = Safety.home.appendingPathComponent("Documents/doppia-test", isDirectory: true)
         let one = base.appendingPathComponent("A/Pagamenti"), two = base.appendingPathComponent("B/Pagamenti")
@@ -574,7 +584,7 @@ enum SelfTest {
         fm.createFile(atPath: pmURL.path, contents: pm)
         let jpURL = root.appendingPathComponent("02_Iscrizione_03.11")
         fm.createFile(atPath: jpURL.path, contents: page)
-        // File «vecchi»: quelli modificati da meno di 10 minuti Rinomina li salta (potrebbero essere in uso).
+        // File «vecchi»: quelli modificati nell'ultimo minuto Rinomina li lascia fuori (potrebbero essere in uso).
         for u in [pmURL, jpURL] { try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400)], ofItemAtPath: u.path) }
         guard Renamer.realExt(pmURL) == "", Renamer.stem(pmURL) == "01_Noleggio Cappello_21.02",
               Renamer.realExt(URL(fileURLWithPath: "/a/b.PDF")) == "pdf", Renamer.realExt(URL(fileURLWithPath: "/a/b.7z")) == "7z",

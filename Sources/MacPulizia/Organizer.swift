@@ -131,7 +131,7 @@ enum Organizer {
         let keys = fileKeys
         let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
                                                                    options: [.skipsHiddenFiles])) ?? []
-        let recent = Date().addingTimeInterval(-10 * 60)
+        let recent = Date().addingTimeInterval(-Renamer.busySeconds)
         var nextID = 0
         for url in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             let v = try? url.resourceValues(forKeys: Set(keys))
@@ -169,7 +169,7 @@ enum Organizer {
         var out = Collected()
         let fm = FileManager.default
         let keys = fileKeys
-        let recent = Date().addingTimeInterval(-10 * 60)
+        let recent = Date().addingTimeInterval(-Renamer.busySeconds)
         let rootPath = root.standardizedFileURL.path
         var queue = [root]
         var nextID = 0
