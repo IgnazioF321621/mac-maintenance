@@ -189,12 +189,15 @@ enum Renamer {
         (#"(?<!\d)((?:19|20)\d{2})[-_.](0[1-9]|1[0-2])()(?![\d-])"#, [1, 2, 3]),
     ]
 
+    private static let dateRegexes: [(NSRegularExpression, [Int])] = datePatterns.compactMap { p, o in
+        (try? NSRegularExpression(pattern: p)).map { ($0, o) }
+    }
+
     /// Trova una data nel nome e la toglie. Toglie anche l'ora che spesso la segue (es. «alle 10.32.15»).
     static func parse(stem: String) -> (date: Date?, rest: String, after: String) {
         let ns = stem as NSString
-        for (pattern, order) in datePatterns {
-            guard let re = try? NSRegularExpression(pattern: pattern),
-                  let m = re.firstMatch(in: stem, range: NSRange(location: 0, length: ns.length)) else { continue }
+        for (re, order) in dateRegexes {
+            guard let m = re.firstMatch(in: stem, range: NSRange(location: 0, length: ns.length)) else { continue }
             var y = Int(ns.substring(with: m.range(at: order[0]))) ?? 0
             let mo = Int(ns.substring(with: m.range(at: order[1]))) ?? 0
             let d = Int(ns.substring(with: m.range(at: order[2]))) ?? 1
@@ -204,7 +207,7 @@ enum Renamer {
                   let date = Calendar.current.date(from: DateComponents(year: y, month: mo, day: d)),
                   Calendar.current.component(.day, from: date) == d else { continue }
             // Nomi già nel formato «… AAAA-MM parola»: la parola dopo la data resta dopo la data.
-            if pattern == datePatterns.last?.0 {
+            if re === dateRegexes.last?.0 {
                 let before = ns.substring(to: m.range.location)
                 let after = ns.substring(from: m.range.location + m.range.length).trimmingCharacters(in: .whitespaces)
                 return (date, before, after)
@@ -380,13 +383,18 @@ enum Renamer {
     static func findEnte(in text: String) -> String? {
         guard !text.isEmpty else { return nil }
         let t = text.replacingOccurrences(of: "_", with: " ")
-        for e in knownEntities {
-            let pattern = "(?<![\\p{L}\\d])" + NSRegularExpression.escapedPattern(for: e) + "(?![\\p{L}\\d])"
-            // Le sigle corte (TIM, ACI, ASL…) solo se scritte in maiuscolo, per non confonderle con parole comuni.
-            let opts: String.CompareOptions = e.count <= 3 && e == e.uppercased() ? [.regularExpression] : [.regularExpression, .caseInsensitive]
-            if t.range(of: pattern, options: opts) != nil { return e }
-        }
+        let range = NSRange(location: 0, length: (t as NSString).length)
+        for (e, re) in enteRegexes where re.firstMatch(in: t, range: range) != nil { return e }
         return nil
+    }
+
+    /// Le espressioni degli enti, preparate una volta sola (1.10.4): ricompilarle per ogni file
+    /// faceva durare minuti la lettura di una cartella con 1.700 file.
+    private static let enteRegexes: [(String, NSRegularExpression)] = knownEntities.compactMap { e in
+        let pattern = "(?<![\\p{L}\\d])" + NSRegularExpression.escapedPattern(for: e) + "(?![\\p{L}\\d])"
+        // Le sigle corte (TIM, ACI, ASL…) solo se scritte in maiuscolo, per non confonderle con parole comuni.
+        let opts: NSRegularExpression.Options = e.count <= 3 && e == e.uppercased() ? [] : [.caseInsensitive]
+        return (try? NSRegularExpression(pattern: pattern, options: opts)).map { (e, $0) }
     }
 
     static func removeEnte(_ e: String, from desc: String, ext: String) -> String {
