@@ -289,7 +289,8 @@ macOS ha rimesso solo su iCloud nel frattempo.
   i nomi dentro Collaboratori, Fornitori, Atleti e simili. In Rinomina l'app propone da sola il nome corretto
   delle cartelle esistenti (motivo «Solo l'iniziale maiuscola»).
 - con 5 o più video nella stessa cartella (che non sia già «Video» o «Filmati»), i video vanno nella
-  sottocartella «Video».
+  sottocartella «Video» solo se nella cartella finiscono anche file di altro tipo (dalla 1.10.5); in quel caso,
+  con 5 o più immagini, le immagini vanno in «Immagini». Una cartella di soli video resta senza sottocartella.
 
 **Riepilogo**: dopo «Sposta» e «Rinomina» l'app mostra quanti file sono andati a posto e quanti no, con il motivo
 e l'elenco dei nomi.

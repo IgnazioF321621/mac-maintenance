@@ -99,7 +99,7 @@ enum ChatHandoff {
 
     NOMI DELLE CARTELLE: solo l'iniziale maiuscola («Bollette luce», non «Bollette Luce» né «BOLLETTE LUCE»);
     sigle e marchi restano come sono (FIN, XS, eSpring); le cartelle numerate in cima («3. BUSINESS») non si toccano.
-    VIDEO DI LAVORO: restano nella cartella dell'attività; con 5 o più video l'app li mette da sola in una sottocartella «Video».
+    VIDEO DI LAVORO: restano nella cartella dell'attività; se nella stessa cartella ci sono anche altri file, con 5 o più video l'app li mette da sola in «Video» (e le immagini in «Immagini»); una cartella di soli video resta senza sottocartella. Non proporre tu «Video» per cartelle di soli video.
     «Filmati» è solo per i video personali.
 
     Regole: nomi di argomento brevi in italiano (max 3 parole, senza / e :), al massimo 10 macro in tutto,

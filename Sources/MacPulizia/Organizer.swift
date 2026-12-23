@@ -415,8 +415,12 @@ enum Organizer {
     static let peopleParents: Set<String> = ["collaboratori", "atleti", "fornitori", "clienti", "persone", "famiglia",
                                              "contatti", "soci", "dipendenti", "allievi", "enti"]
 
-    /// Con 5 o più video nella stessa cartella (non personale), vanno nella sottocartella «Video».
+    /// Con 5 o più video nella stessa cartella (non personale) insieme ad altri file, vanno nella sottocartella «Video».
     static let videoThreshold = 5
+    static func isImageFolder(_ name: String) -> Bool {
+        let f = OrgRules.fold(name)
+        return f.contains("immagin") || f.contains("foto") || f.contains("image")
+    }
     static func isVideoFolder(_ name: String) -> Bool {
         let f = OrgRules.fold(name)
         return f.contains("video") || f.contains("filmat") || f.contains("film")
