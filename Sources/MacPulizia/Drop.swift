@@ -129,23 +129,72 @@ struct DropOverlay: View {
     }
 }
 
+/// Trascinamento dal Finder con l'evidenziazione sempre spenta a fine trascinamento (1.10.6).
+/// Con `.onDrop(isTargeted:)` capitava che il riquadro «Rilascia…» restasse acceso sopra l'elenco
+/// (Organizza, «Movies»): SwiftUI a volte non manda l'uscita dopo il rilascio o quando la vista cambia.
+/// Qui lo spengo io: al rilascio, all'uscita, al primo clic o scroll e quando la finestra perde il fuoco.
+struct FileDropDelegate: DropDelegate {
+    @Binding var targeted: Bool
+    let enabled: Bool
+    let perform: ([URL]) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { enabled && info.hasItemsConforming(to: [.fileURL]) }
+    func dropEntered(info: DropInfo) { if validateDrop(info: info) { targeted = true } }
+    func dropExited(info: DropInfo) { targeted = false }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        if !validateDrop(info: info) { targeted = false; return DropProposal(operation: .forbidden) }
+        return DropProposal(operation: .copy)
+    }
+    func performDrop(info: DropInfo) -> Bool {
+        targeted = false
+        guard enabled else { return false }
+        FileDrop.load(info.itemProviders(for: [.fileURL])) { urls in if !urls.isEmpty { perform(urls) } }
+        return true
+    }
+}
+
+/// Spegne un'evidenziazione di trascinamento rimasta accesa: durante un trascinamento vero non arrivano
+/// né clic né scroll, quindi se ne arriva uno il trascinamento è finito.
+struct StuckDropReset: ViewModifier {
+    @Binding var targeted: Bool
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard monitor == nil else { return }
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { e in
+                    if targeted { targeted = false }
+                    return e
+                }
+            }
+            .onDisappear {
+                if let m = monitor { NSEvent.removeMonitor(m) }
+                monitor = nil
+                targeted = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in targeted = false }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in targeted = false }
+    }
+}
+
+extension View {
+    func resetsStuckDrop(_ targeted: Binding<Bool>) -> some View { modifier(StuckDropReset(targeted: targeted)) }
+}
+
 struct FileDropModifier: ViewModifier {
     let hint: String?
     let perform: ([URL]) -> Void
     @State private var targeted = false
 
-    @ViewBuilder
+    // Il bersaglio resta sempre montato (prima spariva quando la sezione non accettava file,
+    // e un'evidenziazione accesa in quel momento non si spegneva più).
     func body(content: Content) -> some View {
-        if let hint {
-            content
-                .overlay { if targeted { DropOverlay(text: hint) } }
-                .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-                    FileDrop.load(providers) { urls in if !urls.isEmpty { perform(urls) } }
-                    return true
-                }
-        } else {
-            content
-        }
+        content
+            .overlay { if targeted, let hint { DropOverlay(text: hint) } }
+            .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $targeted, enabled: hint != nil, perform: perform))
+            .resetsStuckDrop($targeted)
+            .onChange(of: hint) { _, _ in targeted = false }
     }
 }
 
@@ -167,10 +216,8 @@ struct SidebarDropTarget: ViewModifier {
         if item.dropHint != nil {
             content
                 .background(RoundedRectangle(cornerRadius: 6).fill(targeted ? Color.accentColor.opacity(0.3) : Color.clear))
-                .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-                    FileDrop.load(providers) { urls in if !urls.isEmpty { perform(urls) } }
-                    return true
-                }
+                .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $targeted, enabled: true, perform: perform))
+                .resetsStuckDrop($targeted)
         } else {
             content
         }

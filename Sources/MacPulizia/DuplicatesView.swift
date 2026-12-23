@@ -28,7 +28,7 @@ struct DuplicatesView: View {
         return LazyList {
             VStack(alignment: .leading, spacing: 8) {
                 InfoBox(icon: "info.circle",
-                        text: "Due file sono considerati doppioni solo se hanno lo stesso identico contenuto (non basta lo stesso nome). L'etichetta «Da tenere» indica la copia più vecchia, cioè il probabile originale: è solo un suggerimento. Le foto della libreria Foto non vengono toccate: per quelle usa la sezione Foto.")
+                        text: "Due file sono considerati doppioni solo se hanno lo stesso identico contenuto (non basta lo stesso nome). L'etichetta «Da tenere» indica la copia già sistemata (nelle cartelle numerate, con il nome «[Ente] …»), non quella rimasta in Download, Scrivania, INBOX o «Da smistare»; a parità, la più vecchia. È solo un suggerimento: puoi spuntare tu le copie da togliere. Le foto della libreria Foto non vengono toccate: per quelle usa la sezione Foto.")
                 if let scope { FolderScanBar(scan: scope) } else { DropTip(item: .duplicates) }
                 if let m = model.folderMessage { InfoBox(icon: "info.circle", text: m, tint: .orange) }
                 Text("\(all.count) gruppi · \(Fmt.bytes(reclaimable)) recuperabili tenendo una sola copia per gruppo")

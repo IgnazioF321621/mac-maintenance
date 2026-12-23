@@ -248,6 +248,16 @@ enum SelfTest {
     static func autoRulesTest() {
         let fm = FileManager.default
         func fail(_ t: String) -> Never { print("ERRORE regole automatiche: \(t)"); exit(1) }
+        // 1.10.6: tra doppioni si tiene la copia già sistemata, anche se più recente.
+        let h = Safety.home
+        let messy = FileEntry(url: h.appendingPathComponent("Downloads/Liberatoria Santander.pdf"), size: 10, modified: Date(timeIntervalSince1970: 1_600_000_000))
+        let inbox = FileEntry(url: h.appendingPathComponent("Documents/INBOX/Liberatoria Santander (1).pdf"), size: 10, modified: Date(timeIntervalSince1970: 1_600_000_100))
+        let tidy = FileEntry(url: h.appendingPathComponent("Documents/7. PERSONALE/Mamma/[Santander] 2025-06 Liberatoria.pdf"), size: 10, modified: Date(timeIntervalSince1970: 1_700_000_000))
+        let dg = DuplicateGroup(size: 10, files: [messy, inbox, tidy])
+        if dg.suggestedKeep != tidy.url { fail("doppioni: da tenere \(dg.suggestedKeep?.path ?? "nessuno"), attesa la copia sistemata") }
+        let plain = DuplicateGroup(size: 10, files: [FileEntry(url: h.appendingPathComponent("Documents/a/x.pdf"), size: 10, modified: Date(timeIntervalSince1970: 2)),
+                                                    FileEntry(url: h.appendingPathComponent("Documents/b/x.pdf"), size: 10, modified: Date(timeIntervalSince1970: 1))])
+        if plain.suggestedKeep?.path.hasSuffix("/b/x.pdf") != true { fail("doppioni alla pari: attesa la copia più vecchia") }
         let cases = ["Bollette Luce": "Bollette luce", "BOLLETTE LUCE": "Bollette luce", "3. BUSINESS": "3. BUSINESS",
                      "FIN": "FIN", "eSpring prodotti": "eSpring prodotti", "FATTURE INPS": "Fatture INPS", "2008": "2008",
                      "SPEECH": "Speech", "Corsi SPEECH": "Corsi speech", "Isabella Sammito": "Isabella Sammito",

@@ -21,9 +21,43 @@ struct DuplicateGroup: Identifiable {
     /// Spazio recuperabile tenendo una sola copia.
     var reclaimable: Int64 { size * Int64(max(files.count - 1, 0)) }
 
-    /// Suggerimento: tenere la copia più vecchia (probabile originale).
+    /// Suggerimento (1.10.6): tenere la copia già sistemata, cioè quella nelle cartelle ordinate
+    /// (es. «Documenti/7. PERSONALE/…») e con il nome nel formato «[Ente] …». Le copie in Download, Scrivania,
+    /// INBOX, «Da eliminare», «Da smistare» o con nomi tipo «copia», « (1)» sono quelle da cestinare.
+    /// A parità di punteggio vince la più vecchia (il probabile originale), poi il percorso più corto.
+    /// Prima vinceva sempre la più vecchia, che spesso era proprio quella non ancora sistemata.
     var suggestedKeep: URL? {
-        files.min { ($0.modified ?? .distantFuture) < ($1.modified ?? .distantFuture) }?.url
+        files.min { a, b in
+            let sa = Self.placementScore(a.url), sb = Self.placementScore(b.url)
+            if sa != sb { return sa > sb }
+            let ma = a.modified ?? .distantFuture, mb = b.modified ?? .distantFuture
+            if ma != mb { return ma < mb }
+            return a.url.path.count < b.url.path.count
+        }?.url
+    }
+
+    /// Quanto una copia sembra «già sistemata»: più alto = da tenere.
+    static func placementScore(_ url: URL) -> Int {
+        let home = Safety.home.standardizedFileURL.path
+        let path = url.standardizedFileURL.path
+        let rel = path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
+        let comps = rel.components(separatedBy: "/")
+        let folders = comps.dropLast().map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let name = url.deletingPathExtension().lastPathComponent
+        var score = 0
+        // Dove sta.
+        if let top = folders.first, ["downloads", "desktop"].contains(top) { score -= 30 }
+        if folders.contains(where: { f in ["inbox", "da eliminare", "da smistare", "da spostare", "da sistemare", "vari da smistare"].contains { f.hasPrefix($0) } }) {
+            score -= 30
+        }
+        if folders.contains(where: { $0.range(of: #"^\d{1,2}\. "#, options: .regularExpression) != nil }) { score += 20 }
+        if let top = folders.first, top == "documents" { score += 5 }
+        // Come si chiama.
+        if name.hasPrefix("[") && name.contains("]") { score += 10 }
+        if name.range(of: #"^\[[^\]]+\] (19|20)\d{2}-\d{2}( |$)"#, options: .regularExpression) != nil
+            || name.range(of: #"^(19|20)\d{2}-\d{2} "#, options: .regularExpression) != nil { score += 5 }
+        if name.range(of: #"(?i)(^copia di |^copy of | copia( \d+)?$| copy( \d+)?$| \(\d{1,3}\)$)"#, options: .regularExpression) != nil { score -= 10 }
+        return score
     }
 }
 
