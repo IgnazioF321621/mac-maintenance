@@ -217,7 +217,7 @@ enum SelfTest {
         var noDirs: [OrgDir] = []
         guard case .success(let imp) = ChatHandoff.importProposal(from: target.proposalURL, into: &files, similar: &noGroups, dirs: &noDirs, target: target),
               imp.applied == 2, imp.renamed == 1,
-              let ia = files.first(where: { $0.id == fa.id }), ia.place == "Bollette › Luce", ia.newName.hasPrefix("[Enegan] Luce 2024-07"),
+              let ia = files.first(where: { $0.id == fa.id }), ia.place == "Bollette › Luce", ia.newName.hasPrefix("[Enegan] 2024-07 Luce"),
               ia.newName.hasSuffix(".pdf") else { fail("importazione con nome nuovo \(files.map { $0.newName })") }
         print("Nome nuovo di Claude: \(ia.newName)")
 
@@ -837,6 +837,16 @@ enum SelfTest {
             if exp != "Documento referto" && p.date.map({ Renamer.dayFormat.string(from: $0) }) != "2024-03-15" { fail("data di \(stem)") }
             if d != exp && !(exp == "Foto" && d == "Documento") { fail("descrizione di \(stem): \(d)") }
         }
+        // 1.10.5: «[Ente] AAAA-MM Descrizione». I nomi nel formato vecchio si convertono, quelli nuovi restano uguali.
+        for (old, new) in [("Rata 2026-01 Saldo", "2026-01 Rata Saldo"), ("2026-01 Rata Saldo", "2026-01 Rata Saldo"),
+                           ("Megane rata 07 2005-08", "2005-08 Megane rata 07"), ("2025-06 Liberatoria 1", "2025-06 Liberatoria 1")] {
+            let p = Renamer.parse(stem: old)
+            let got = Renamer.composeName(RenParts(desc: p.rest.trimmingCharacters(in: .whitespaces), ente: "Santander", date: p.date, dopo: p.after, ext: "pdf"))
+            if got != "[Santander] \(new).pdf" { fail("formato nuovo: «\(old)» → «\(got)»") }
+        }
+        if Renamer.composeName(RenParts(desc: "Goals!", ente: "Brian Tracy", date: nil, dopo: "", ext: "epub")) != "[Brian Tracy] Goals!.epub" {
+            fail("nome senza data")
+        }
         let root = Safety.home.appendingPathComponent("Documents/rinomina-test", isDirectory: true)
         try? fm.removeItem(at: root)
         let proj = root.appendingPathComponent("progetto", isDirectory: true)
@@ -863,30 +873,30 @@ enum SelfTest {
         Renamer.assignNames(&c.files, style: .enteFirst)
         let got = Dictionary(uniqueKeysWithValues: c.files.map { ($0.name, $0.newName) })
         print("Nuovi nomi: \(got.sorted { $0.key < $1.key }.map { "\($0.key) → \($0.value)" }.joined(separator: " | "))")
-        let expected = ["Copia di fattura_enel 15.03.24 (1).PDF": "[Enel] Fattura 2024-03.pdf",
-                        "CONTRATTO AFFITTO.docx": "Contratto affitto 2023-01.docx",
-                        "Screenshot 2024-03-15 at 10.32.15.png": "Schermata 2024-03.png",
-                        "IMG_20240315_103215.jpg": "Foto 2024-03.jpg",
-                        "Contratto affitto 2023-01.pdf": "Contratto affitto 2023-01.pdf",
-                        "[Enel] Bolletta luce 2024-07 saldo.pdf": "[Enel] Bolletta luce 2024-07 saldo.pdf",
-                        "[Enel] Bolletta luce 2024-07.pdf": "[Enel] Bolletta luce 2024-07.pdf",
-                        "Ginevra - CI Fronte": "Ginevra - CI Fronte 2023-01.jpg"]
+        let expected = ["Copia di fattura_enel 15.03.24 (1).PDF": "[Enel] 2024-03 Fattura.pdf",
+                        "CONTRATTO AFFITTO.docx": "2023-01 Contratto affitto.docx",
+                        "Screenshot 2024-03-15 at 10.32.15.png": "2024-03 Schermata.png",
+                        "IMG_20240315_103215.jpg": "2024-03 Foto.jpg",
+                        "Contratto affitto 2023-01.pdf": "2023-01 Contratto affitto.pdf",
+                        "[Enel] Bolletta luce 2024-07 saldo.pdf": "[Enel] 2024-07 Bolletta luce saldo.pdf",
+                        "[Enel] Bolletta luce 2024-07.pdf": "[Enel] 2024-07 Bolletta luce.pdf",
+                        "Ginevra - CI Fronte": "2023-01 Ginevra - CI Fronte.jpg"]
         if got["appunti senza tipo"] != nil { fail("file senza estensione e di tipo sconosciuto non saltato") }
         for (k, v) in expected where got[k] != v { fail("\(k) → \(got[k] ?? "nil"), atteso \(v)") }
         var withDopo = c.files.first { $0.name == "CONTRATTO AFFITTO.docx" }!
         withDopo.dopo = "Saldo"
-        if Renamer.compose(withDopo, style: .enteFirst) != "Contratto affitto 2023-01 Saldo.docx" { fail("parola dopo la data (maiuscole come scritte)") }
+        if Renamer.compose(withDopo, style: .enteFirst) != "2023-01 Contratto affitto Saldo.docx" { fail("parola dopo la data (maiuscole come scritte)") }
         if got["uno.md"] == got["Uno (1).MD"] { fail("due file con lo stesso nome nuovo") }
         // Stesso nome nuovo: si numerano tutti, « 1» e « 2», non solo il secondo.
         let unos = Set([got["uno.md"] ?? "", got["Uno (1).MD"] ?? ""])
-        if unos != ["Uno 2023-01 1.md", "Uno 2023-01 2.md"] { fail("numerazione dei nomi uguali: \(unos.sorted())") }
+        if unos != ["2023-01 Uno 1.md", "2023-01 Uno 2.md"] { fail("numerazione dei nomi uguali: \(unos.sorted())") }
         let r = Renamer.apply(c.files.filter { !$0.unchanged }, operationID: UUID()) { _, _ in }
         if !r.failed.isEmpty { fail("non rinominati: \(r.failed.map { $0.reason })") }
         for e in r.moved where !fm.fileExists(atPath: e.trashPath) { fail("manca \(e.trashPath)") }
         // Rifacendo la proposta, i file già numerati restano come sono (niente « 1 1» o scambi).
         var again = Renamer.collect(root: root, recursive: true)
         Renamer.assignNames(&again.files, style: .enteFirst)
-        for f in again.files where f.name.hasPrefix("Uno 2023-01") && !f.unchanged { fail("\(f.name) cambierebbe in \(f.newName)") }
+        for f in again.files where f.name.hasPrefix("2023-01 Uno") && !f.unchanged { fail("\(f.name) cambierebbe in \(f.newName)") }
         // Scambio: «X 2» deve diventare «X 1» e viceversa, senza « (2)».
         let swapDir = root.appendingPathComponent("scambio", isDirectory: true)
         try? fm.createDirectory(at: swapDir, withIntermediateDirectories: true)
@@ -952,7 +962,7 @@ enum SelfTest {
         var pair = Renamer.collect(root: pairDir, recursive: false)
         Renamer.assignNames(&pair.files, style: .enteFirst)
         let pairNames = Dictionary(uniqueKeysWithValues: pair.files.map { ($0.name, $0.newName) })
-        if pairNames["Nota 2023-01.md"] != "Nota 2023-01 1.md" || pairNames["Nota 2023-01 2.md"] != "Nota 2023-01 2.md" {
+        if pairNames["Nota 2023-01.md"] != "2023-01 Nota 1.md" || pairNames["Nota 2023-01 2.md"] != "2023-01 Nota 2.md" {
             fail("coppia X / X 2: \(pairNames)")
         }
         try? fm.removeItem(at: pairDir)

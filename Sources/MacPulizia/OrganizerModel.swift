@@ -617,7 +617,7 @@ final class OrganizerModel: ObservableObject {
 
     /// Regole automatiche (1.10), senza bisogno di chiederle a Claude:
     /// 1. le cartelle NUOVE hanno solo l'iniziale maiuscola (quelle che esistono già tengono il loro nome);
-    /// 2. con 5 o più video nella stessa cartella, i video vanno nella sottocartella «Video».
+    /// 2. con 5 o più video nella stessa cartella insieme ad altri file, i video vanno in «Video» (e le immagini in «Immagini»).
     private func applyAutoRules() {
         let topics = diskTopics
         let fold = OrgRules.fold
@@ -637,18 +637,29 @@ final class OrganizerModel: ObservableObject {
                 files[i].mini = Organizer.sentenceCase(mini, keep: enti.union(own), isCommon: check)
             }
         }
-        // Video: conto quelli che vanno direttamente nella stessa cartella (o che ci ho già messo in «Video»).
+        // Video e immagini (1.10.5): la sottocartella «Video» (e «Immagini») serve solo se nella stessa cartella
+        // finiscono anche file di altro tipo. Una cartella di soli video (es. un corso) resta senza passaggio in più.
         for i in files.indices where files[i].autoVideo && !files[i].manual {
             files[i].sub = ""; files[i].autoVideo = false
         }
         var groups: [String: [Int]] = [:]
-        for i in files.indices where !files[i].manual && files[i].kind == "Video" && files[i].sub.isEmpty
-            && wholeDir(files[i]) == nil && files[i].macro != Organizer.junkFolder
-            && !Organizer.isVideoFolder(files[i].macro) && !Organizer.isVideoFolder(files[i].mini) {
+        for i in files.indices where !files[i].manual && files[i].sub.isEmpty
+            && wholeDir(files[i]) == nil && files[i].macro != Organizer.junkFolder {
             groups["\(fold(files[i].macro))|\(fold(files[i].mini))", default: []].append(i)
         }
-        for (_, idx) in groups where idx.count >= Organizer.videoThreshold {
-            for i in idx { files[i].sub = "Video"; files[i].autoVideo = true }
+        for (_, idx) in groups {
+            let f0 = files[idx[0]]
+            let videos = idx.filter { files[$0].kind == "Video" }
+            let images = idx.filter { files[$0].kind == "Immagini" }
+            guard videos.count < idx.count else { continue }   // solo video: niente sottocartella
+            if videos.count >= Organizer.videoThreshold && !Organizer.isVideoFolder(f0.macro) && !Organizer.isVideoFolder(f0.mini) {
+                for i in videos { files[i].sub = "Video"; files[i].autoVideo = true }
+            }
+            // Immagini a parte solo se accanto ci sono anche video (Ignazio: «metti Video e poi Immagini»).
+            if videos.count >= Organizer.videoThreshold && images.count >= Organizer.videoThreshold
+                && !Organizer.isImageFolder(f0.macro) && !Organizer.isImageFolder(f0.mini) {
+                for i in images { files[i].sub = "Immagini"; files[i].autoVideo = true }
+            }
         }
     }
 

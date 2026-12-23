@@ -3,13 +3,14 @@ import PDFKit
 import ImageIO
 
 /// Stile dei nuovi nomi.
-/// Stile dei nuovi nomi, scelto da Ignazio: «[Ente] Descrizione AAAA-MM [dopo]».
+/// Stile dei nuovi nomi, scelto da Ignazio (2026-12-23): «[Ente] AAAA-MM Descrizione [dopo]».
+/// Ogni ente resta unito e, dentro, i file vanno in ordine di tempo.
 /// «dopo» (facoltativo, es. «saldo») tiene il pagamento subito dopo la sua bolletta.
 /// Senza ente, niente parentesi: «Bolletta luce 2026-03.pdf».
 enum RenameStyle: String, CaseIterable, Identifiable {
-    case enteFirst = "[Ente] Descrizione AAAA-MM"
+    case enteFirst = "[Ente] AAAA-MM Descrizione"
     var id: String { rawValue }
-    var example: String { "[Enel] Bolletta luce 2026-03.pdf" }
+    var example: String { "[Enel] 2026-03 Bolletta luce.pdf" }
 }
 
 /// Un file da rinominare.
@@ -189,6 +190,9 @@ enum Renamer {
         (#"(?<!\d)((?:19|20)\d{2})[-_.](0[1-9]|1[0-2])()(?![\d-])"#, [1, 2, 3]),
     ]
 
+    /// «2026-03 …» all'inizio del nome (non «2026-03-15», che è una data intera).
+    private static let leadingMonth = try! NSRegularExpression(pattern: #"^\s*((?:19|20)\d{2})-(0[1-9]|1[0-2])(?![\d-])(?:\s+|$)"#)
+
     private static let dateRegexes: [(NSRegularExpression, [Int])] = datePatterns.compactMap { p, o in
         (try? NSRegularExpression(pattern: p)).map { ($0, o) }
     }
@@ -196,6 +200,18 @@ enum Renamer {
     /// Trova una data nel nome e la toglie. Toglie anche l'ora che spesso la segue (es. «alle 10.32.15»).
     static func parse(stem: String) -> (date: Date?, rest: String, after: String) {
         let ns = stem as NSString
+        // Formato nuovo (1.10.5): «AAAA-MM Descrizione …» con la data in testa. Tutto quello che segue è la descrizione.
+        if let m = leadingMonth.firstMatch(in: stem, range: NSRange(location: 0, length: ns.length)),
+           let y = Int(ns.substring(with: m.range(at: 1))), let mo = Int(ns.substring(with: m.range(at: 2))),
+           (1990...(Calendar.current.component(.year, from: Date()) + 1)).contains(y),
+           let date = Calendar.current.date(from: DateComponents(year: y, month: mo, day: 1)) {
+            let rest = ns.substring(from: m.range.location + m.range.length).trimmingCharacters(in: .whitespaces)
+            // Numero finale di una serie («2024-03 Foto 2»): resta in fondo, fuori dalla descrizione.
+            if let r = rest.range(of: #"\s\d{1,3}$"#, options: .regularExpression) {
+                return (date, String(rest[..<r.lowerBound]), rest[r].trimmingCharacters(in: .whitespaces))
+            }
+            return (date, rest, "")
+        }
         for (re, order) in dateRegexes {
             guard let m = re.firstMatch(in: stem, range: NSRange(location: 0, length: ns.length)) else { continue }
             var y = Int(ns.substring(with: m.range(at: order[0]))) ?? 0
@@ -518,13 +534,14 @@ enum Renamer {
         composeName(RenParts(desc: f.desc, ente: f.ente, date: f.date, dopo: f.dopo, ext: f.ext))
     }
 
-    /// «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: niente parentesi).
+    /// «[Ente] AAAA-MM Descrizione dopo.ext» (senza ente: niente parentesi; senza data: «[Ente] Descrizione»).
+    /// Fino alla 1.10.4 era «[Ente] Descrizione AAAA-MM dopo»: quei nomi si riconoscono ancora e si convertono.
     static func composeName(_ p: RenParts) -> String {
         let ext = p.ext
         let desc = clean(p.desc).isEmpty ? kindWord(ext) : clean(p.desc)
         let ente = clean(p.ente)
         let dopo = clean(p.dopo)
-        let stem = (ente.isEmpty ? "" : "[\(ente)] ") + desc + (p.date.map { " " + monthFormat.string(from: $0) } ?? "")
+        let stem = (ente.isEmpty ? "" : "[\(ente)] ") + (p.date.map { monthFormat.string(from: $0) + " " } ?? "") + desc
             + (dopo.isEmpty ? "" : " " + dopo)
         return ext.isEmpty ? stem : "\(stem).\(ext)"
     }
@@ -608,10 +625,11 @@ enum Renamer {
             groups[g, default: []].append(i)
         }
         // Nomi già presenti per cartella (chi resta + chi ha già il nome giusto), per riconoscere le serie «X 1», «X 2».
+        // Contano anche i nomi che i file prenderanno: convertendo dal formato vecchio «Nota 2023-01» e «Nota 2023-01 2»
+        // diventano «2023-01 Nota» e «2023-01 Nota 2», e il primo deve diventare «2023-01 Nota 1».
         var present = taken
         for g in order {
-            guard let idx = groups[g], idx.count == 1, let i = idx.first, let w = wanted[i],
-                  nameKey(w) == nameKey(files[i].name) else { continue }
+            guard let idx = groups[g], idx.count == 1, let i = idx.first, let w = wanted[i] else { continue }
             present[files[i].url.deletingLastPathComponent().path, default: []].insert(nameKey(w))
         }
         func series(_ dir: String, _ w: String) -> Bool {

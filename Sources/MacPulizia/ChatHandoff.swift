@@ -93,13 +93,13 @@ enum ChatHandoff {
     In ogni assegnazione aggiungi anche il nome nuovo, come in Rinomina:
     "descrizione" (1-2 parole, es. "Luce", "Estratto conto"), "ente" (chi: "Enegan", "BAPR", "" se nessuno),
     "data" (data del documento, AAAA-MM-GG, oppure null; "" = nome senza data, es. libri), "dopo" (facoltativo: "Fattura", "Saldo").
-    L'app compone "[Ente] Descrizione AAAA-MM dopo.ext". "nomeLocale" è la proposta dell'app.
+    L'app compone "[Ente] AAAA-MM Descrizione dopo.ext". "nomeLocale" è la proposta dell'app.
 
     REGOLE DI IGNAZIO ("regole" nell'inventario): rispettale sempre; i file con "regola" hanno già la cartella giusta.
 
     NOMI DELLE CARTELLE: solo l'iniziale maiuscola («Bollette luce», non «Bollette Luce» né «BOLLETTE LUCE»);
     sigle e marchi restano come sono (FIN, XS, eSpring); le cartelle numerate in cima («3. BUSINESS») non si toccano.
-    VIDEO DI LAVORO: restano nella cartella dell'attività; con 5 o più video l'app li mette da sola in una sottocartella «Video».
+    VIDEO DI LAVORO: restano nella cartella dell'attività; se nella stessa cartella ci sono anche altri file, con 5 o più video l'app li mette da sola in «Video» (e le immagini in «Immagini»); una cartella di soli video resta senza sottocartella. Non proporre tu «Video» per cartelle di soli video.
     «Filmati» è solo per i video personali.
 
     Regole: nomi di argomento brevi in italiano (max 3 parole, senza / e :), al massimo 10 macro in tutto,
@@ -239,7 +239,7 @@ enum ChatHandoff {
             if !target.unified && target.byPath { inv.modalita = "cartella-scelta" }
             if rename {
                 inv.rinomina = true
-                inv.regolaNomi = "[Ente] Descrizione AAAA-MM dopo.ext (senza ente niente parentesi; descrizione 1-2 parole)"
+                inv.regolaNomi = "[Ente] AAAA-MM Descrizione dopo.ext (senza ente niente parentesi; senza data niente data; descrizione 1-2 parole)"
             }
             let active = rules.filter { $0.attiva }
             if !active.isEmpty { inv.regole = active.map { $0.summary } }

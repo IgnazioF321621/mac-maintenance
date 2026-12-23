@@ -165,7 +165,7 @@ Claude risponde con `proposta-rinomina.json`:
   con la stessa descrizione ed ente del documento pagato: «[Enel] Bolletta luce 2024-07 saldo.pdf» viene subito dopo
   «[Enel] Bolletta luce 2024-07.pdf».
 
-L'app compone il nome «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
+L'app compone il nome «[Ente] AAAA-MM Descrizione dopo.ext» (senza ente: «AAAA-MM Descrizione.ext»; senza data: «[Ente] Descrizione.ext»; dalla 1.10.5, prima la data andava dopo la descrizione), evita i doppioni
 aggiungendo « 2», « 3» e rinomina solo dopo l'approvazione. Ogni cambio si annulla da «Cronologia e ripristino».
 
 **File senza estensione (1.8.1)**: un nome come «01_Noleggio Cappello_21.02» non ha estensione (".02" è una data):
@@ -289,7 +289,8 @@ macOS ha rimesso solo su iCloud nel frattempo.
   i nomi dentro Collaboratori, Fornitori, Atleti e simili. In Rinomina l'app propone da sola il nome corretto
   delle cartelle esistenti (motivo «Solo l'iniziale maiuscola»).
 - con 5 o più video nella stessa cartella (che non sia già «Video» o «Filmati»), i video vanno nella
-  sottocartella «Video».
+  sottocartella «Video» solo se nella cartella finiscono anche file di altro tipo (dalla 1.10.5); in quel caso,
+  con 5 o più immagini, le immagini vanno in «Immagini». Una cartella di soli video resta senza sottocartella.
 
 **Riepilogo**: dopo «Sposta» e «Rinomina» l'app mostra quanti file sono andati a posto e quanti no, con il motivo
 e l'elenco dei nomi.

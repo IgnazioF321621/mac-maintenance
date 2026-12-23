@@ -128,7 +128,7 @@ struct OrganizeView: View {
             }
         )
         .alert("Nome nuovo", isPresented: Binding(get: { renamingID != nil }, set: { if !$0 { renamingID = nil } })) {
-            TextField("[Ente] Descrizione AAAA-MM", text: $renameText)
+            TextField("[Ente] AAAA-MM Descrizione", text: $renameText)
             Button("Salva") { if let id = renamingID { org.setName(id: id, to: renameText) }; renamingID = nil }
             Button("Torna alla proposta") { if let id = renamingID { org.setName(id: id, to: "") }; renamingID = nil }
             Button("Annulla", role: .cancel) { renamingID = nil }
@@ -348,7 +348,7 @@ struct OrganizeView: View {
             Toggle(isOn: $org.alsoRename) {
                 Label("Proponi anche il nome nuovo", systemImage: "character.cursor.ibeam")
             }
-            .help("Riordino + Rinomina insieme: «[Ente] Descrizione AAAA-MM», come nella sezione Rinomina")
+            .help("Riordino + Rinomina insieme: «[Ente] AAAA-MM Descrizione», come nella sezione Rinomina")
             .disabled(busy)
             if org.usesRecent {
                 Picker(selection: $org.recentDays) {
