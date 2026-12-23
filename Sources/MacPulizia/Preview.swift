@@ -177,12 +177,10 @@ struct CompareBar: View {
         }
         .help("Puoi trascinare qui altri file dal Finder per confrontarli")
         // File trascinati dal Finder: si aggiungono al confronto (le cartelle no).
-        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            FileDrop.load(providers) { urls in
-                for u in FileDrop.split(urls).files where !center.basket.contains(u) { center.basket.append(u) }
-            }
-            return true
-        }
+        .onDrop(of: [.fileURL], delegate: FileDropDelegate(targeted: $targeted, enabled: true) { urls in
+            for u in FileDrop.split(urls).files where !center.basket.contains(u) { center.basket.append(u) }
+        })
+        .resetsStuckDrop($targeted)
     }
 }
 
