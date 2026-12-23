@@ -165,7 +165,7 @@ Claude risponde con `proposta-rinomina.json`:
   con la stessa descrizione ed ente del documento pagato: «[Enel] Bolletta luce 2024-07 saldo.pdf» viene subito dopo
   «[Enel] Bolletta luce 2024-07.pdf».
 
-L'app compone il nome «[Ente] Descrizione AAAA-MM dopo.ext» (senza ente: «Descrizione AAAA-MM.ext»), evita i doppioni
+L'app compone il nome «[Ente] AAAA-MM Descrizione dopo.ext» (senza ente: «AAAA-MM Descrizione.ext»; senza data: «[Ente] Descrizione.ext»; dalla 1.10.5, prima la data andava dopo la descrizione), evita i doppioni
 aggiungendo « 2», « 3» e rinomina solo dopo l'approvazione. Ogni cambio si annulla da «Cronologia e ripristino».
 
 **File senza estensione (1.8.1)**: un nome come «01_Noleggio Cappello_21.02» non ha estensione (".02" è una data):

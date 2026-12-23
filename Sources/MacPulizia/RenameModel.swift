@@ -337,11 +337,12 @@ final class RenameModel: ObservableObject {
       oppure "" se non c'è. Non ripeterlo nella descrizione: l'app lo mette all'inizio tra parentesi quadre.
     - "data": la data del documento (non del file) se l'estratto la mostra, AAAA-MM-GG, altrimenti null.
       "" = nome senza data (per libri e simili, dove la data del file è solo quella del download).
-    - "dopo" (facoltativo): parola messa dopo la data, per tenere vicini documenti collegati dello stesso mese.
-      Usa "saldo" per pagamenti, ricevute e bonifici di una bolletta o fattura: «[Enel] Bolletta luce 2024-07 saldo»
-      viene subito dopo «[Enel] Bolletta luce 2024-07». In quel caso la descrizione è quella del documento pagato.
+    - "dopo" (facoltativo): parola messa in fondo, per tenere vicini documenti collegati dello stesso mese.
+      Usa "Saldo" per pagamenti, ricevute e bonifici di una bolletta o fattura e "Fattura" per il documento:
+      «[Enel] 2024-07 Luce Fattura» e subito dopo «[Enel] 2024-07 Luce Saldo».
     Usa nome, tipo ed estratto. Niente / : [ ]. Se non capisci cos'è, lascia la "propostaLocale".
-    L'app compone il nome finale come "[Enel] Bolletta luce 2026-03.pdf" (senza ente: "Bolletta luce 2026-03.pdf").
+    L'app compone il nome finale come "[Enel] 2026-03 Bolletta luce.pdf": ente, poi data, poi descrizione
+    (senza ente: "2026-03 Bolletta luce.pdf"; senza data: "[Enel] Bolletta luce.pdf").
     Scrivi accanto il file proposta-rinomina.json:
     { "versione": 1, "tipo": "rinomina", "cartella": "<la "cartella" dell'elenco, copiata uguale>",
       "nomi": [ { "percorso": "<percorso esatto dell'elenco>", "descrizione": "Bolletta luce", "ente": "Enel", "data": "2026-03-15", "dopo": "" } ] }

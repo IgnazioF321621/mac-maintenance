@@ -93,7 +93,7 @@ enum ChatHandoff {
     In ogni assegnazione aggiungi anche il nome nuovo, come in Rinomina:
     "descrizione" (1-2 parole, es. "Luce", "Estratto conto"), "ente" (chi: "Enegan", "BAPR", "" se nessuno),
     "data" (data del documento, AAAA-MM-GG, oppure null; "" = nome senza data, es. libri), "dopo" (facoltativo: "Fattura", "Saldo").
-    L'app compone "[Ente] Descrizione AAAA-MM dopo.ext". "nomeLocale" è la proposta dell'app.
+    L'app compone "[Ente] AAAA-MM Descrizione dopo.ext". "nomeLocale" è la proposta dell'app.
 
     REGOLE DI IGNAZIO ("regole" nell'inventario): rispettale sempre; i file con "regola" hanno già la cartella giusta.
 
@@ -239,7 +239,7 @@ enum ChatHandoff {
             if !target.unified && target.byPath { inv.modalita = "cartella-scelta" }
             if rename {
                 inv.rinomina = true
-                inv.regolaNomi = "[Ente] Descrizione AAAA-MM dopo.ext (senza ente niente parentesi; descrizione 1-2 parole)"
+                inv.regolaNomi = "[Ente] AAAA-MM Descrizione dopo.ext (senza ente niente parentesi; senza data niente data; descrizione 1-2 parole)"
             }
             let active = rules.filter { $0.attiva }
             if !active.isEmpty { inv.regole = active.map { $0.summary } }

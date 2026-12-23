@@ -44,7 +44,7 @@ struct OrgFile: Identifiable {
     var dirID: Int? = nil
     /// Sottocartelle dentro quella cartella (es. "2024/Marzo"), conservate quando la cartella si sposta intera.
     var sub = ""
-    /// Riordino + Rinomina: le parti del nome nuovo («[Ente] Descrizione AAAA-MM dopo»).
+    /// Riordino + Rinomina: le parti del nome nuovo («[Ente] AAAA-MM Descrizione dopo»).
     var ren: RenParts? = nil
     /// Nome nuovo (vuoto = resta com'è).
     var newName = ""
