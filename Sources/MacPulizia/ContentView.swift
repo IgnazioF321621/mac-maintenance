@@ -242,7 +242,7 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 240)
         } detail: {
             VStack(spacing: 0) {
-                SafetyBanner()
+                SafetyBanner(photos: selection == .photos)
                 if model.isScanning {
                     ScanProgressBar()
                 }
@@ -309,10 +309,13 @@ struct ContentView: View {
 }
 
 struct SafetyBanner: View {
+    /// Le foto non passano dal Cestino né dalla Cronologia di Neatnik.
+    var photos = false
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "checkmark.shield")
-            Text("Nulla viene toccato senza la tua conferma. Ciò che scegli va nel Cestino e si può ripristinare da «Cronologia e ripristino».")
+            Text(photos ? "Nulla viene toccato senza la tua conferma. Le foto eliminate restano circa 30 giorni in «Eliminati di recente» dell'app Foto."
+                 : "Nulla viene toccato senza la tua conferma. Ciò che scegli va nel Cestino e si può ripristinare da «Cronologia e ripristino».")
                 .font(.callout)
             Spacer()
         }

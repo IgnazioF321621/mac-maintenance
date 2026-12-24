@@ -2,17 +2,6 @@ import Foundation
 import PDFKit
 import ImageIO
 
-/// Stile dei nuovi nomi.
-/// Stile dei nuovi nomi, scelto da Ignazio (2026-12-23): «[Ente] AAAA-MM Descrizione [dopo]».
-/// Ogni ente resta unito e, dentro, i file vanno in ordine di tempo.
-/// «dopo» (facoltativo, es. «saldo») tiene il pagamento subito dopo la sua bolletta.
-/// Senza ente, niente parentesi: «Bolletta luce 2026-03.pdf».
-enum RenameStyle: String, CaseIterable, Identifiable {
-    case enteFirst = "[Ente] AAAA-MM Descrizione"
-    var id: String { rawValue }
-    var example: String { "[Enel] 2026-03 Bolletta luce.pdf" }
-}
-
 /// Un file da rinominare.
 struct RenFile: Identifiable {
     let id: Int
@@ -35,7 +24,16 @@ struct RenFile: Identifiable {
     var excerpt = ""
     /// Estensione da aggiungere ai file che non ce l'hanno (riconosciuta dal contenuto, es. «jpg»).
     var addedExt = ""
+    /// Quanto si sa della data (nil = giorno intero).
+    var precisione: NameStyle.DateFormat?
+    /// La proposta ricavata dal nome, prima delle correzioni.
+    var localDesc = "", localEnte = ""
+    /// Corretto con la matita: si ricorda per la volta dopo.
+    var edited = false
+    /// Nome preso da una correzione fatta in passato.
+    var remembered = false
 
+    var parts: RenParts { RenParts(desc: desc, ente: ente, date: date, dopo: dopo, ext: ext, precisione: precisione) }
     var name: String { url.lastPathComponent }
     /// Estensione finale: quella attuale, oppure quella riconosciuta dal contenuto.
     var ext: String { Renamer.realExt(url).isEmpty ? addedExt : Renamer.realExt(url) }
@@ -77,6 +75,7 @@ enum Renamer {
         let p = root.standardizedFileURL.path
         let home = Safety.home.path
         if p == "/" || p == home { return "Scegli una cartella più precisa (per esempio Download o una sua sottocartella)." }
+        if let why = ExternalDisk.refusal(root) { return why }
         if Safety.isProtected(root) { return "Questa cartella è di sistema o di un'app (Foto, Musica…): non si tocca." }
         // iCloud Drive vive dentro la Libreria, ma sono file tuoi (per esempio trascinati dal Finder).
         let cloud = Safety.iCloudDrive.path
@@ -156,7 +155,10 @@ enum Renamer {
                 bracketEnte = clean(String(stem[r]).trimmingCharacters(in: CharacterSet(charactersIn: "[] ")))
                 stem = String(stem[r.upperBound...])
             }
-            let parsed = parse(stem: stem)
+            // Stile diverso da quello originale: chi, data e descrizione possono essere in un altro ordine.
+            let split = NameStyle.current.split(stem: stem, ext: ext)
+            if bracketEnte == nil { bracketEnte = split?.ente }
+            let parsed = split.map { (date: $0.date, rest: $0.rest, after: $0.after) } ?? parse(stem: stem)
             var date = parsed.date
             var source = "dal nome"
             if date == nil, let d = embeddedDate(url, ext: ext) { date = d; source = ext == "pdf" ? "dal PDF" : "dalla foto" }
@@ -167,11 +169,15 @@ enum Renamer {
             let kind = Organizer.kindName(ext)
             let rel = url.path.hasPrefix(root.path + "/") ? String(url.path.dropFirst(root.path.count + 1)) : name
             var desc = describe(parsed.rest, ext: ext)
-            var ente = bracketEnte ?? findEnte(in: stem)
+            var ente = bracketEnte ?? NamingPrefs.shared.learnedEnte(in: stem) ?? findEnte(in: stem)
             if ente == nil && ext == "pdf" { ente = findEnte(in: Organizer.excerpt(for: url, maxChars: 1200, ext: ext)) }
             if let e = ente { desc = removeEnte(e, from: desc, ext: ext) }
-            out.files.append(RenFile(id: nextID, url: url, rel: rel, size: Int64(v?.fileSize ?? 0), kind: kind,
-                                     date: date, dateSource: source, desc: desc, ente: ente ?? "", dopo: clean(parsed.after), addedExt: addedExt))
+            var file = RenFile(id: nextID, url: url, rel: rel, size: Int64(v?.fileSize ?? 0), kind: kind,
+                                     date: date, dateSource: source, desc: desc, ente: ente ?? "", dopo: clean(parsed.after), addedExt: addedExt)
+            file.precisione = split?.precisione
+            file.localDesc = desc
+            file.localEnte = ente ?? ""
+            out.files.append(file)
             nextID += 1
         }
         return out
@@ -530,21 +536,19 @@ enum Renamer {
         return f
     }()
 
-    static func compose(_ f: RenFile, style: RenameStyle) -> String {
-        composeName(RenParts(desc: f.desc, ente: f.ente, date: f.date, dopo: f.dopo, ext: f.ext))
-    }
+    static let yearFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy"
+        return f
+    }()
+
+    static func compose(_ f: RenFile, style: NameStyle) -> String { style.compose(f.parts) }
 
     /// «[Ente] AAAA-MM Descrizione dopo.ext» (senza ente: niente parentesi; senza data: «[Ente] Descrizione»).
     /// Fino alla 1.10.4 era «[Ente] Descrizione AAAA-MM dopo»: quei nomi si riconoscono ancora e si convertono.
-    static func composeName(_ p: RenParts) -> String {
-        let ext = p.ext
-        let desc = clean(p.desc).isEmpty ? kindWord(ext) : clean(p.desc)
-        let ente = clean(p.ente)
-        let dopo = clean(p.dopo)
-        let stem = (ente.isEmpty ? "" : "[\(ente)] ") + (p.date.map { monthFormat.string(from: $0) + " " } ?? "") + desc
-            + (dopo.isEmpty ? "" : " " + dopo)
-        return ext.isEmpty ? stem : "\(stem).\(ext)"
-    }
+    /// Chi ha scelto un altro stile (NameStyle) ha gli stessi pezzi in un altro ordine.
+    static func composeName(_ p: RenParts, style: NameStyle = .current) -> String { style.compose(p) }
 
     /// Proposta locale del nome nuovo per un file di Organizza (stesse regole di Rinomina).
     /// nil = file da non rinominare (codice, font, installer, tipo sconosciuto senza estensione).
@@ -562,18 +566,23 @@ enum Renamer {
             bracketEnte = clean(String(stem[r]).trimmingCharacters(in: CharacterSet(charactersIn: "[] ")))
             stem = String(stem[r.upperBound...])
         }
-        let parsed = parse(stem: stem)
+        let split = NameStyle.current.split(stem: stem, ext: ext)
+        if bracketEnte == nil { bracketEnte = split?.ente }
+        let parsed = split.map { (date: $0.date, rest: $0.rest, after: $0.after) } ?? parse(stem: stem)
         var date = parsed.date
-        if date == nil { date = embeddedDate(url, ext: ext) }
+        var origin = LocalNaming.DateOrigin.name
+        if date == nil { date = embeddedDate(url, ext: ext); origin = date == nil ? .file : .inside }
         if date == nil {
             let v = try? url.resourceValues(forKeys: [.creationDateKey])
             date = [v?.creationDate, modified].compactMap { $0 }.min()
         }
         var desc = describe(parsed.rest, ext: ext)
-        var ente = bracketEnte ?? findEnte(in: stem)
+        var ente = bracketEnte ?? NamingPrefs.shared.learnedEnte(in: stem) ?? findEnte(in: stem)
         if ente == nil && ext == "pdf" { ente = findEnte(in: Organizer.excerpt(for: url, maxChars: 1200, ext: ext)) }
         if let e = ente { desc = removeEnte(e, from: desc, ext: ext) }
-        return RenParts(desc: desc, ente: ente ?? "", date: date, dopo: clean(parsed.after), ext: ext)
+        let parts = RenParts(desc: desc, ente: ente ?? "", date: date, dopo: clean(parsed.after), ext: ext, precisione: split?.precisione)
+        guard LocalNaming.active else { return parts }
+        return LocalNaming.improve(parts, date: origin, text: LocalNaming.text(url, ext: ext)).parts
     }
 
     /// Data scritta da Claude: «AAAA-MM-GG» oppure «AAAA-MM».
@@ -602,7 +611,7 @@ enum Renamer {
 
     /// Calcola i nuovi nomi. Se più file della stessa cartella prendono lo stesso nome, li numera tutti
     /// in ordine di data: « 1», « 2», « 3»… Se il nome è già di un file che resta com'è, si parte da « 2».
-    static func assignNames(_ files: inout [RenFile], style: RenameStyle) {
+    static func assignNames(_ files: inout [RenFile], style: NameStyle) {
         let fm = FileManager.default
         var taken: [String: Set<String>] = [:]   // cartella → nomi occupati da file che restano
         let renaming = Set(files.filter { $0.include }.map { $0.url.path.lowercased() })

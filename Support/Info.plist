@@ -17,9 +17,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.11.0</string>
+    <string>1.12.0</string>
     <key>CFBundleVersion</key>
-    <string>43</string>
+    <string>44</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
@@ -37,8 +37,8 @@
     <key>NSDownloadsFolderUsageDescription</key>
     <string>Neatnik legge la cartella Download solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Neatnik guarda le foto per trovare scatti quasi uguali, foto sfocate, screenshot e video pesanti. Analizza soltanto: non elimina e non modifica nulla.</string>
+    <string>Neatnik guarda le foto per trovare scatti quasi uguali, foto sfocate, screenshot e video pesanti. Elimina solo quelle che scegli tu, dopo la tua conferma.</string>
     <key>NSRemovableVolumesUsageDescription</key>
-    <string>Neatnik non analizza i dischi esterni.</string>
+    <string>Neatnik lavora sui dischi esterni solo quando li scegli tu, per trovare doppioni, riordinare e rinominare i file.</string>
 </dict>
 </plist>

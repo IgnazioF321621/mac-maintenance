@@ -45,6 +45,11 @@ struct ReviewSheet: View {
                         text: "\(iCloudCount) elementi sono in iCloud Drive: spariranno anche dagli altri dispositivi. Se cambi idea li ripristini da qui, oppure da iCloud.com (Eliminati di recente, 30 giorni).",
                         tint: .orange)
             }
+            if let disk = items.lazy.compactMap(\.diskName).first {
+                InfoBox(icon: "externaldrive",
+                        text: "\(items.filter { $0.diskName != nil }.count) elementi sono su un disco esterno («\(disk)»): vanno nel Cestino di quel disco. Tienilo collegato fino alla fine, e anche per ripristinare o per svuotare il Cestino. Time Machine di solito non copia i dischi esterni: se è l'unica copia, controlla bene.",
+                        tint: .orange)
+            }
             if appCount > 0 {
                 InfoBox(icon: "app.badge",
                         text: "Stai rimuovendo \(appCount) app. Chiudile prima di continuare: le app aperte vengono saltate. Le app scaricate dall'App Store si possono reinstallare gratis.",

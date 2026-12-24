@@ -80,6 +80,8 @@ struct RenParts {
     var dopo: String
     /// Estensione finale (minuscola); per i file senza estensione, quella riconosciuta dal contenuto.
     var ext: String
+    /// Quanto si sa della data: da «2026-03» non si inventa il giorno (nil = giorno intero).
+    var precisione: NameStyle.DateFormat? = nil
 }
 
 enum Organizer {
@@ -277,6 +279,7 @@ enum Organizer {
     ]
 
     static func localTopic(name: String, kind: String, modified: Date?) -> (macro: String, mini: String) {
+        if let plan = NamingPrefs.shared.plan { return plan.place(name: name, kind: kind, modified: modified) }
         let tokens = name.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         for rule in keywordRules {
             let hit = tokens.contains { t in rule.exact.contains(t) || rule.stems.contains(where: { t.hasPrefix($0) }) }
@@ -444,6 +447,7 @@ enum Organizer {
     static func refusalReason(_ file: OrgFile, source: URL, dest: URL, recursive: Bool) -> String? {
         let rootPath = source.standardizedFileURL.path
         if Renamer.refusal(forRoot: source) != nil || Renamer.refusal(forRoot: dest) != nil { return "Cartella non consentita" }
+        if !ExternalDisk.sameDisk(source, dest) { return "La cartella di arrivo è su un altro disco" }
         let filePath = file.url.standardizedFileURL.path
         if file.url.standardizedFileURL.pathComponents.contains("..") { return "Percorso non valido" }
         if recursive {
@@ -573,7 +577,7 @@ enum Organizer {
             let path = d.standardizedFileURL.path
             guard done.insert(path).inserted, path.hasPrefix(rootPath + "/") else { continue }
             let all = (try? fm.contentsOfDirectory(atPath: path)) ?? ["?"]
-            guard all.allSatisfy({ $0 == ".DS_Store" || $0 == ".localized" }) else { continue }
+            guard all.allSatisfy({ $0 == ".DS_Store" || $0 == ".localized" || $0 == "._.DS_Store" }) else { continue }
             if (try? fm.trashItem(at: d, resultingItemURL: nil)) != nil {
                 removed += 1
                 queue.append(d.deletingLastPathComponent())

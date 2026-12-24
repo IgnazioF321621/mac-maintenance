@@ -3,7 +3,7 @@ import AppKit
 import Photos
 import Vision
 
-// Sezione «Foto» (1.11.0): SOLO ANALISI. Si usa PhotoKit, lo strumento ufficiale di Apple: i file dentro
+// Sezione «Foto» (1.11.0): qui c'è SOLO L'ANALISI (l'eliminazione, dalla 1.12.0, sta in PhotoDelete.swift). Si usa PhotoKit, lo strumento ufficiale di Apple: i file dentro
 // la libreria non si aprono mai. Qui non c'è nessuna richiesta di modifica e nessuna richiesta può usare la rete:
 // scripts/make-app.sh controlla entrambe le cose e ferma la compilazione se cambiano.
 
@@ -50,6 +50,8 @@ struct PhotoGroup: Identifiable, Equatable {
             return sa < sb
         }?.id
     }
+    /// Quelle da togliere se si tiene la consigliata. Le preferite non si scelgono mai da sole.
+    var others: [PhotoItem] { let b = best; return items.filter { $0.id != b && !$0.favorite } }
     /// Il peso di tutte tranne quella da tenere.
     var extraBytes: Int64 { items.filter { $0.id != best }.reduce(0) { $0 + ($1.bytes ?? 0) } }
 }

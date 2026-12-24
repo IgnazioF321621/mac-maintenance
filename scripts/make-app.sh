@@ -3,8 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# La sezione «Foto» analizza soltanto: niente modifiche alla libreria e niente download da iCloud.
-if grep -rnE 'performChanges|ChangeRequest|isNetworkAccessAllowed *= *true|PHContentEditing' Sources; then
+# Libreria Foto: niente download da iCloud, e l'unica modifica ammessa è l'eliminazione in PhotoDelete.swift.
+if grep -rnE 'isNetworkAccessAllowed *= *true|PHContentEditing' Sources \
+   || grep -rnE 'performChanges|ChangeRequest' Sources --exclude=PhotoDelete.swift \
+   || grep -nE 'ChangeRequest' Sources/MacPulizia/PhotoDelete.swift | grep -v 'PHAssetChangeRequest\.deleteAssets('; then
   echo "ERRORE: il codice potrebbe modificare la libreria Foto o scaricare da iCloud"
   exit 1
 fi

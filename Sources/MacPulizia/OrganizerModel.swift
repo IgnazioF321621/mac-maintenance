@@ -68,9 +68,11 @@ final class OrganizerModel: ObservableObject {
     var root: URL { custom ?? folder.url }
     /// La cartella in cui nascono le cartelle per argomento.
     var destRoot: URL {
-        if let custom { return customInside ? custom : Archive.destination }
+        // Un disco esterno si riordina sempre al suo interno: i file non passano sul Mac.
+        if let custom { return customInside || onExternalDisk ? custom : Archive.destination }
         return unified ? Archive.destination : folder.url
     }
+    var onExternalDisk: Bool { custom.map { ExternalDisk.isExternal($0.path) } ?? false }
     var sourceName: String { custom?.lastPathComponent ?? folder.rawValue }
     var destName: String {
         destRoot.standardizedFileURL.path == Archive.destination.standardizedFileURL.path ? "Documenti" : destRoot.lastPathComponent
@@ -216,7 +218,7 @@ final class OrganizerModel: ObservableObject {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = "Riordina questa"
-        panel.message = "Scegli la cartella da riordinare (per esempio Documenti › 7. PERSONALE › Banche)."
+        panel.message = "Scegli la cartella da riordinare (per esempio Documenti › \(NamingPrefs.shared.plan == nil ? "7. PERSONALE › Banche" : "Casa › Bollette"))."
         panel.directoryURL = custom ?? OrgFolder.documents.url
         guard panel.runModal() == .OK, let url = panel.url?.standardizedFileURL else { return }
         if let why = Renamer.refusal(forRoot: url) { message = why; return }
@@ -338,7 +340,7 @@ final class OrganizerModel: ObservableObject {
         extraTopics = [:]
         let folderURL = root
         let all = unified
-        let isCustom = custom != nil, inside = customInside, recursive = customRecursive, only = onlyFiles
+        let isCustom = custom != nil, inside = customInside || onExternalDisk, recursive = customRecursive, only = onlyFiles
         let recent = usesRecent ? recentDays : 0
         let dest = destRoot
         let names = alsoRename
@@ -364,6 +366,15 @@ final class OrganizerModel: ObservableObject {
             let groups = all ? Archive.localSimilar(c.files.filter { f in
                 f.dirID.map { c.dirs.indices.contains($0) && c.dirs[$0].mode == .split } ?? true }) : []
             let topics = all ? Archive.existingTopics() : Organizer.existingTopics(in: dest)
+            // Senza Claude: i documenti si leggono qui (in parallelo), poi nomi e cartelle si decidono dal testo.
+            if names || NamingPrefs.shared.plan != nil {
+                LocalNaming.warm(c.files.map { ($0.url, LocalNaming.fileExt($0.url)) }) { done, n in
+                    Task { @MainActor [weak self] in
+                        if self?.phase == .collecting { self?.progress = "Leggo i documenti: \(done) di \(n)…" }
+                    }
+                }
+                LocalNaming.place(&c.files, topics: topics)
+            }
             if names {
                 for i in c.files.indices {
                     c.files[i].ren = Renamer.localParts(for: c.files[i].url, modified: c.files[i].modified)
@@ -384,6 +395,7 @@ final class OrganizerModel: ObservableObject {
                 self.tooMany = collected.tooMany
                 self.applyRules()
                 self.phase = .ready
+                self.progress = ""
                 if fetchCloud && !collected.cloudURLs.isEmpty {
                     // Alcuni file sono solo su iCloud: li scarico io e rileggo la cartella, così entrano nell'elenco.
                     self.downloadCloud()
@@ -449,6 +461,11 @@ final class OrganizerModel: ObservableObject {
         progress = "Preparo i nomi nuovi…"
         Task.detached(priority: .userInitiated) {
             var parts: [Int: RenParts] = [:]
+            LocalNaming.warm(snapshot.map { ($0.1, LocalNaming.fileExt($0.1)) }) { done, n in
+                Task { @MainActor [weak self] in
+                    if self?.naming == true { self?.progress = "Leggo i documenti: \(done) di \(n)…" }
+                }
+            }
             for (id, url, modified, existing) in snapshot {
                 if let existing { parts[id] = existing; continue }
                 if let p = Renamer.localParts(for: url, modified: modified) { parts[id] = p }
@@ -467,6 +484,30 @@ final class OrganizerModel: ObservableObject {
         }
     }
 
+    /// Lo stile dei nomi è cambiato nelle impostazioni.
+    func refreshNames() {
+        for i in files.indices { files[i].refreshName(enabled: alsoRename) }
+    }
+
+    /// Le correzioni scritte a mano, da ricordare dopo lo spostamento.
+    private static func lessons(_ list: [OrgFile]) -> [NamingPrefs.Lesson] {
+        list.compactMap { f in
+            guard f.renamed, let r = f.ren else { return nil }
+            guard f.nameEdited else {
+                return .init(localDesc: r.desc, localEnte: r.ente, desc: r.desc, ente: r.ente, corrected: false)
+            }
+            var stem = Renamer.stem(URL(fileURLWithPath: "/" + f.newName)), ente = ""
+            if let g = stem.range(of: #"^\[[^\]]+\]\s*"#, options: .regularExpression) {
+                ente = String(stem[g]).trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+                stem = String(stem[g.upperBound...])
+            }
+            let s = NameStyle.current.split(stem: stem, ext: r.ext)
+            let desc = (s?.rest ?? Renamer.parse(stem: stem).rest).trimmingCharacters(in: .whitespaces)
+            if ente.isEmpty { ente = s?.ente ?? "" }
+            return .init(localDesc: r.desc, localEnte: r.ente, desc: desc, ente: ente, corrected: true)
+        }
+    }
+
     /// Cambia a mano il nome nuovo di un file (vuoto = torna alla proposta).
     func setName(id: Int, to text: String) {
         guard let i = index(of: id) else { return }
@@ -476,6 +517,11 @@ final class OrganizerModel: ObservableObject {
             let ente = Renamer.clean(String(text[text.index(after: text.startIndex)..<close]))
             let rest = Renamer.clean(String(text[text.index(after: close)...]))
             t = ente.isEmpty ? rest : "[\(ente)] \(rest)"
+        } else if NameStyle.current.parentesi, !NameStyle.current.isOriginal,
+                  let open = text.firstIndex(of: "["), let close = text[open...].firstIndex(of: "]") {
+            // Stili con chi in mezzo o in fondo: «2026-03 [Enel] Bolletta luce».
+            t = [Renamer.clean(String(text[..<open])), "[" + Renamer.clean(String(text[text.index(after: open)..<close])) + "]",
+                 Renamer.clean(String(text[text.index(after: close)...]))].filter { !$0.isEmpty && $0 != "[]" }.joined(separator: " ")
         }
         if t.isEmpty {
             files[i].nameEdited = false
@@ -622,12 +668,14 @@ final class OrganizerModel: ObservableObject {
         let topics = diskTopics
         let fold = OrgRules.fold
         let existingMacros = Set(topics.keys.map(fold))
+        let ownMacros = Set((NamingPrefs.shared.plan?.folderNames ?? []).map(fold))
         let check = WordCheck.checker
         // Nomi propri da non toccare: gli enti dei nomi nuovi (es. «[Mario Rossi] Compenso…»).
         let enti = Set(files.compactMap { $0.ren?.ente }.filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
         for i in files.indices where !files[i].manual && files[i].macro != Organizer.junkFolder {
             let macro = files[i].macro
-            if !existingMacros.contains(fold(macro)) {
+            // I nomi scelti nelle impostazioni restano come li ha scritti la persona.
+            if !existingMacros.contains(fold(macro)), !ownMacros.contains(fold(macro)) {
                 files[i].macro = Organizer.sentenceCase(macro, keep: enti, isCommon: check)
             }
             let mini = files[i].mini
@@ -915,6 +963,7 @@ final class OrganizerModel: ObservableObject {
                 self.lastTrashed = trashedCount
                 let gone = Set(allMoved.map { $0.originalPath })
                 let failedPaths = Set(result.failed.map { $0.item.url.path })
+                NamingPrefs.shared.learn(Self.lessons(toMove.filter { gone.contains($0.url.path) }))
                 let movedIDs = Set(toMove.filter { !failedPaths.contains($0.url.path) }.map { $0.id })
                 // Tolgo dall'elenco i file spostati (e quelli che erano già al loro posto).
                 self.files.removeAll { gone.contains($0.url.path) || (all && movedIDs.contains($0.id)) }

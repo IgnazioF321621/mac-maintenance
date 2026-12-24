@@ -24,7 +24,7 @@ struct HistoryView: View {
         LazyList {
             Section {
                 InfoBox(icon: "arrow.uturn.backward.circle",
-                        text: "Qui trovi tutto ciò che è stato spostato nel Cestino o riordinato in nuove cartelle, e gli originali dei file compressi. «Ripristina» rimette l'elemento esattamente dov'era (per i file compressi, la versione compressa va nel Cestino). Per le pulizie funziona finché non svuoti il Cestino.")
+                        text: "Qui trovi tutto ciò che è stato spostato nel Cestino o riordinato in nuove cartelle, e gli originali dei file compressi. «Ripristina» rimette l'elemento esattamente dov'era (per i file compressi, la versione compressa va nel Cestino). Per le pulizie funziona finché non svuoti il Cestino. Per i file di un disco esterno, collega prima quel disco.")
                 if SpaceSaved.total(model.log) > 0 {
                     InfoBox(icon: "leaf.fill",
                             text: "Finora con Neatnik hai liberato \(Fmt.bytes(SpaceSaved.total(model.log)))"

@@ -99,9 +99,12 @@ struct DropTip: View {
     let item: SidebarItem
     var body: some View {
         if let t = item.dropTip {
-            Label(t, systemImage: "hand.draw")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Label(t, systemImage: "hand.draw")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                DiskMenu(item: item)
+            }
         }
     }
 }
@@ -261,7 +264,8 @@ struct FolderScanBar: View {
             Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Solo in: \(scan.names)").font(.callout.bold()).lineLimit(1).truncationMode(.middle)
-                Text("\(scan.filesExamined) file esaminati" + (scan.cloudOnly > 0 ? " · \(scan.cloudOnly) solo su iCloud, non aperti" : ""))
+                Text("\(scan.filesExamined) file esaminati" + (scan.cloudOnly > 0 ? " · \(scan.cloudOnly) solo su iCloud, non aperti" : "")
+                    + (scan.roots.contains { ExternalDisk.isExternal($0.path) } ? " · doppioni cercati solo dentro lo stesso disco" : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)

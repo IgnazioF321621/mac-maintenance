@@ -10,8 +10,8 @@ enum Safety {
         home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
     }
 
-    /// Cartelle di sistema: mai analizzate.
-    static let systemPrefixes = ["/System", "/Library", "/private", "/usr", "/bin", "/sbin", "/cores", "/dev", "/opt", "/Volumes"]
+    /// Cartelle di sistema: mai analizzate. I dischi esterni (/Volumes) hanno le loro regole in `ExternalDisk`.
+    static let systemPrefixes = ["/System", "/Library", "/private", "/usr", "/bin", "/sbin", "/cores", "/dev", "/opt"]
 
     /// Pacchetti gestiti da altre app (Foto, Musica, Portachiavi...): mai aperti.
     static let protectedExtensions: Set<String> = [
@@ -22,6 +22,7 @@ enum Safety {
     static func isProtected(_ url: URL) -> Bool {
         let path = url.path
         if systemPrefixes.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return true }
+        if ExternalDisk.isExternal(path) && ExternalDisk.refusal(url) != nil { return true }
         if path.contains("/Library/Keychains") { return true }
         for component in url.pathComponents {
             let ext = (component as NSString).pathExtension.lowercased()

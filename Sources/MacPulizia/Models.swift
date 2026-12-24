@@ -40,7 +40,8 @@ struct DuplicateGroup: Identifiable {
     static func placementScore(_ url: URL) -> Int {
         let home = Safety.home.standardizedFileURL.path
         let path = url.standardizedFileURL.path
-        let rel = path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
+        let base = ExternalDisk.volume(of: path) ?? home
+        let rel = path.hasPrefix(base + "/") ? String(path.dropFirst(base.count + 1)) : path
         let comps = rel.components(separatedBy: "/")
         let folders = comps.dropLast().map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
         let name = url.deletingPathExtension().lastPathComponent

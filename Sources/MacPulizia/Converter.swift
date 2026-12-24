@@ -460,7 +460,9 @@ enum Converter {
         let dest = Organizer.uniqueDestination(dir, name: base + "." + ext)
         let original = (try? fm.attributesOfItem(atPath: item.url.path)) ?? [:]
         do {
-            try fm.moveItem(at: tmp, to: dest)
+            let ready = try ExternalDisk.stage(tmp, in: dir)
+            defer { if ready != tmp { try? fm.removeItem(at: ready) } }   // solo se non è stato messo al suo posto
+            try fm.moveItem(at: ready, to: dest)
         } catch {
             return (nil, "Non riesco a salvare il file convertito: \(error.localizedDescription)")
         }

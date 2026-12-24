@@ -23,6 +23,8 @@ enum Fmt {
         let path = url.path
         let home = Safety.home.path
         if path.hasPrefix(home) { return "~" + path.dropFirst(home.count) }
+        // Dischi esterni: «LaCie/Foto» invece di «/Volumes/LaCie/Foto».
+        if path.hasPrefix("/Volumes/") { return String(path.dropFirst("/Volumes/".count)) }
         return path
     }
 }

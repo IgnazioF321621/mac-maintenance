@@ -12,6 +12,7 @@ struct RenameView: View {
     @State private var allFolders = false
     @State private var editingFolder: Int?
     @State private var folderText = ""
+    @AppStorage(NamingPrefs.claudeKey) private var usesClaude = true
 
     /// Il colore della sezione (come la sua icona viola nella barra laterale).
     static let teal = Color.purple
@@ -83,10 +84,12 @@ struct RenameView: View {
             }
         }
         if ready {
-            StepCard(n: 2, title: "Chiedi aiuto a Claude", note: "facoltativo", done: ren.claudeUsed) {
-                chatStep
+            if usesClaude {
+                StepCard(n: 2, title: "Chiedi aiuto a Claude", note: "facoltativo", done: ren.claudeUsed) {
+                    chatStep
+                }
             }
-            StepCard(n: 3, title: "Controlla e rinomina", done: ren.summary != nil && ren.renameCount == 0) {
+            StepCard(n: usesClaude ? 3 : 2, title: "Controlla e rinomina", done: ren.summary != nil && ren.renameCount == 0) {
                 applyStep
             }
         }
@@ -166,7 +169,7 @@ struct RenameView: View {
             Text(ren.files.isEmpty && ren.folders.isEmpty ? "Nessun file da rinominare qui. 👍" : "Tutti i nomi vanno già bene: non c'è niente da cambiare. 👍")
                 .font(.callout).foregroundStyle(.secondary)
         } else {
-            Text("Guarda l'elenco qui sotto: a sinistra il nome di adesso, sotto quello nuovo. Con la matita correggi descrizione, ente e la parola dopo la data; togli la spunta ai file da lasciare come sono.")
+            Text(applyHint)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button {
                 ren.showConfirm = true
@@ -183,6 +186,11 @@ struct RenameView: View {
                 Text(a).font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var applyHint: String {
+        let base = "Guarda l'elenco qui sotto: a sinistra il nome di adesso, sotto quello nuovo. Con la matita correggi descrizione, ente e la parola \(ren.style.isOriginal ? "dopo la data" : "in coda"); togli la spunta ai file da lasciare come sono."
+        return usesClaude ? base : base + " Le tue correzioni valgono anche la prossima volta per i file simili."
     }
 
     /// «12 file e 2 cartelle»
@@ -210,7 +218,8 @@ struct RenameView: View {
                     }
                     .buttonStyle(.link)
                 }
-                Text("Claude può proporre un nome migliore anche per le cartelle; puoi anche cambiarlo tu con la matita. Cambia solo il nome, la cartella resta dov'è.")
+                Text((usesClaude ? "Claude può proporre un nome migliore anche per le cartelle; puoi anche cambiarlo tu con la matita. " : "Puoi cambiare il nome di una cartella con la matita. ")
+                     + "Cambia solo il nome, la cartella resta dov'è.")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(shown) { d in
                     folderRow(d)
@@ -286,12 +295,15 @@ struct RenameView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Rinomina con un criterio unico").font(.title2.bold()).foregroundStyle(.white)
-                Text("Esempio: «scan0003 (1).pdf» → «\(ren.style.example)». Senza ente, niente parentesi.")
+                Text("Esempio: «scan0003 (1).pdf» → «\(ren.style.example)»." + (ren.style.isOriginal ? " Senza ente, niente parentesi." : ""))
                     .font(.callout).foregroundStyle(.white.opacity(0.9))
                     .contentTransition(.interpolate)
                     .animation(.easeInOut, value: ren.style)
             }
             Spacer()
+            Button { NamingCenter.shared.show(.names) } label: { Label("Cambia stile", systemImage: "slider.horizontal.3") }
+                .disabled(ren.busy)
+                .help("Scegli come vuoi i nomi dei file")
         }
         .padding(16)
         .background(
@@ -339,6 +351,17 @@ struct RenameView: View {
 
     // MARK: Anteprima
 
+    private var previewHint: String {
+        let source: String
+        if ren.claudeUsed { source = "Descrizioni proposte da Claude. " }
+        else if usesClaude { source = "Descrizioni ricavate dal nome attuale. " }
+        else { source = "Nomi ricavati dal nome attuale e dal testo dei documenti. " }
+        if !ren.style.isOriginal {
+            return source + "Clicca la matita per correggere descrizione, chi e la parola in coda (es. «saldo»), togli la spunta ai file da lasciare come sono."
+        }
+        return source + "Clicca la matita per correggere descrizione, ente (all'inizio tra parentesi quadre) e la parola dopo la data (es. «saldo» per il pagamento, che così sta subito dopo la sua bolletta), togli la spunta ai file da lasciare come sono."
+    }
+
     @ViewBuilder
     private var preview: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -350,8 +373,7 @@ struct RenameView: View {
                 }
                 Spacer()
             }
-            Text((ren.claudeUsed ? "Descrizioni proposte da Claude. " : "Descrizioni ricavate dal nome attuale. ")
-                 + "Clicca la matita per correggere descrizione, ente (all'inizio tra parentesi quadre) e la parola dopo la data (es. «saldo» per il pagamento, che così sta subito dopo la sua bolletta), togli la spunta ai file da lasciare come sono.")
+            Text(previewHint)
                 .font(.caption).foregroundStyle(.secondary)
             if ren.skippedCloud > 0 {
                 HStack(spacing: 10) {
@@ -444,7 +466,7 @@ struct RenameView: View {
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 170)
                             .onSubmit { ren.setDesc(f.id, editText, ente: editEnte, dopo: editDopo); editing = nil }
-                        TextField("Dopo la data (es. saldo)", text: $editDopo)
+                        TextField(ren.style.isOriginal ? "Dopo la data (es. saldo)" : "In coda (es. saldo)", text: $editDopo)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 150)
                             .onSubmit { ren.setDesc(f.id, editText, ente: editEnte, dopo: editDopo); editing = nil }
@@ -461,6 +483,10 @@ struct RenameView: View {
                         if !f.addedExt.isEmpty && f.include {
                             Text("+ .\(f.addedExt)").font(.caption2).foregroundStyle(.secondary)
                                 .help("Il file non aveva l'estensione: dal contenuto è un file .\(f.addedExt), la aggiungo.")
+                        }
+                        if f.remembered && f.include && !f.unchanged {
+                            Image(systemName: "clock.arrow.circlepath").font(.caption).foregroundStyle(.secondary)
+                                .help("Nome preso da una tua correzione precedente")
                         }
                         if f.byClaude { Image(systemName: "sparkles").foregroundStyle(MoveShowView.claudeOrange).help("Proposto da Claude") }
                     }

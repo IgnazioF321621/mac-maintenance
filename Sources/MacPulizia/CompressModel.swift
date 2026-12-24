@@ -51,12 +51,17 @@ final class CompressModel: ObservableObject {
 
     /// Cartelle o file trascinati: si cerca solo lì (nil = tutto il Mac).
     @Published var scope: [URL]?
+    /// Perché la cartella trascinata non si può usare.
+    @Published var message: String?
 
     /// Arrivano file o cartelle trascinati: cerca solo lì. Per i file scelti a mano niente soglie minime.
     func scan(dropped urls: [URL]) {
         guard !busy else { return }
         let ok = urls.filter { !Safety.isProtected($0) }
-        guard !ok.isEmpty else { return }
+        guard !ok.isEmpty else {
+            message = urls.lazy.compactMap { ExternalDisk.refusal($0) }.first ?? "Queste cartelle sono di sistema o di un'app: non le guardo."
+            return
+        }
         scope = ok
         let onlyFiles = ok.allSatisfy { !FileDrop.isFolder($0) }
         scan(roots: ok, limits: onlyFiles ? .tiny : CompressScanner.Limits())
@@ -73,6 +78,7 @@ final class CompressModel: ObservableObject {
     func scan(roots: [URL]? = nil, limits: CompressScanner.Limits = CompressScanner.Limits()) {
         guard !busy else { return }
         phase = .scanning
+        message = nil
         summary = nil
         progressText = "Cerco i file…"
         flag.reset()

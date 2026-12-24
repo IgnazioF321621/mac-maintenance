@@ -142,6 +142,8 @@ final class Scanner {
             if isCancelled() { break }
             if skipNames.contains(item.lastPathComponent) { continue }
             let resolved = item.resolvingSymlinksInPath()
+            // Un collegamento a un disco esterno: i dischi si guardano solo quando li scegli tu.
+            if ExternalDisk.isExternal(resolved.path) { continue }
             let v = try? resolved.resourceValues(forKeys: fileKeySet)
             if v?.isDirectory == true {
                 acc.excludedPaths.insert(resolved.path)
@@ -244,12 +246,15 @@ final class Scanner {
     // MARK: - Doppioni (confronto del contenuto, non del nome)
 
     private func findDuplicates(_ candidates: [FileEntry]) -> [DuplicateGroup] {
-        let bySize = Dictionary(grouping: candidates, by: { $0.size }).filter { $0.value.count > 1 }
+        // Solo dentro lo stesso disco: una copia sul Mac e una sul disco esterno sono un backup, non un doppione.
+        struct Key: Hashable { let size: Int64; let disk: String? }
+        let bySize = Dictionary(grouping: candidates, by: { Key(size: $0.size, disk: ExternalDisk.volume(of: $0.url.path)) }).filter { $0.value.count > 1 }
         let toCheck = bySize.values.reduce(0) { $0 + $1.count }
         var checked = 0
         var groups: [DuplicateGroup] = []
 
-        for (size, files) in bySize {
+        for (key, files) in bySize {
+            let size = key.size
             if isCancelled() { break }
             // Escludi collegamenti allo stesso file fisico (hard link).
             var seen = Set<String>()

@@ -43,7 +43,7 @@ struct DestinationPanel: View {
             Divider()
             VStack(alignment: .leading, spacing: 6) {
                 if addingMacro {
-                    TextField("Cartella principale (es. 8. TECNOLOGIA)", text: $newMacro).textFieldStyle(.roundedBorder)
+                    TextField("Cartella principale (es. \(NamingPrefs.shared.plan == nil ? "8. TECNOLOGIA" : "Hobby"))", text: $newMacro).textFieldStyle(.roundedBorder)
                     TextField("Sottocartella (es. Manuali)", text: $newMacroMini).textFieldStyle(.roundedBorder)
                         .onSubmit(addMacro)
                     HStack {
@@ -258,7 +258,7 @@ struct DestinationPicker: View {
             Divider()
             HStack(spacing: 6) {
                 Text("Nuova cartella principale:").font(.callout)
-                TextField("es. 8. TECNOLOGIA", text: $newMacro).textFieldStyle(.roundedBorder)
+                TextField("es. \(NamingPrefs.shared.plan == nil ? "8. TECNOLOGIA" : "Hobby")", text: $newMacro).textFieldStyle(.roundedBorder)
                 Text("›")
                 TextField("sottocartella", text: $newMacroMini).textFieldStyle(.roundedBorder)
                 Button("Crea e sposta") {
@@ -335,7 +335,7 @@ struct RuleEditor: View {
         let matches = org.matching(rule)
         VStack(alignment: .leading, spacing: 12) {
             Text(isNew ? "Nuova regola" : "Modifica la regola").font(.title3.bold())
-            Text("Quando il nome di un file contiene queste parole, il file va sempre nella cartella che scegli. Le regole valgono per l'archivio Documenti e vincono sulla proposta locale e su Claude.")
+            Text("Quando il nome di un file contiene queste parole, il file va sempre nella cartella che scegli. Le regole valgono per l'archivio Documenti e vincono sulla proposta automatica\(NamingPrefs.shared.usesClaude ? " e su quella di Claude" : "").")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
