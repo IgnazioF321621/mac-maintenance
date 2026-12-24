@@ -3,6 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# La sezione «Foto» analizza soltanto: niente modifiche alla libreria e niente download da iCloud.
+if grep -rnE 'performChanges|ChangeRequest|isNetworkAccessAllowed *= *true|PHContentEditing' Sources; then
+  echo "ERRORE: il codice potrebbe modificare la libreria Foto o scaricare da iCloud"
+  exit 1
+fi
+
 swift build -c release --arch arm64 --arch x86_64
 BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 

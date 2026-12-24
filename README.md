@@ -78,6 +78,12 @@ Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in qu
 
 La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e dell'iPhone, PowerPoint/Keynote/Word con foto e video, PDF scansionati) c'è la «Perdita leggera»: video al massimo in Full HD, foto dentro i documenti al massimo 2560 pixel, immagini dei PDF alla risoluzione per lo schermo. Si sceglie file per file, con l'Anteprima per i video.
 
+### 10. Guardare cosa c'è da ripulire nelle foto (sezione «Foto»)
+1. Clicca **Analizza le foto**. macOS chiede il permesso per la libreria: rispondi **Consenti**. Apple non offre un permesso di sola lettura, ma questa sezione guarda soltanto: non elimina e non modifica nulla.
+2. Alla fine trovi cinque elenchi: scatti **quasi uguali** (con la stella su quella consigliata), foto **sfocate**, **screenshot**, **documenti** fotografati e **video** dal più pesante. Un clic su una foto la ingrandisce.
+3. Con «Ottimizza spazio» molti originali sono solo su iCloud: l'app usa le miniature già presenti sul Mac e non scarica nulla. Le foto senza miniatura sono contate a parte.
+4. Le foto doppie identiche si uniscono dall'app Foto, album **Duplicati**.
+
 ### Aggiornare l'app
 Dalla versione 0.8.0 l'app si chiama **Neatnik**: dopo averla installata, metti nel Cestino la vecchia **Pulizia Mac** da Applicazioni (cronologia, ripristino e cartella PuliziaMac/organizza restano uguali) e in «Accesso completo al disco» attiva Neatnik.
 
@@ -91,7 +97,7 @@ Scarica di nuovo **Neatnik.zip** dalla stessa pagina Releases e sostituisci l'ap
 - Mai eliminazioni definitive: solo spostamento nel Cestino, con registro per il ripristino.
 - Nei doppioni resta sempre almeno una copia; app Apple, app aperte e dati di macOS non si possono rimuovere.
 - Mai cartelle di sistema di macOS, mai il Portachiavi.
-- Mai la libreria di Foto: per le foto doppie si usa l'album **Duplicati** dell'app Foto.
+- Mai i file dentro la libreria di Foto. La sezione «Foto» la legge con lo strumento ufficiale di Apple (PhotoKit), senza modificarla e senza usare la rete; per le foto doppie si usa l'album **Duplicati** dell'app Foto.
 - I file di iCloud non scaricati sul Mac vengono saltati: l'analisi non scarica nulla.
 
 ## Per chi sviluppa

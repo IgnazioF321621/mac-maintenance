@@ -44,6 +44,7 @@ final class AppModel: ObservableObject {
     let renamer = RenameModel()
     let merger = MergeModel()
     let converter = ConvertModel()
+    let photos = PhotosModel()
 
     private(set) var candidates: [URL: CleanupItem] = [:]
     private let flag = CancelFlag()

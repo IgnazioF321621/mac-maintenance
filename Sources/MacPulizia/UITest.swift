@@ -92,6 +92,26 @@ enum UITest {
         rn.skipped = 12
         rn.cloudOnly = (1...5).map { base.appendingPathComponent("Ginevra - CI Retro \($0)") }
 
+        // Foto: libreria finta (la prova non apre quella vera).
+        var fakePhotos = PhotoScanResult()
+        fakePhotos.items = (0..<3000).map { i in
+            var p = PhotoItem(id: "finta-\(i)", name: "IMG_\(1000 + i).HEIC", date: Date().addingTimeInterval(Double(i - 3000) * 3600), bytes: 2_500_000)
+            p.isVideo = i % 40 == 0
+            p.screenshot = !p.isVideo && i % 9 == 0
+            p.document = !p.isVideo && !p.screenshot && i % 11 == 0
+            p.duration = p.isVideo ? 75 : 0
+            p.seen = i % 13 != 0
+            p.sharpness = p.seen ? Double(i % 500) : nil
+            p.favorite = i % 17 == 0
+            return p
+        }
+        model.photos.show(fakePhotos)
+        let videoModel = PhotosModel()
+        videoModel.show(fakePhotos)
+        videoModel.category = .videos
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        model.photos.setGroups((0..<200).map { g in PhotoGroup(items: Array(fakePhotos.items[(g * 5)..<(g * 5 + 4)])) })
+
         let views: [(String, AnyView)] = [
             ("Rinomina", AnyView(RenameView(ren: model.renamer))),
             ("Salute del Mac", AnyView(HealthView())),
@@ -108,7 +128,8 @@ enum UITest {
             ("Cache e residui", AnyView(CachesView())),
             ("Cronologia", AnyView(HistoryView())),
             ("Sicurezza", AnyView(SafetyView())),
-            ("Foto", AnyView(PhotosView())),
+            ("Foto", AnyView(PhotosView(photos: model.photos))),
+            ("Foto - video", AnyView(PhotosView(photos: videoModel))),
             ("Finestra principale", AnyView(ContentView())),
         ]
         for (name, view) in views {

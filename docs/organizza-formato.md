@@ -141,6 +141,8 @@ Contiene solo i file sparsi al primo livello della cartella (non le sottocartell
 - `cartella` deve coincidere con quella dell'inventario.
 - `macro` e `mini`: brevi, in italiano, al massimo 3 parole; niente `/`, `:` o `..` (l'app li ripulisce comunque).
 - Al massimo ~10 macro-argomenti in tutto; file poco chiari in `Da smistare` / `Vari`.
+- Un ente, una persona o un fornitore ha una cartella propria da 2 file in su (regola di Ignazio, 2026-12-24);
+  un file da solo va nella cartella generale della categoria (es. `Fornitori/Vari`).
 - I file non citati restano con la proposta locale.
 - **Non spostare né modificare i file**: li sposta l'app, dopo che la persona ha approvato l'anteprima.
   Ogni spostamento è registrato e si annulla da «Cronologia e ripristino».
