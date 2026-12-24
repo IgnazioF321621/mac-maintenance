@@ -9,7 +9,7 @@ final class RenameModel: ObservableObject {
 
     @Published var source: Source = .folder(.downloads)
     @Published var recursive = false
-    @Published var style: RenameStyle = .enteFirst { didSet { refreshNames() } }
+    @Published var style: NameStyle = .current { didSet { refreshNames() } }
     @Published var files: [RenFile] = []
     @Published var phase: Phase = .idle
     @Published var skipped = 0
@@ -176,7 +176,13 @@ final class RenameModel: ObservableObject {
         if case .custom = source { isCustom = true }
         let withRoot = isCustom
         Task.detached(priority: .userInitiated) {
-            let c = Renamer.collect(root: rootURL, recursive: rec, only: only, includeRecent: withRecent)
+            var c = Renamer.collect(root: rootURL, recursive: rec, only: only, includeRecent: withRecent)
+            LocalNaming.improve(&c.files) { done, n in
+                Task { @MainActor [weak self] in
+                    if self?.phase == .collecting { self?.progress = "Leggo i documenti: \(done) di \(n)…" }
+                }
+            }
+            let collected = c
             // Cartelle: solo quando si lavora su una cartella (non su file scelti uno per uno).
             var dirs: [RenFolder] = []
             if only == nil {
@@ -192,16 +198,17 @@ final class RenameModel: ObservableObject {
                 // Maiuscole (con il dizionario del Mac per riconoscere i nomi propri): sul thread principale.
                 let check = WordCheck.checker
                 // Gli enti dei file (es. «[Brian Tracy] Goals!») sono nomi propri: nelle cartelle restano maiuscoli.
-                let enti = Set(c.files.map(\.ente).filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
+                let enti = Set(collected.files.map(\.ente).filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
                 self.folders = folderList.map { RenameModel.caseFixed($0, isCommon: check, keep: enti) }
-                self.files = c.files
-                self.skipped = c.skipped
-                self.cloudOnly = c.cloudOnly
-                self.recentFiles = c.recent
-                self.tooMany = c.tooMany
+                self.files = collected.files
+                self.skipped = collected.skipped
+                self.cloudOnly = collected.cloudOnly
+                self.recentFiles = collected.recent
+                self.tooMany = collected.tooMany
                 self.refreshNames()
                 self.phase = .ready
-                if fetchCloud && !c.cloudOnly.isEmpty {
+                self.progress = ""
+                if fetchCloud && !collected.cloudOnly.isEmpty {
                     // File solo su iCloud: li scarico io e rileggo, così entrano nell'elenco (1.10).
                     self.downloadCloud()
                 } else if self.importWhenReady {
@@ -322,6 +329,8 @@ final class RenameModel: ObservableObject {
         files[i].desc = text
         files[i].ente = ente
         files[i].dopo = dopo
+        files[i].edited = true
+        files[i].remembered = false
         refreshNames()
     }
 
@@ -431,7 +440,7 @@ final class RenameModel: ObservableObject {
                     if self?.progress.isEmpty == false { self?.progress = "Leggo l'inizio dei file: \(d) di \(n)…" }
                 }
             }) : []
-            var inv = Inventory(versione: 1, tipo: "rinomina", cartella: rootPath, stile: st.rawValue,
+            var inv = Inventory(versione: 1, tipo: "rinomina", cartella: rootPath, stile: st.pattern,
                                 creato: ISO8601DateFormatter().string(from: Date()), istruzioni: Self.instructions,
                                 file: snapshot.enumerated().map { k, f in
                                     InvFile(percorso: f.rel, nome: f.name, tipo: f.kind,
@@ -510,8 +519,11 @@ final class RenameModel: ObservableObject {
                (1990...(Calendar.current.component(.year, from: Date()) + 1)).contains(Calendar.current.component(.year, from: d)) {
                 files[i].date = d
                 files[i].dateSource = "da Claude"
+                files[i].precisione = nil
             }
             files[i].byClaude = true
+            files[i].edited = false
+            files[i].remembered = false
             applied += 1
         }
         self.files = files
@@ -573,6 +585,11 @@ final class RenameModel: ObservableObject {
                     self.picked = p.map { u in renamed[u.path].map { URL(fileURLWithPath: $0) } ?? u }
                 }
                 self.progress = ""
+                // Le correzioni fatte con la matita si ricordano solo a rinomina riuscita.
+                let done = Set(fileResult.moved.map(\.originalPath))
+                NamingPrefs.shared.learn(list.filter { done.contains($0.url.path) }.map {
+                    .init(localDesc: $0.localDesc, localEnte: $0.localEnte, desc: $0.desc, ente: $0.ente, corrected: $0.edited)
+                })
                 // Riepilogo (1.10): rinominati, saltati e perché.
                 let fileN = fileResult.moved.count, dirN = dirResult.moved.count
                 var sum = WorkSummary(title: "Riepilogo: \(fileN) file" + (dirN > 0 ? " e \(dirN) cartell\(dirN == 1 ? "a" : "e")" : "") + " rinominati")

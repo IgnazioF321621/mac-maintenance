@@ -66,9 +66,12 @@ struct OrganizeView: View {
     @State private var renameText = ""
     @State private var dropKey: String?
     @State private var kinds: Set<FileKind> = []
+    @AppStorage(NamingPrefs.claudeKey) private var usesClaude = true
     @AppStorage("organizza.scheda") private var tabRaw = OrgTab.riordina.rawValue
 
-    private var tab: OrgTab { OrgTab(rawValue: tabRaw) ?? .riordina }
+    /// «Unisci cartelle» funziona solo con la proposta di Claude.
+    private var tabs: [OrgTab] { usesClaude ? OrgTab.allCases : [.riordina, .regole] }
+    private var tab: OrgTab { OrgTab(rawValue: tabRaw).flatMap { tabs.contains($0) ? $0 : nil } ?? .riordina }
 
     private var ready: Bool { org.phase != .idle && org.phase != .collecting }
 
@@ -128,12 +131,12 @@ struct OrganizeView: View {
             }
         )
         .alert("Nome nuovo", isPresented: Binding(get: { renamingID != nil }, set: { if !$0 { renamingID = nil } })) {
-            TextField("[Ente] AAAA-MM Descrizione", text: $renameText)
+            TextField(NameStyle.current.pattern, text: $renameText)
             Button("Salva") { if let id = renamingID { org.setName(id: id, to: renameText) }; renamingID = nil }
             Button("Torna alla proposta") { if let id = renamingID { org.setName(id: id, to: "") }; renamingID = nil }
             Button("Annulla", role: .cancel) { renamingID = nil }
         } message: {
-            Text("Scrivi il nome come preferisci, per esempio «[Enegan] Luce 2024-07 Fattura». L'estensione si aggiunge da sola.")
+            Text("Scrivi il nome come preferisci, per esempio «\((NameStyle.current.example as NSString).deletingPathExtension)». L'estensione si aggiunge da sola.")
         }
         .alert(confirmTitle, isPresented: $org.showApplyConfirm) {
             Button("Annulla", role: .cancel) {}
@@ -141,6 +144,12 @@ struct OrganizeView: View {
         } message: {
             Text(confirmText)
         }
+    }
+
+    private var proposalSource: String {
+        if org.claudeUsed { return "Proposta di Claude" }
+        return usesClaude ? "Proposta locale (tipo di file, parole nel nome, anno)"
+                          : "Proposta automatica (parole nel nome, testo dei documenti, tipo di file)"
     }
 
     private var confirmText: String {
@@ -202,7 +211,7 @@ struct OrganizeView: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        if ready {
+        if ready && usesClaude {
             StepCard(n: 2, title: "Chiedi aiuto a Claude", note: "facoltativo", done: org.claudeUsed) {
                 chatStep
             }
@@ -292,7 +301,7 @@ struct OrganizeView: View {
                     Label("Altra cartella…", systemImage: "folder.badge.plus")
                 }
                 .disabled(busy)
-                .help("Scegli una cartella qualsiasi da riordinare, per esempio Documenti › 7. PERSONALE › Banche")
+                .help("Scegli una cartella qualsiasi da riordinare, per esempio Documenti › \(NamingPrefs.shared.plan == nil ? "7. PERSONALE › Banche" : "Casa › Bollette")")
                 Spacer(minLength: 0)
             }
             if org.custom == nil { DropTip(item: .organize) }
@@ -353,8 +362,12 @@ struct OrganizeView: View {
             Toggle(isOn: $org.alsoRename) {
                 Label("Proponi anche il nome nuovo", systemImage: "character.cursor.ibeam")
             }
-            .help("Riordino + Rinomina insieme: «[Ente] AAAA-MM Descrizione», come nella sezione Rinomina")
+            .help("Riordino + Rinomina insieme: «\(NameStyle.current.pattern)», come nella sezione Rinomina")
             .disabled(busy)
+            Button { NamingCenter.shared.show(.names) } label: { Label("Stile e cartelle", systemImage: "slider.horizontal.3") }
+                .buttonStyle(.link)
+                .disabled(busy)
+                .help("Scegli come vuoi i nomi dei file e le cartelle di partenza")
             if org.usesRecent {
                 Picker(selection: $org.recentDays) {
                     Text("nessuno").tag(0)
@@ -390,11 +403,11 @@ struct OrganizeView: View {
                 .buttonStyle(.borderedProminent)
             }
             if org.rules.isEmpty {
-                Text("Esempio: «il nome contiene Enegan» → 7. PERSONALE › Casa › Utenze. Puoi anche selezionare dei file nell'anteprima e cliccare «Crea una regola».")
+                Text("Esempio: «il nome contiene Enegan» → \(NamingPrefs.shared.plan == nil ? "7. PERSONALE › Casa › Utenze" : "Casa › Bollette"). Puoi anche selezionare dei file nell'anteprima e cliccare «Crea una regola».")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(org.rules) { r in ruleRow(r) }
-                Text("Le regole si provano dall'alto: vale la prima che va bene. Contano solo quando i file vanno nell'archivio Documenti, e vincono sulla proposta automatica e su quella di Claude.")
+                Text("Le regole si provano dall'alto: vale la prima che va bene. Contano solo quando i file vanno nell'archivio Documenti, e vincono sulla proposta automatica\(usesClaude ? " e su quella di Claude" : "").")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
@@ -482,7 +495,7 @@ struct OrganizeView: View {
                 Spacer(minLength: 0)
             }
             HStack(spacing: 6) {
-                ForEach(OrgTab.allCases) { t in
+                ForEach(tabs) { t in
                     Button {
                         withAnimation(.easeInOut(duration: 0.15)) { tabRaw = t.rawValue }
                     } label: {
@@ -607,7 +620,7 @@ struct OrganizeView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!canApply)
             }
-            Text((org.claudeUsed ? "Proposta di Claude" : "Proposta locale (tipo di file, parole nel nome, anno)")
+            Text(proposalSource
                  + (org.rules.contains { $0.attiva } && org.rulesActive ? " e delle tue regole" : "")
                  + ". Per cambiare cartella trascina il file, oppure clicca il nome per selezionarne più di uno. Togli la spunta ai file da lasciare dove sono.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

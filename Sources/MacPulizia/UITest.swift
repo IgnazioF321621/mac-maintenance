@@ -114,6 +114,8 @@ enum UITest {
 
         let views: [(String, AnyView)] = [
             ("Rinomina", AnyView(RenameView(ren: model.renamer))),
+            ("Stile dei nomi", AnyView(NamingSetupView(model: model, page: .names, firstRun: true, onClose: {}))),
+            ("Cartelle di partenza", AnyView(NamingSetupView(model: model, page: .folders, firstRun: true, onClose: {}))),
             ("Salute del Mac", AnyView(HealthView())),
             ("App all'avvio", AnyView(StartupView())),
             ("Icone cartelle", AnyView(FolderIconsView())),

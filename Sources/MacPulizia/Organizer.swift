@@ -80,6 +80,8 @@ struct RenParts {
     var dopo: String
     /// Estensione finale (minuscola); per i file senza estensione, quella riconosciuta dal contenuto.
     var ext: String
+    /// Quanto si sa della data: da «2026-03» non si inventa il giorno (nil = giorno intero).
+    var precisione: NameStyle.DateFormat? = nil
 }
 
 enum Organizer {
@@ -277,6 +279,7 @@ enum Organizer {
     ]
 
     static func localTopic(name: String, kind: String, modified: Date?) -> (macro: String, mini: String) {
+        if let plan = NamingPrefs.shared.plan { return plan.place(name: name, kind: kind, modified: modified) }
         let tokens = name.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         for rule in keywordRules {
             let hit = tokens.contains { t in rule.exact.contains(t) || rule.stems.contains(where: { t.hasPrefix($0) }) }

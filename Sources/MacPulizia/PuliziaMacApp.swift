@@ -13,10 +13,17 @@ struct PuliziaMacApp: App {
             ContentView()
                 .environmentObject(model)
                 .frame(minWidth: 960, idealWidth: 1150, minHeight: 640, idealHeight: 780)
+                .modifier(NamingSheet(model: model))
         }
         .defaultSize(width: 1150, height: 780)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Impostazioni…") { NamingCenter.shared.show(.names) }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+        }
     }
 }
 
@@ -28,6 +35,8 @@ enum Launcher {
         } else if CommandLine.arguments.contains("--self-test") {
             SelfTest.run()
         } else {
+            // Prima di tutto il resto: dopo, le tracce dell'app esisterebbero già.
+            MainActor.assumeIsolated { NamingCenter.shared.checkFirstRun() }
             PuliziaMacApp.main()
         }
     }
@@ -142,6 +151,7 @@ enum SelfTest {
         archiveTest()
         compressTest()
         renameTest()
+        namingTest()
         extrasTest()
         organizeExtrasTest()
         mergeTest()

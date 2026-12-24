@@ -4,7 +4,7 @@ Un'app per macOS che analizza il Mac e mostra cosa occupa spazio: doppioni, file
 
 **Niente si tocca senza la tua conferma, e tutto è reversibile.** L'analisi legge soltanto. Poi scegli con le caselle cosa togliere, controlli l'elenco in una finestra di revisione, e gli elementi vanno nel **Cestino** (mai eliminati definitivamente). La sezione **Cronologia e ripristino** li rimette al loro posto con un clic, finché non svuoti il Cestino.
 
-Requisiti: Mac con chip Apple (M1 o successivi), macOS 14 o più recente.
+Requisiti: Mac Intel o con chip Apple, macOS 14 o più recente.
 
 ---
 
@@ -63,6 +63,11 @@ Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in qu
 - File senza estensione (es. «Ginevra - CI Fronte»): l'app riconosce dal contenuto foto, PDF, video e audio e aggiunge l'estensione giusta (vedi «+ .jpg» accanto al nome). Se il tipo non si riconosce, il file resta com'è.
 - File solo in iCloud: compaiono in un riquadro azzurro; **Scarica da iCloud** li scarica sul Mac e poi l'elenco si aggiorna da solo.
 5. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**. File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.
+
+#### Scegliere lo stile dei nomi e le cartelle
+- Su un Mac dove Neatnik è nuovo, al primo avvio l'app chiede **come vuoi i nomi** (quattro stili pronti, più ordine, parentesi e data) e **quali cartelle** usare. L'esempio cambia mentre scegli. Chi la usava già tiene il suo stile e non vede domande.
+- Si cambia quando vuoi da **Neatnik › Impostazioni** (⌘,) o con **Cambia stile** in Rinomina.
+- **Senza Claude**: l'app legge l'inizio dei documenti sul Mac (anche delle scansioni) e riconosce bollette, fatture, referti, buste paga e altri tipi comuni. Le correzioni fatte con la matita valgono anche per i file simili, la volta dopo. I passaggi con Claude si riaccendono con **Mi faccio aiutare da Claude**.
 
 ### 8. Salute del Mac, App all'avvio, Icone cartelle
 - **Salute del Mac**: spazio libero, ultimo backup di Time Machine, batteria (carica, cicli, capacità rispetto a quella originale), aggiornamenti di macOS in attesa (pulsante **Controlla ora**), giorni dall'ultimo riavvio. Le cose da guardare sono in arancione. Solo lettura.
