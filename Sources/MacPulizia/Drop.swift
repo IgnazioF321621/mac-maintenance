@@ -269,6 +269,7 @@ struct FolderScanBar: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            DiskMenu(item: .duplicates)
             Button {
                 model.folderScan = nil
             } label: {
@@ -299,11 +300,27 @@ struct FolderScanProgress: View {
 
 @MainActor
 extension AppModel {
+    private func isBusy(_ item: SidebarItem) -> Bool {
+        switch item {
+        case .organize: return organizer.busy
+        case .rename: return renamer.busy
+        case .compress: return compressor.busy
+        case .convert: return converter.busy
+        case .duplicates, .large: return isScanning || folderScanning || isCleaning
+        default: return false
+        }
+    }
+
     /// Arrivano dei file trascinati su una sezione: ognuna li usa a modo suo.
     func handleDrop(_ urls: [URL], for item: SidebarItem) {
         guard !urls.isEmpty, item.dropHint != nil else { return }
         // Disco che non si può usare: il motivo in cima alla sezione, uguale per tutte.
         ReadIssues.shared.text = nil
+        if isBusy(item) {
+            // Prima il rilascio veniva ignorato in silenzio.
+            ReadIssues.shared.show("Sto ancora lavorando in questa sezione: aspetta che finisca, poi scegli di nuovo la cartella.", privacy: false)
+            return
+        }
         if item != .apps, let bad = urls.first(where: { ExternalDisk.refusal($0) != nil }), let why = ExternalDisk.refusal(bad) {
             ReadIssues.shared.show(why, privacy: ExternalDisk.needsPermission(bad.path))
             return

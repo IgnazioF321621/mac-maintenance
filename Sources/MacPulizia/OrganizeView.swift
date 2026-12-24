@@ -179,6 +179,7 @@ struct OrganizeView: View {
                         .font(.callout).lineLimit(1).truncationMode(.head)
                     Text("· \(org.files.count) file").font(.callout).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    DiskMenu(item: .organize).disabled(busy)
                     Button("Cambia") { org.reset() }.disabled(busy)
                 }
                 if org.tooMany {
@@ -302,7 +303,8 @@ struct OrganizeView: View {
                 .help("Scegli una cartella qualsiasi da riordinare, per esempio Documenti › \(NamingPrefs.shared.plan == nil ? "7. PERSONALE › Banche" : "Casa › Bollette")")
                 Spacer(minLength: 0)
             }
-            if org.custom == nil { DropTip(item: .organize) }
+            // Il menu «Dischi esterni» resta anche quando hai già scelto un'altra cartella.
+            if org.custom == nil { DropTip(item: .organize) } else { DiskMenu(item: .organize).disabled(busy) }
             if let c = org.custom {
                 HStack(spacing: 10) {
                     Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
