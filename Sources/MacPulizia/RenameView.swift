@@ -58,6 +58,7 @@ struct RenameView: View {
                         .font(.callout).lineLimit(1).truncationMode(.head)
                     Text("· \(ren.files.count) file").font(.callout).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    DiskMenu(item: .rename).disabled(ren.busy)
                     Button("Cambia") { ren.reset() }.disabled(ren.busy)
                 }
                 if ren.picked == nil {

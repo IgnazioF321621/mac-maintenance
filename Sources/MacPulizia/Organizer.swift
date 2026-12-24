@@ -131,8 +131,7 @@ enum Organizer {
     static func collect(in folder: URL, keepRecentDays: Int = 0) -> Collected {
         var out = Collected()
         let keys = fileKeys
-        let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
-                                                                   options: [.skipsHiddenFiles])) ?? []
+        let items = FolderReader.list(folder, keys: keys)
         let recent = Date().addingTimeInterval(-Renamer.busySeconds)
         var nextID = 0
         for url in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
@@ -169,7 +168,6 @@ enum Organizer {
             return c
         }
         var out = Collected()
-        let fm = FileManager.default
         let keys = fileKeys
         let recent = Date().addingTimeInterval(-Renamer.busySeconds)
         let rootPath = root.standardizedFileURL.path
@@ -178,7 +176,7 @@ enum Organizer {
         while !queue.isEmpty {
             let dir = queue.removeFirst()
             if dir != root && Renamer.isProject(dir) { out.skippedOther += 1; continue }
-            let items = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+            let items = FolderReader.list(dir, keys: keys)
             for url in items.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
                 let v = try? url.resourceValues(forKeys: Set(keys))
                 if v?.isDirectory == true && v?.isPackage != true && v?.isSymbolicLink != true {

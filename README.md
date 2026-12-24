@@ -104,7 +104,7 @@ Scarica di nuovo **Neatnik.zip** dalla stessa pagina Releases e sostituisci l'ap
 1. Collega il disco. Nelle sezioni Doppioni, File grandi, Organizza, Rinomina, Comprimi, Converti e Icone cartelle compare il menu **Dischi esterni**: scegli **Tutto il disco** o **Scegli una cartella…** (oppure trascina la cartella dal Finder).
 2. I file restano sul disco: Neatnik li riordina lì dentro e non li copia sul Mac. Una copia sul Mac e una sul disco non sono considerate doppioni.
 3. Quello che togli va nel Cestino del disco. Lascia il disco collegato fino alla fine, e ricollegalo per annullare da **Cronologia e ripristino**.
-- Non si toccano: dischi di Time Machine, dischi di rete, dischi di sola lettura (di solito quelli NTFS di Windows), librerie di Foto e cartelle di sistema.
+- Non si toccano: backup di Time Machine (se il disco contiene anche altri file, quelli sì), dischi di rete, dischi di sola lettura (di solito quelli NTFS di Windows), librerie di Foto e cartelle di sistema.
 
 ## Regole di sicurezza
 - Mai eliminazioni definitive: solo spostamento nel Cestino, con registro per il ripristino.

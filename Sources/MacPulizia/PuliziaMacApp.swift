@@ -443,7 +443,7 @@ enum SelfTest {
         print("Cartelle profonde: anni e mesi mantenuti (\(d0)), sottocartella di Claude ripulita (\(d1)) ok")
     }
 
-    /// 1.12: dischi esterni, provati su due dischi finti (exFAT e APFS) creati e staccati qui.
+    /// 1.12: dischi esterni, provati su tre dischi finti (exFAT, APFS e Mac OS esteso) creati e staccati qui.
     static func diskTest() {
         func fail(_ m: String) -> Never { print("ERRORE dischi: \(m)"); exit(1) }
         // Regole sui percorsi, senza disco.
@@ -453,6 +453,7 @@ enum SelfTest {
         guard !blocked("Foto/2020/a.jpg"), !blocked("Library/Romanzi/a.pdf"), blocked("Library/a.pdf", system: true),
               blocked(".Trashes/501/a.jpg"), blocked("Vecchio Mac/Library/Preferences/x.plist"),
               blocked("Copie/Mac.sparsebundle/bands/1"), blocked("Foto/../../x"),
+              blocked("Backups.backupdb/Mac/Latest/a.jpg"), !ExternalDisk.looksLikeTimeMachine(["Backups.backupdb", "Foto"]),
               ExternalDisk.looksLikeTimeMachine(["2024-01-02-101112.previous"]), !ExternalDisk.looksLikeTimeMachine(["2024-01-02 Foto"]),
               ExternalDisk.volume(of: "/Volumes/LaCie/Foto/a.jpg") == "/Volumes/LaCie", ExternalDisk.volume(of: "/Volumes") == nil,
               Renamer.refusal(forRoot: URL(fileURLWithPath: "/Volumes")) != nil,
@@ -471,7 +472,8 @@ enum SelfTest {
             p.waitUntilExit()
             return p.terminationStatus == 0
         }
-        for format in ["ExFAT", "APFS"] {
+        // JHFS+X = Mac OS esteso, distingue maiuscole e minuscole, journaled: il formato dei vecchi dischi Time Machine.
+        for format in ["ExFAT", "APFS", "JHFS+X"] {
             let name = "Prova \(format)"
             let image = work.appendingPathComponent("\(format).dmg").path
             let disk = URL(fileURLWithPath: "/Volumes/\(name)", isDirectory: true).standardizedFileURL
@@ -490,11 +492,38 @@ enum SelfTest {
                 try? fm.setAttributes([.modificationDate: old], ofItemAtPath: u.path)
             }
             let a = folder.appendingPathComponent("uno.txt"), b = folder.appendingPathComponent("due.txt")
+            // Vecchi backup di Time Machine accanto ai file normali: si lavora sul resto, quella cartella non si guarda nemmeno.
+            let backups = disk.appendingPathComponent("Backups.backupdb/Mac", isDirectory: true)
+            try? fm.createDirectory(at: backups, withIntermediateDirectories: true)
+            write(backups.appendingPathComponent("vecchio.txt"), "stesso contenuto")
+            write(disk.appendingPathComponent("tmbootpicker.efi"), "residuo di Time Machine")
+            // Il disco si ricollega, così lo stato si rilegge da capo con i residui presenti.
+            guard hdiutil(["detach", disk.path, "-force"]), hdiutil(["attach", image]) else { stop("non si ricollega") }
+            ExternalDisk.forget()
+            guard Renamer.refusal(forRoot: disk) == nil, Renamer.refusal(forRoot: backups) != nil,
+                  Cleaner.refusalReason(for: backups.deletingLastPathComponent()) != nil,
+                  Organizer.existingTopics(in: disk)["Backups.backupdb"] == nil,
+                  !Renamer.collectFolders(root: disk, recursive: true).contains(where: { $0.rel.hasPrefix("Backups") }),
+                  !Renamer.collect(root: disk, recursive: true).files.contains(where: { $0.url.path.contains("Backups.backupdb") }) else { stop("vecchi backup non protetti") }
             let onMac = work.appendingPathComponent("mac.txt")
             write(a, "stesso contenuto"); write(b, "stesso contenuto"); write(onMac, "stesso contenuto")
             let scanner = Scanner(isCancelled: { false }, progress: { _, _ in })
             let scan = scanner.scanFolders([disk, onMac])
             guard scan.duplicates.count == 1, scan.duplicates[0].files.count == 2 else { stop("doppioni \(scan.duplicates.map { $0.files.count })") }
+
+            // Una cartella che non si legge si segnala, non sembra vuota (solo APFS: exFAT non ha permessi).
+            if format == "APFS" {
+                let shut = disk.appendingPathComponent("Chiusa", isDirectory: true)
+                try? fm.createDirectory(at: shut, withIntermediateDirectories: true)
+                try? fm.setAttributes([.posixPermissions: 0], ofItemAtPath: shut.path)
+                let closed = (try? fm.contentsOfDirectory(atPath: shut.path)) == nil   // con i proprietari ignorati può restare leggibile
+                _ = FolderReader.drain()
+                _ = Organizer.collectCustom(root: disk, recursive: true, inside: true)
+                let seen = FolderReader.drain()
+                guard !closed || (seen.count == 1 && FolderReader.posixCode(seen[0].error) == EACCES) else { stop("cartella illeggibile non segnalata: \(seen.map(\.error))") }
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shut.path)
+                try? fm.removeItem(at: shut)
+            }
 
             // Cestino del disco e ripristino.
             let res = Cleaner.run([CleanupItem(url: b, size: 16, category: .duplicate, reason: "prova")], operationID: UUID(), progress: { _, _ in })

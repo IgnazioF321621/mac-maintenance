@@ -98,7 +98,6 @@ enum Renamer {
 
     static func collect(root: URL, recursive: Bool, only: [URL]? = nil, includeRecent: Bool = false) -> Collected {
         var out = Collected()
-        let fm = FileManager.default
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isAliasFileKey,
                                       .fileSizeKey, .contentModificationDateKey, .creationDateKey,
                                       .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .isHiddenKey]
@@ -111,11 +110,11 @@ enum Renamer {
             while let dir = queue.first {
                 queue.removeFirst()
                 if dir != root && isProject(dir) { out.skipped += 1; continue }
-                let items = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+                let items = FolderReader.list(dir, keys: keys)
                 for u in items.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
                     let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])
                     if v?.isDirectory == true && v?.isPackage != true && v?.isSymbolicLink != true {
-                        if recursive { queue.append(u) }
+                        if recursive && !Safety.isProtected(u) { queue.append(u) }
                     } else {
                         urls.append(u)
                     }

@@ -93,6 +93,7 @@ final class CompressModel: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.candidates = r.candidates
+                ReadIssues.shared.publish()
                 self.skipped = r.skipped
                 self.filesExamined = r.filesExamined
                 self.cloudOnly = r.cloudOnly

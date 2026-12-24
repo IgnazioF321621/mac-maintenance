@@ -227,6 +227,8 @@ final class OrganizerModel: ObservableObject {
         onlyFiles = nil
         // Se la cartella è già dentro Documenti, di solito la si riordina al suo interno.
         customInside = true
+        // Solo sottocartelle (tipico di un disco esterno): si guarda anche lì dentro, altrimenti darebbe «0 file».
+        if FolderReader.onlySubfolders(url) { customRecursive = true }
         reset()
     }
 
@@ -385,6 +387,7 @@ final class OrganizerModel: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.files = collected.files
+                ReadIssues.shared.publish()
                 self.similar = groups
                 self.dirs = collected.dirs
                 self.diskTopics = topics

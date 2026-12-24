@@ -34,7 +34,7 @@ enum ExternalDisk {
                                          "windows", "program files", "program files (x86)", "programdata"]
     /// Cartelle di servizio che stanno in cima a molti dischi.
     static let serviceTop: Set<String> = [".trashes", ".spotlight-v100", ".fseventsd", ".documentrevisions-v100", ".temporaryitems",
-                                          "system volume information", "$recycle.bin", "recycler"]
+                                          "system volume information", "$recycle.bin", "recycler", "tmbootpicker.efi", "backup_manifest.plist"]
     /// Parti di una Libreria di macOS copiata sul disco (es. la copia della cartella Inizio di un altro Mac).
     static let libraryParts: Set<String> = ["application support", "preferences", "containers", "group containers", "caches", "mail",
                                             "messages", "keychains", "mobile documents", "cloudstorage", "photos", "safari", "cookies",
@@ -55,31 +55,34 @@ enum ExternalDisk {
         return nil
     }
 
-    /// Nomi che in cima al disco dicono «questo è un disco di Time Machine».
+    /// Nomi che in cima al disco dicono «questo disco è tutto di Time Machine» (formato nuovo, APFS).
+    /// Sui dischi in formato Mac OS esteso i backup stanno nella cartella «Backups.backupdb» e accanto possono
+    /// esserci file normali: lì si blocca solo quella cartella (1.12.1), vedi `backupExtensions`.
     static func looksLikeTimeMachine(_ names: [String]) -> Bool {
         names.contains { n in
             let l = n.lowercased()
-            return ["backups.backupdb", "backup_manifest.plist", "tmbootpicker.efi"].contains(l)
+            return l == "backup_manifest.plist"
                 || l.range(of: #"^\d{4}-\d{2}-\d{2}-\d{6}\.(previous|interrupted|inprogress|backup)$"#, options: .regularExpression) != nil
         }
     }
 
     // MARK: Stato del disco
 
-    private struct Mount { let device: Int32; let device2: Int32; let flags: UInt32 }
+    private struct Mount { let device: Int32; let device2: Int32; let flags: UInt32; let type: String }
 
     /// Il disco montato proprio in `volume`. nil = non collegato, o un collegamento al disco del Mac («Macintosh HD»).
     private static func mount(_ volume: String) -> Mount? {
         var s = statfs()
         guard statfs(volume, &s) == 0, mountPoint(s) == volume else { return nil }
-        return Mount(device: s.f_fsid.val.0, device2: s.f_fsid.val.1, flags: s.f_flags)
+        return Mount(device: s.f_fsid.val.0, device2: s.f_fsid.val.1, flags: s.f_flags,
+                     type: withUnsafeBytes(of: s.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) })
     }
 
     private static func mountPoint(_ s: statfs) -> String {
         withUnsafeBytes(of: s.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }
 
-    private struct Known { let device: Int32; let device2: Int32; let read: Date; let timeMachine: Bool; let hasSystem: Bool; let id: String? }
+    private struct Known { let device: Int32; let device2: Int32; let read: Date; let timeMachine: Bool; let hasSystem: Bool; let id: String?; var unreadable: Error? = nil }
     private static let lock = NSLock()
     private static var known: [String: Known] = [:]
 
@@ -90,9 +93,16 @@ enum ExternalDisk {
         lock.unlock()
         if let old, old.device == m.device, old.device2 == m.device2, Date().timeIntervalSince(old.read) < 120 { return old }
         let fm = FileManager.default
-        let names = (try? fm.contentsOfDirectory(atPath: volume)) ?? []
+        let names: [String]
+        do { names = try fm.contentsOfDirectory(atPath: volume) } catch {
+            // Non si ricorda: appena dai il permesso, il disco torna utilizzabile.
+            return Known(device: m.device, device2: m.device2, read: .distantPast, timeMachine: false, hasSystem: false, id: nil, unreadable: error)
+        }
+        // Formato Mac OS esteso (hfs): Time Machine scrive solo in «Backups.backupdb», che è già bloccata, e il resto del disco
+        // è dell'utente. Vale anche se il disco è ancora scelto in Time Machine o ha un suo vecchio file nascosto
+        // (il LaCie di Ignazio, 2026-12-24). Gli altri formati (APFS) sono dischi interi di Time Machine.
         let k = Known(device: m.device, device2: m.device2, read: Date(),
-                      timeMachine: looksLikeTimeMachine(names) || timeMachineDisks().contains(volume),
+                      timeMachine: m.type != "hfs" && (looksLikeTimeMachine(names) || timeMachineDisks().contains(volume)),
                       hasSystem: fm.fileExists(atPath: volume + "/System/Library/CoreServices")
                           || fm.fileExists(atPath: volume + "/Windows/System32"),
                       id: (try? URL(fileURLWithPath: volume).resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString)
@@ -100,6 +110,12 @@ enum ExternalDisk {
         known[volume] = k
         lock.unlock()
         return k
+    }
+
+    /// Dimentica quello che si sapeva dei dischi (per l'autotest).
+    static func forget() {
+        lock.lock(); defer { lock.unlock() }
+        known = [:]
     }
 
     /// I dischi che questo Mac usa per Time Machine e che ora sono collegati (sola lettura, tramite tmutil).
@@ -133,11 +149,19 @@ enum ExternalDisk {
         if m.flags & UInt32(MNT_LOCAL) == 0 {
             return "«\(name)» è un disco di rete: lì il Cestino non è garantito e non potrei annullare, quindi non lo tocco."
         }
-        if inspect(v, m).timeMachine { return "«\(name)» contiene i backup di Time Machine: non lo tocco." }
+        let k = inspect(v, m)
+        if let e = k.unreadable { return "Non riesco a leggere il disco «\(name)»: " + FolderReader.reason(e, external: true) }
+        if k.timeMachine { return "«\(name)» è un disco di Time Machine: contiene i backup, quindi non lo tocco." }
         if m.flags & UInt32(MNT_RDONLY) != 0 {
             return "«\(name)» si può solo leggere (succede con i dischi formattati per Windows, NTFS): qui non posso spostare né rinominare nulla."
         }
         return nil
+    }
+
+    /// Il disco non si legge perché macOS non ha dato il permesso a Neatnik.
+    static func needsPermission(_ path: String) -> Bool {
+        guard let v = volume(of: path), let m = mount(v), let e = inspect(v, m).unreadable else { return false }
+        return FolderReader.isPrivacy(e)
     }
 
     /// Perché un file o una cartella su un disco esterno non si tocca. nil = va bene (o non è su un disco esterno).
@@ -232,7 +256,9 @@ struct DiskMenu: View {
                 ForEach(list.disks) { d in
                     Section(d.name) {
                         if let why = d.problem {
-                            Text(why)
+                            Button("Non si può usare: perché?") {
+                                ReadIssues.shared.show(why, privacy: ExternalDisk.needsPermission(d.url.path))
+                            }
                         } else {
                             // L'icona si mette a una cartella, non al disco intero.
                             if item != .folderIcons { Button("Tutto il disco") { model.handleDrop([d.url], for: item) } }
@@ -244,6 +270,8 @@ struct DiskMenu: View {
                 Label("Dischi esterni", systemImage: "externaldrive")
             }
             .fixedSize()
+            // Tornando nell'app (per esempio dopo aver dato il permesso) lo stato dei dischi si rilegge.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in list.refresh() }
             .help("Lavora su un disco esterno collegato. I file restano sul disco: niente passa sul Mac.")
         }
     }

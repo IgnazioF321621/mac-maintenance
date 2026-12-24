@@ -104,8 +104,6 @@ struct OrganizeView: View {
                     .frame(width: 240)
             }
         }
-        .onChange(of: org.customInside) { _, _ in org.reset() }
-        .onChange(of: org.customRecursive) { _, _ in org.reset() }
         .sheet(isPresented: Binding(get: { org.show != nil },
                                     set: { if !$0 && !(org.show?.mode == .live && org.show?.finished == false) { org.closeShow() } })) {
             if let s = org.show {
@@ -181,6 +179,7 @@ struct OrganizeView: View {
                         .font(.callout).lineLimit(1).truncationMode(.head)
                     Text("· \(org.files.count) file").font(.callout).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    DiskMenu(item: .organize).disabled(busy)
                     Button("Cambia") { org.reset() }.disabled(busy)
                 }
                 if org.tooMany {
@@ -304,7 +303,8 @@ struct OrganizeView: View {
                 .help("Scegli una cartella qualsiasi da riordinare, per esempio Documenti › \(NamingPrefs.shared.plan == nil ? "7. PERSONALE › Banche" : "Casa › Bollette")")
                 Spacer(minLength: 0)
             }
-            if org.custom == nil { DropTip(item: .organize) }
+            // Il menu «Dischi esterni» resta anche quando hai già scelto un'altra cartella.
+            if org.custom == nil { DropTip(item: .organize) } else { DiskMenu(item: .organize).disabled(busy) }
             if let c = org.custom {
                 HStack(spacing: 10) {
                     Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
@@ -328,14 +328,14 @@ struct OrganizeView: View {
                         Label("Le cartelle per argomento nascono qui, sul disco. Tienilo collegato fino alla fine.", systemImage: "externaldrive")
                             .foregroundStyle(.secondary)
                     } else {
-                        Picker("Le cartelle per argomento vanno", selection: $org.customInside) {
+                        Picker("Le cartelle per argomento vanno", selection: Binding(get: { org.customInside }, set: { org.customInside = $0; org.reset() })) {
                             Text("dentro questa cartella").tag(true)
                             Text("nell'archivio Documenti").tag(false)
                         }
                         .fixedSize()
                         .disabled(busy)
                     }
-                    Toggle("Anche i file nelle sottocartelle", isOn: $org.customRecursive)
+                    Toggle("Anche i file nelle sottocartelle", isOn: Binding(get: { org.customRecursive }, set: { org.customRecursive = $0; org.reset() }))
                         .disabled(busy || org.onlyFiles != nil)
                         .help("Prende anche i file già dentro le sottocartelle: quelli già al posto giusto restano dove sono")
                 }

@@ -200,7 +200,10 @@ enum CompressScanner {
             }
             if Safety.isProtected(root) || v0?.isPackage == true { continue }
             guard let en = fm.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles],
-                                         errorHandler: { _, _ in true }) else { continue }
+                                         errorHandler: { url, error in
+                                             if ExternalDisk.isExternal(url.path) { FolderReader.record(url, error) }
+                                             return true
+                                         }) else { continue }
             for case let url as URL in en {
                 if isCancelled() { break }
                 let v = try? url.resourceValues(forKeys: keySet)

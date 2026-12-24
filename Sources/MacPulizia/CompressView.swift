@@ -52,6 +52,7 @@ struct CompressView: View {
                     .help("Torna a cercare in tutto il Mac")
                     .disabled(comp.busy)
                     Spacer(minLength: 0)
+                    DiskMenu(item: .compress).disabled(comp.busy)
                 }
             } else {
                 DropTip(item: .compress)
