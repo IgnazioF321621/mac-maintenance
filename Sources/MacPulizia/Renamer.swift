@@ -114,7 +114,7 @@ enum Renamer {
                 for u in items.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
                     let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])
                     if v?.isDirectory == true && v?.isPackage != true && v?.isSymbolicLink != true {
-                        if recursive { queue.append(u) }
+                        if recursive && !Safety.isProtected(u) { queue.append(u) }
                     } else {
                         urls.append(u)
                     }

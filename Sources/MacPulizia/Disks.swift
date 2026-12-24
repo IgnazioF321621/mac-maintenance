@@ -34,7 +34,7 @@ enum ExternalDisk {
                                          "windows", "program files", "program files (x86)", "programdata"]
     /// Cartelle di servizio che stanno in cima a molti dischi.
     static let serviceTop: Set<String> = [".trashes", ".spotlight-v100", ".fseventsd", ".documentrevisions-v100", ".temporaryitems",
-                                          "system volume information", "$recycle.bin", "recycler"]
+                                          "system volume information", "$recycle.bin", "recycler", "tmbootpicker.efi"]
     /// Parti di una Libreria di macOS copiata sul disco (es. la copia della cartella Inizio di un altro Mac).
     static let libraryParts: Set<String> = ["application support", "preferences", "containers", "group containers", "caches", "mail",
                                             "messages", "keychains", "mobile documents", "cloudstorage", "photos", "safari", "cookies",
@@ -55,11 +55,13 @@ enum ExternalDisk {
         return nil
     }
 
-    /// Nomi che in cima al disco dicono «questo è un disco di Time Machine».
+    /// Nomi che in cima al disco dicono «questo disco è tutto di Time Machine» (formato nuovo, APFS).
+    /// Sui dischi in formato Mac OS esteso i backup stanno nella cartella «Backups.backupdb» e accanto possono
+    /// esserci file normali: lì si blocca solo quella cartella (1.12.1), vedi `backupExtensions`.
     static func looksLikeTimeMachine(_ names: [String]) -> Bool {
         names.contains { n in
             let l = n.lowercased()
-            return ["backups.backupdb", "backup_manifest.plist", "tmbootpicker.efi"].contains(l)
+            return l == "backup_manifest.plist"
                 || l.range(of: #"^\d{4}-\d{2}-\d{2}-\d{6}\.(previous|interrupted|inprogress|backup)$"#, options: .regularExpression) != nil
         }
     }
@@ -139,7 +141,7 @@ enum ExternalDisk {
         }
         let k = inspect(v, m)
         if let e = k.unreadable { return "Non riesco a leggere il disco «\(name)»: " + FolderReader.reason(e, external: true) }
-        if k.timeMachine { return "«\(name)» contiene i backup di Time Machine: non lo tocco." }
+        if k.timeMachine { return "«\(name)» è un disco di Time Machine: contiene i backup, quindi non lo tocco." }
         if m.flags & UInt32(MNT_RDONLY) != 0 {
             return "«\(name)» si può solo leggere (succede con i dischi formattati per Windows, NTFS): qui non posso spostare né rinominare nulla."
         }

@@ -453,6 +453,7 @@ enum SelfTest {
         guard !blocked("Foto/2020/a.jpg"), !blocked("Library/Romanzi/a.pdf"), blocked("Library/a.pdf", system: true),
               blocked(".Trashes/501/a.jpg"), blocked("Vecchio Mac/Library/Preferences/x.plist"),
               blocked("Copie/Mac.sparsebundle/bands/1"), blocked("Foto/../../x"),
+              blocked("Backups.backupdb/Mac/Latest/a.jpg"), !ExternalDisk.looksLikeTimeMachine(["Backups.backupdb", "Foto"]),
               ExternalDisk.looksLikeTimeMachine(["2024-01-02-101112.previous"]), !ExternalDisk.looksLikeTimeMachine(["2024-01-02 Foto"]),
               ExternalDisk.volume(of: "/Volumes/LaCie/Foto/a.jpg") == "/Volumes/LaCie", ExternalDisk.volume(of: "/Volumes") == nil,
               Renamer.refusal(forRoot: URL(fileURLWithPath: "/Volumes")) != nil,
@@ -490,6 +491,15 @@ enum SelfTest {
                 try? fm.setAttributes([.modificationDate: old], ofItemAtPath: u.path)
             }
             let a = folder.appendingPathComponent("uno.txt"), b = folder.appendingPathComponent("due.txt")
+            // Vecchi backup di Time Machine accanto ai file normali: si lavora sul resto, quella cartella non si guarda nemmeno.
+            let backups = disk.appendingPathComponent("Backups.backupdb/Mac", isDirectory: true)
+            try? fm.createDirectory(at: backups, withIntermediateDirectories: true)
+            write(backups.appendingPathComponent("vecchio.txt"), "stesso contenuto")
+            guard Renamer.refusal(forRoot: disk) == nil, Renamer.refusal(forRoot: backups) != nil,
+                  Cleaner.refusalReason(for: backups.deletingLastPathComponent()) != nil,
+                  Organizer.existingTopics(in: disk)["Backups.backupdb"] == nil,
+                  !Renamer.collectFolders(root: disk, recursive: true).contains(where: { $0.rel.hasPrefix("Backups") }),
+                  !Renamer.collect(root: disk, recursive: true).files.contains(where: { $0.url.path.contains("Backups.backupdb") }) else { stop("vecchi backup non protetti") }
             let onMac = work.appendingPathComponent("mac.txt")
             write(a, "stesso contenuto"); write(b, "stesso contenuto"); write(onMac, "stesso contenuto")
             let scanner = Scanner(isCancelled: { false }, progress: { _, _ in })
