@@ -101,6 +101,8 @@ enum ChatHandoff {
     sigle e marchi restano come sono (FIN, XS, eSpring); le cartelle numerate in cima («3. BUSINESS») non si toccano.
     VIDEO DI LAVORO: restano nella cartella dell'attività; se nella stessa cartella ci sono anche altri file, con 5 o più video l'app li mette da sola in «Video» (e le immagini in «Immagini»); una cartella di soli video resta senza sottocartella. Non proporre tu «Video» per cartelle di soli video.
     «Filmati» è solo per i video personali.
+    ENTI, PERSONE, FORNITORI: hanno una cartella propria appena ci sono almeno 2 file dello stesso ente o fonte;
+    un file da solo va nella cartella generale della sua categoria (es. «Fornitori/Vari»), con il nome «[Ente] …».
 
     Regole: nomi di argomento brevi in italiano (max 3 parole, senza / e :), al massimo 10 macro in tutto,
     file poco chiari in "Da smistare" / "Vari". Non spostare né cancellare file: lo fa l'app dopo l'approvazione.
