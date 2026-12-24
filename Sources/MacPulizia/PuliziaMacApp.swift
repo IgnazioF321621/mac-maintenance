@@ -36,6 +36,31 @@ enum Launcher {
 /// Prova automatica usata da GitHub Actions: esegue l'analisi (sola lettura)
 /// e stampa un riepilogo, senza aprire finestre.
 enum SelfTest {
+    /// Sezione «Foto»: i calcoli, senza aprire la libreria.
+    static func photoTest() {
+        func fail(_ m: String) -> Never { print("ERRORE foto: \(m)"); exit(1) }
+        let side = 512
+        // Riquadri netti (a fuoco), sfumatura dolce (sfocata), grigio uniforme (non giudicabile).
+        let sharp = (0..<(side * side)).map { UInt8((($0 % side) / 16 + ($0 / side) / 16) % 2 == 0 ? 40 : 210) }
+        let soft = (0..<(side * side)).map { UInt8(127 + 90 * sin(Double($0 % side) / 40)) }
+        guard let a = PhotoMath.sharpness(sharp, width: side, height: side), a > PhotoMath.blurLimit,
+              let b = PhotoMath.sharpness(soft, width: side, height: side), b < PhotoMath.blurLimit,
+              PhotoMath.sharpness([UInt8](repeating: 90, count: side * side), width: side, height: side) == nil else { fail("nitidezza") }
+        // Tre scatti vicini e simili, uno diverso, uno simile ma il giorno dopo.
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let look: [Double] = [0, 0.1, 5, 0.2, 0.1]
+        let dates = [0, 20, 40, 60, 86_400].map { t0.addingTimeInterval($0) }
+        let g = PhotoMath.similarGroups(dates: dates, limit: 0.35, window: 600) { abs(look[$0] - look[$1]) }
+        guard g == [[0, 1, 3]] else { fail("gruppi \(g)") }
+        var x = PhotoItem(id: "x", name: "x", date: t0), y = PhotoItem(id: "y", name: "y", date: t0)
+        x.sharpness = 900; y.sharpness = 20; y.beauty = 0.9
+        guard PhotoGroup(items: [y, x]).best == "x" else { fail("consigliata: vince la nitida") }
+        y.favorite = true
+        guard PhotoGroup(items: [y, x]).best == "y", !y.blurry else { fail("consigliata: vince la preferita") }
+        guard PhotoScanner.looksLikeScreenshot("Schermata 2026-01-02.png"), !PhotoScanner.looksLikeScreenshot("IMG_0001.HEIC") else { fail("screenshot") }
+        print("Foto: nitidezza, gruppi e foto consigliata ok")
+    }
+
     static func run() {
         let scanner = Scanner(isCancelled: { false }, progress: { _, _ in })
         let r = scanner.run()
@@ -127,6 +152,7 @@ enum SelfTest {
         ocrTest()
         dropTest()
         autoRulesTest()
+        photoTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#

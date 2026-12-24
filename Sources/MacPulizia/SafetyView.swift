@@ -11,7 +11,7 @@ struct SafetyView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     rule("eye", "L'analisi legge soltanto. Si sposta qualcosa solo dopo che l'hai selezionato e confermato nella finestra di revisione.")
                     rule("xmark.shield", "Non analizza mai le cartelle di sistema di macOS né il Portachiavi (password).")
-                    rule("photo", "Non entra mai nella libreria di Foto: per le foto doppie si usa l'album Duplicati di Foto.")
+                    rule("photo", "Non apre mai i file dentro la libreria di Foto. La sezione «Foto» la guarda con lo strumento ufficiale di Apple, senza modificare nulla e senza scaricare da iCloud.")
                     rule("icloud", "Salta i file di iCloud che non sono scaricati sul Mac, così l'analisi non scarica nulla e non consuma spazio.")
                     rule("arrow.uturn.backward", "Niente viene eliminato definitivamente: tutto va nel Cestino e un registro permette di rimetterlo al suo posto (sezione «Cronologia e ripristino»).")
                     rule("square.stack", "Nei doppioni resta sempre almeno una copia. Le app Apple, le app aperte e i dati di macOS non si possono rimuovere.")

@@ -77,6 +77,8 @@ extension SidebarItem {
         case .rename: return [.purple, Color(red: 0.42, green: 0.24, blue: 0.72)]
         case .health: return [.pink, Color(red: 0.80, green: 0.24, blue: 0.44)]
         case .startup: return [.red, Color(red: 0.76, green: 0.20, blue: 0.30)]
+        // Giallo più scuro: sul giallo pieno il testo bianco non si legge.
+        case .photos: return [Color(red: 0.88, green: 0.60, blue: 0.05), Color(red: 0.78, green: 0.42, blue: 0.08)]
         case .folderIcons: return [color, Color(red: 0.05, green: 0.45, blue: 0.47)]
         default: return [color, color.opacity(0.85)]
         }
@@ -292,7 +294,7 @@ struct ContentView: View {
         case .large: LargeFilesView()
         case .caches: CachesView()
         case .apps: AppsView()
-        case .photos: PhotosView()
+        case .photos: PhotosView(photos: model.photos)
         case .organize: OrganizeView(org: model.organizer)
         case .compress: CompressView(comp: model.compressor)
         case .convert: ConvertView(conv: model.converter)
