@@ -37,7 +37,7 @@
     <key>NSDownloadsFolderUsageDescription</key>
     <string>Neatnik legge la cartella Download solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Neatnik guarda le foto per trovare scatti quasi uguali, foto sfocate, screenshot e video pesanti. Analizza soltanto: non elimina e non modifica nulla.</string>
+    <string>Neatnik guarda le foto per trovare scatti quasi uguali, foto sfocate, screenshot e video pesanti. Elimina solo quelle che scegli tu, dopo la tua conferma.</string>
     <key>NSRemovableVolumesUsageDescription</key>
     <string>Neatnik lavora sui dischi esterni solo quando li scegli tu, per trovare doppioni, riordinare e rinominare i file.</string>
 </dict>

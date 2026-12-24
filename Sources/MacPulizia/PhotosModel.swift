@@ -36,6 +36,8 @@ enum PhotoCategory: String, CaseIterable, Identifiable {
         case .videos: return "Tutti i video, dal più pesante."
         }
     }
+    /// Documenti e video si scelgono uno per uno: possono essere importanti.
+    var canSelectAll: Bool { self == .blurry || self == .screenshots }
 }
 
 @MainActor
@@ -54,6 +56,20 @@ final class PhotosModel: ObservableObject {
     @Published private(set) var items: [PhotoItem] = []
     @Published private(set) var groups: [PhotoGroup] = []
     @Published private(set) var lists: [PhotoCategory: [PhotoItem]] = [:]
+
+    // Eliminazione (1.12.0)
+    struct DeleteResult: Equatable {
+        var count = 0
+        var bytes: Int64 = 0
+        var refused = 0
+        var userCancelled = false
+        var error: String?
+    }
+    @Published private(set) var selected: Set<String> = []
+    @Published var showDelete = false
+    @Published private(set) var deleting = false
+    @Published private(set) var deleteResult: DeleteResult?
+    private let waitFlag = CancelFlag()
 
     private var prints: [String: VNFeaturePrintObservation] = [:]
     private let flag = CancelFlag()
@@ -77,7 +93,8 @@ final class PhotosModel: ObservableObject {
     }
 
     func start() {
-        guard phase != .scanning else { return }
+        guard phase != .scanning, !deleting else { return }
+        selected = []
         phase = .scanning
         denied = false
         cancelled = false
@@ -120,6 +137,64 @@ final class PhotosModel: ObservableObject {
         ]
         phase = .ready
         regroup()
+    }
+
+    // MARK: Scelta ed eliminazione
+
+    var selectedItems: [PhotoItem] { items.filter { selected.contains($0.id) } }
+    /// Gruppi di scatti quasi uguali in cui non resterebbe nessuna foto.
+    var fullySelectedGroups: Int { groups.filter { g in g.items.allSatisfy { selected.contains($0.id) } }.count }
+
+    func toggle(_ id: String) {
+        guard !deleting else { return }
+        if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+    }
+
+    func select(_ list: [PhotoItem]) {
+        guard !deleting else { return }
+        selected.formUnion(list.filter { !$0.favorite }.map { $0.id })
+    }
+
+    func deselect(_ list: [PhotoItem]) {
+        guard !deleting else { return }
+        selected.subtract(list.map { $0.id })
+    }
+
+    func clearSelection() { if !deleting { selected = [] } }
+
+    func openDelete() {
+        guard phase == .ready, !deleting, !selected.isEmpty else { return }
+        deleteResult = nil
+        showDelete = true
+    }
+
+    func stopWaiting() { waitFlag.cancel() }
+
+    /// Passa a Foto le foto scelte. La conferma finale è quella di macOS.
+    func deleteSelected() {
+        guard phase == .ready, !deleting, !selected.isEmpty else { return }
+        deleting = true
+        waitFlag.reset()
+        let ids = Array(selected)
+        let flag = waitFlag
+        Task { [weak self] in
+            let out = await Task.detached(priority: .userInitiated) {
+                await PhotoDeleter.delete(ids, giveUp: { flag.isCancelled })
+            }.value
+            self?.finish(out)
+        }
+    }
+
+    private func finish(_ out: PhotoDeleter.Outcome) {
+        let gone = items.filter { out.deleted.contains($0.id) }
+        deleteResult = DeleteResult(count: gone.count, bytes: gone.reduce(0) { $0 + ($1.bytes ?? 0) },
+                                    refused: out.refused, userCancelled: out.userCancelled, error: out.error)
+        deleting = false
+        guard !gone.isEmpty else { return }
+        selected.subtract(out.deleted)
+        // Le foto tolte escono subito dagli elenchi, senza rifare l'analisi.
+        groups = groups.map { g in PhotoGroup(items: g.items.filter { !out.deleted.contains($0.id) }) }.filter { $0.items.count > 1 }
+        show(PhotoScanResult(items: items.filter { !out.deleted.contains($0.id) }, prints: prints.filter { !out.deleted.contains($0.key) }))
     }
 
     func setGroups(_ g: [PhotoGroup]) { groups = g }

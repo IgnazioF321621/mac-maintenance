@@ -109,6 +109,7 @@ enum UITest {
         let videoModel = PhotosModel()
         videoModel.show(fakePhotos)
         videoModel.category = .videos
+        videoModel.select(Array(fakePhotos.items.prefix(30)))
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         model.photos.setGroups((0..<200).map { g in PhotoGroup(items: Array(fakePhotos.items[(g * 5)..<(g * 5 + 4)])) })
 
@@ -132,6 +133,7 @@ enum UITest {
             ("Sicurezza", AnyView(SafetyView())),
             ("Foto", AnyView(PhotosView(photos: model.photos))),
             ("Foto - video", AnyView(PhotosView(photos: videoModel))),
+            ("Foto - elimina", AnyView(PhotoDeleteSheet(photos: videoModel) {})),
             ("Finestra principale", AnyView(ContentView())),
         ]
         for (name, view) in views {

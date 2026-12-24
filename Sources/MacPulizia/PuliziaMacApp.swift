@@ -66,6 +66,12 @@ enum SelfTest {
         guard PhotoGroup(items: [y, x]).best == "x" else { fail("consigliata: vince la nitida") }
         y.favorite = true
         guard PhotoGroup(items: [y, x]).best == "y", !y.blurry else { fail("consigliata: vince la preferita") }
+        // Scelta: la consigliata e le preferite non si scelgono mai da sole.
+        let z = PhotoItem(id: "z", name: "z", date: t0)
+        var w = z; w.favorite = true
+        let v = PhotoGroup(items: [x, z])
+        guard v.best == "x", v.others.map({ $0.id }) == ["z"], PhotoGroup(items: [x, w]).best == "z",
+              PhotoGroup(items: [y, w]).others.isEmpty else { fail("scelta nel gruppo") }
         guard PhotoScanner.looksLikeScreenshot("Schermata 2026-01-02.png"), !PhotoScanner.looksLikeScreenshot("IMG_0001.HEIC") else { fail("screenshot") }
         print("Foto: nitidezza, gruppi e foto consigliata ok")
     }

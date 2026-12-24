@@ -7,11 +7,19 @@ struct PhotosView: View {
     @State private var showGuide = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            content
+            if !photos.selected.isEmpty { bottomBar }
+        }
+        .sheet(isPresented: $photos.showDelete) { PhotoDeleteSheet(photos: photos) { photos.showDelete = false } }
+    }
+
+    private var content: some View {
         LazyList {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 InfoBox(icon: "lock.shield",
-                        text: "Qui Neatnik guarda soltanto: non elimina, non sposta e non modifica nessuna foto. Usa lo strumento ufficiale di Apple, non apre i file della libreria e non scarica nulla da iCloud. L'analisi avviene tutta sul Mac.",
+                        text: "L'analisi guarda soltanto, avviene tutta sul Mac e non scarica nulla da iCloud. Si elimina solo quello che scegli tu, dopo due conferme: una di Neatnik e una di macOS. A eliminare è l'app Foto, con lo strumento ufficiale di Apple.",
                         tint: .green)
                 if photos.denied { deniedBox }
                 if photos.phase == .scanning { progressBox }
@@ -25,6 +33,29 @@ struct PhotosView: View {
             guide
         }
         .sheet(item: $enlarged) { PhotoSheet(item: $0) { enlarged = nil } }
+    }
+
+    // MARK: Scelta
+
+    private var bottomBar: some View {
+        let chosen = photos.selectedItems
+        let bytes = chosen.reduce(Int64(0)) { $0 + ($1.bytes ?? 0) }
+        return HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+            Text((chosen.count == 1 ? "1 scelto" : "\(chosen.count) scelti") + (bytes > 0 ? " · \(Fmt.bytes(bytes))" : "")).font(.headline)
+            Spacer()
+            Button("Deseleziona tutto") { photos.clearSelection() }
+            Button {
+                photos.openDelete()
+            } label: {
+                Label("Rivedi ed elimina…", systemImage: "trash")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(photos.phase != .ready)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 
     // MARK: Intestazione
@@ -120,6 +151,10 @@ struct PhotosView: View {
                     }
                     .fixedSize()
                 }
+                if photos.category.canSelectAll, !list.isEmpty {
+                    Button("Scegli tutte") { photos.select(list) }.help("Le preferite restano fuori")
+                    Button("Nessuna") { photos.deselect(list) }
+                }
             }
         }
     }
@@ -140,7 +175,7 @@ struct PhotosView: View {
             let rows = stride(from: 0, to: list.count, by: Self.perRow).map { Array(list[$0..<min($0 + Self.perRow, list.count)]) }
             ForEach(rows, id: \.first?.id) { row in
                 HStack(alignment: .top, spacing: 12) {
-                    ForEach(row) { p in PhotoTile(item: p) { enlarged = p } }
+                    ForEach(row) { p in tile(p) }
                 }
                 .padding(.vertical, 6)
             }
@@ -150,14 +185,28 @@ struct PhotosView: View {
     private static let perRow = 5
     private var list: [PhotoItem] { photos.lists[photos.category] ?? [] }
 
+    private func tile(_ p: PhotoItem, best: Bool = false) -> some View {
+        PhotoTile(item: p, best: best, selected: photos.selected.contains(p.id), toggle: { photos.toggle(p.id) }, open: { enlarged = p })
+    }
+
     private func groupRow(_ g: PhotoGroup) -> some View {
         let best = g.best
         return VStack(alignment: .leading, spacing: 6) {
-            Text("\(g.items.count) scatti · \(Fmt.date(g.items.first?.date))" + (g.extraBytes > 0 ? " · \(Fmt.bytes(g.extraBytes)) oltre a quella consigliata" : ""))
-                .font(.callout.bold())
+            HStack {
+                Text("\(g.items.count) scatti · \(Fmt.date(g.items.first?.date))" + (g.extraBytes > 0 ? " · \(Fmt.bytes(g.extraBytes)) oltre a quella consigliata" : ""))
+                    .font(.callout.bold())
+                Spacer()
+                Button("Tieni solo la consigliata") {
+                    photos.deselect(g.items)
+                    photos.select(g.others)
+                }
+                .help("Sceglie le altre foto del gruppo, tranne le preferite. Non elimina ancora nulla.")
+                Button("Tienile tutte") { photos.deselect(g.items) }
+            }
+            .controlSize(.small)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(g.items) { p in PhotoTile(item: p, best: p.id == best) { enlarged = p } }
+                    ForEach(g.items) { p in tile(p, best: p.id == best) }
                 }
             }
             .frame(height: PhotoTile.height)
@@ -262,6 +311,8 @@ struct LocalPhoto: View {
 struct PhotoTile: View {
     let item: PhotoItem
     var best = false
+    var selected = false
+    var toggle: (() -> Void)? = nil
     let open: () -> Void
     static let side: CGFloat = 150
     static let height: CGFloat = 202
@@ -278,7 +329,21 @@ struct PhotoTile: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Guarda più grande")
+            .help(selected ? "Scelta per l'eliminazione" : "Guarda più grande")
+            .overlay(alignment: .topTrailing) {
+                if let toggle {
+                    Button(action: toggle) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(.white, selected ? Color.accentColor : Color.black.opacity(0.35))
+                            .shadow(radius: 1)
+                            .padding(6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(selected ? "Togli dalla scelta" : "Scegli per eliminarla")
+                }
+            }
             Text(item.name).font(.caption).lineLimit(1).truncationMode(.middle)
             Text(PhotoTile.details(item)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
