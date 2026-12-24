@@ -34,7 +34,7 @@ enum ExternalDisk {
                                          "windows", "program files", "program files (x86)", "programdata"]
     /// Cartelle di servizio che stanno in cima a molti dischi.
     static let serviceTop: Set<String> = [".trashes", ".spotlight-v100", ".fseventsd", ".documentrevisions-v100", ".temporaryitems",
-                                          "system volume information", "$recycle.bin", "recycler", "tmbootpicker.efi"]
+                                          "system volume information", "$recycle.bin", "recycler", "tmbootpicker.efi", "backup_manifest.plist"]
     /// Parti di una Libreria di macOS copiata sul disco (es. la copia della cartella Inizio di un altro Mac).
     static let libraryParts: Set<String> = ["application support", "preferences", "containers", "group containers", "caches", "mail",
                                             "messages", "keychains", "mobile documents", "cloudstorage", "photos", "safari", "cookies",
@@ -68,13 +68,14 @@ enum ExternalDisk {
 
     // MARK: Stato del disco
 
-    private struct Mount { let device: Int32; let device2: Int32; let flags: UInt32 }
+    private struct Mount { let device: Int32; let device2: Int32; let flags: UInt32; let type: String }
 
     /// Il disco montato proprio in `volume`. nil = non collegato, o un collegamento al disco del Mac («Macintosh HD»).
     private static func mount(_ volume: String) -> Mount? {
         var s = statfs()
         guard statfs(volume, &s) == 0, mountPoint(s) == volume else { return nil }
-        return Mount(device: s.f_fsid.val.0, device2: s.f_fsid.val.1, flags: s.f_flags)
+        return Mount(device: s.f_fsid.val.0, device2: s.f_fsid.val.1, flags: s.f_flags,
+                     type: withUnsafeBytes(of: s.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) })
     }
 
     private static func mountPoint(_ s: statfs) -> String {
@@ -97,8 +98,11 @@ enum ExternalDisk {
             // Non si ricorda: appena dai il permesso, il disco torna utilizzabile.
             return Known(device: m.device, device2: m.device2, read: .distantPast, timeMachine: false, hasSystem: false, id: nil, unreadable: error)
         }
+        // Formato Mac OS esteso (hfs): Time Machine scrive solo in «Backups.backupdb», che è già bloccata, e il resto del disco
+        // è dell'utente. Vale anche se il disco è ancora scelto in Time Machine o ha un suo vecchio file nascosto
+        // (il LaCie di Ignazio, 2026-12-24). Gli altri formati (APFS) sono dischi interi di Time Machine.
         let k = Known(device: m.device, device2: m.device2, read: Date(),
-                      timeMachine: looksLikeTimeMachine(names) || timeMachineDisks().contains(volume),
+                      timeMachine: m.type != "hfs" && (looksLikeTimeMachine(names) || timeMachineDisks().contains(volume)),
                       hasSystem: fm.fileExists(atPath: volume + "/System/Library/CoreServices")
                           || fm.fileExists(atPath: volume + "/Windows/System32"),
                       id: (try? URL(fileURLWithPath: volume).resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString)
@@ -106,6 +110,12 @@ enum ExternalDisk {
         known[volume] = k
         lock.unlock()
         return k
+    }
+
+    /// Dimentica quello che si sapeva dei dischi (per l'autotest).
+    static func forget() {
+        lock.lock(); defer { lock.unlock() }
+        known = [:]
     }
 
     /// I dischi che questo Mac usa per Time Machine e che ora sono collegati (sola lettura, tramite tmutil).
