@@ -14,6 +14,7 @@ struct SafetyView: View {
                     rule("photo", "Non apre mai i file dentro la libreria di Foto. La sezione «Foto» la guarda con lo strumento ufficiale di Apple, senza modificare nulla e senza scaricare da iCloud.")
                     rule("icloud", "Salta i file di iCloud che non sono scaricati sul Mac, così l'analisi non scarica nulla e non consuma spazio.")
                     rule("arrow.uturn.backward", "Niente viene eliminato definitivamente: tutto va nel Cestino e un registro permette di rimetterlo al suo posto (sezione «Cronologia e ripristino»).")
+                    rule("externaldrive", "I dischi esterni si guardano solo quando li scegli tu, e i file restano sul loro disco. Mai i dischi di Time Machine, di rete o di sola lettura, né i dati di sistema di altri computer. Per ripristinare serve lo stesso disco collegato.")
                     rule("square.stack", "Nei doppioni resta sempre almeno una copia. Le app Apple, le app aperte e i dati di macOS non si possono rimuovere.")
                     rule("externaldrive.badge.timemachine", "Prima di ogni pulizia l'app controlla quando hai fatto l'ultimo backup con Time Machine e ti avvisa se è vecchio.")
                 }

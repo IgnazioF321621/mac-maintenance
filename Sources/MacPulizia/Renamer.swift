@@ -77,6 +77,7 @@ enum Renamer {
         let p = root.standardizedFileURL.path
         let home = Safety.home.path
         if p == "/" || p == home { return "Scegli una cartella più precisa (per esempio Download o una sua sottocartella)." }
+        if let why = ExternalDisk.refusal(root) { return why }
         if Safety.isProtected(root) { return "Questa cartella è di sistema o di un'app (Foto, Musica…): non si tocca." }
         // iCloud Drive vive dentro la Libreria, ma sono file tuoi (per esempio trascinati dal Finder).
         let cloud = Safety.iCloudDrive.path

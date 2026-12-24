@@ -153,6 +153,7 @@ enum SelfTest {
         dropTest()
         autoRulesTest()
         photoTest()
+        diskTest()
 
         // Lettura di una risposta di Claude d'esempio.
         let sampleResponse = #"{"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200},"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"assignments\":[{\"id\":0,\"macro\":\"Lavoro\",\"mini\":\"Clienti/Rossi\"}]}"}]}"#
@@ -424,6 +425,93 @@ enum SelfTest {
         try? fm.removeItem(at: root)
         print("Cartelle profonde: \(d3), \(d4), \(d5) ok")
         print("Cartelle profonde: anni e mesi mantenuti (\(d0)), sottocartella di Claude ripulita (\(d1)) ok")
+    }
+
+    /// 1.12: dischi esterni, provati su due dischi finti (exFAT e APFS) creati e staccati qui.
+    static func diskTest() {
+        func fail(_ m: String) -> Never { print("ERRORE dischi: \(m)"); exit(1) }
+        // Regole sui percorsi, senza disco.
+        func blocked(_ p: String, system: Bool = false) -> Bool {
+            ExternalDisk.blockedInside(p.split(separator: "/").map(String.init), hasSystem: system) != nil
+        }
+        guard !blocked("Foto/2020/a.jpg"), !blocked("Library/Romanzi/a.pdf"), blocked("Library/a.pdf", system: true),
+              blocked(".Trashes/501/a.jpg"), blocked("Vecchio Mac/Library/Preferences/x.plist"),
+              blocked("Copie/Mac.sparsebundle/bands/1"), blocked("Foto/../../x"),
+              ExternalDisk.looksLikeTimeMachine(["2024-01-02-101112.previous"]), !ExternalDisk.looksLikeTimeMachine(["2024-01-02 Foto"]),
+              ExternalDisk.volume(of: "/Volumes/LaCie/Foto/a.jpg") == "/Volumes/LaCie", ExternalDisk.volume(of: "/Volumes") == nil,
+              Renamer.refusal(forRoot: URL(fileURLWithPath: "/Volumes")) != nil,
+              Renamer.refusal(forRoot: URL(fileURLWithPath: "/Volumes/Disco che non esiste")) != nil else { fail("regole sui percorsi") }
+
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("neatnik-dischi-\(UUID().uuidString)")
+        try? fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        func hdiutil(_ args: [String]) -> Bool {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+            p.arguments = args
+            p.standardOutput = FileHandle.nullDevice
+            do { try p.run() } catch { return false }
+            p.waitUntilExit()
+            return p.terminationStatus == 0
+        }
+        for format in ["ExFAT", "APFS"] {
+            let name = "Prova \(format)"
+            let image = work.appendingPathComponent("\(format).dmg").path
+            let disk = URL(fileURLWithPath: "/Volumes/\(name)", isDirectory: true).standardizedFileURL
+            guard hdiutil(["create", "-size", "80m", "-fs", format, "-volname", name, image]),
+                  hdiutil(["attach", image]) else { fail("\(format): il disco di prova non si crea") }
+            func stop(_ m: String) -> Never { _ = hdiutil(["detach", disk.path, "-force"]); fail("\(format): \(m)") }
+            if let why = Renamer.refusal(forRoot: disk) { stop("disco rifiutato: \(why)") }
+            guard Cleaner.refusalReason(for: disk) != nil, FolderIcons.refusal(disk) != nil else { stop("il disco intero non è protetto") }
+
+            // Doppioni: due copie sul disco sì, una sul Mac e una sul disco no.
+            let folder = disk.appendingPathComponent("Vecchie cose", isDirectory: true)
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let old = Date().addingTimeInterval(-86_400)
+            func write(_ u: URL, _ t: String) {
+                try? t.write(to: u, atomically: true, encoding: .utf8)
+                try? fm.setAttributes([.modificationDate: old], ofItemAtPath: u.path)
+            }
+            let a = folder.appendingPathComponent("uno.txt"), b = folder.appendingPathComponent("due.txt")
+            let onMac = work.appendingPathComponent("mac.txt")
+            write(a, "stesso contenuto"); write(b, "stesso contenuto"); write(onMac, "stesso contenuto")
+            let scanner = Scanner(isCancelled: { false }, progress: { _, _ in })
+            let scan = scanner.scanFolders([disk, onMac])
+            guard scan.duplicates.count == 1, scan.duplicates[0].files.count == 2 else { stop("doppioni \(scan.duplicates.map { $0.files.count })") }
+
+            // Cestino del disco e ripristino.
+            let res = Cleaner.run([CleanupItem(url: b, size: 16, category: .duplicate, reason: "prova")], operationID: UUID(), progress: { _, _ in })
+            guard let entry = res.moved.first, !fm.fileExists(atPath: b.path) else { stop("Cestino: \(res.failed.map(\.reason))") }
+            guard entry.trashPath.hasPrefix(disk.path + "/") else { stop("Cestino sul disco sbagliato: \(entry.trashPath)") }
+            if let e = Cleaner.restore(entry) { stop("ripristino: \(e)") }
+            guard fm.fileExists(atPath: b.path) else { stop("file non ripristinato") }
+
+            // Riordino dentro il disco, mai verso il Mac.
+            var c = Organizer.collectCustom(root: disk, recursive: true, inside: true)
+            guard c.files.count == 2 else { stop("raccolti \(c.files.count) file") }
+            for i in c.files.indices { c.files[i].macro = "Archivio"; c.files[i].mini = "Testi"; c.files[i].sub = "" }
+            let toMac = Organizer.apply(c.files, source: disk, dest: OrgFolder.documents.url, recursive: true, operationID: UUID(), progress: { _, _ in })
+            guard toMac.moved.isEmpty else { stop("file passati sul Mac") }
+            let moved = Organizer.apply(c.files, source: disk, dest: disk, recursive: true, operationID: UUID(), progress: { _, _ in })
+            guard moved.moved.count == 2, fm.fileExists(atPath: disk.appendingPathComponent("Archivio/Testi/uno.txt").path) else {
+                stop("riordino: \(moved.failed.map(\.reason))")
+            }
+            for e in moved.moved { if let why = Cleaner.restore(e) { stop("annulla riordino: \(why)") } }
+
+            // Un file nuovo creato sul Mac arriva intero sul disco.
+            guard let staged = try? ExternalDisk.stage(onMac, in: folder), staged != onMac,
+                  fm.contentsEqual(atPath: staged.path, andPath: onMac.path) else { stop("copia controllata") }
+            try? fm.removeItem(at: staged)
+
+            // Staccato: niente ripristino, con il motivo. In sola lettura: rifiutato.
+            guard hdiutil(["detach", disk.path, "-force"]) else { stop("non si stacca") }
+            guard Cleaner.restore(entry)?.contains("non è collegato") == true else { stop("disco staccato non riconosciuto") }
+            guard hdiutil(["attach", "-readonly", image]) else { fail("\(format): non si ricollega") }
+            guard Renamer.refusal(forRoot: disk)?.contains("solo leggere") == true else { stop("sola lettura non riconosciuta") }
+            _ = hdiutil(["detach", disk.path, "-force"])
+            print("Dischi esterni (\(format)): doppioni, Cestino, ripristino, riordino, disco staccato e sola lettura ok")
+        }
     }
 
     /// 1.8.0: file e cartelle trascinati. Doppioni e file grandi solo in una cartella, cartella comune, iCloud Drive ammesso.

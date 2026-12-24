@@ -93,7 +93,8 @@ final class AppModel: ObservableObject {
             FileDrop.isFolder(u) ? Renamer.refusal(forRoot: u) == nil : !Safety.isProtected(u)
         }
         guard !roots.isEmpty else {
-            folderMessage = "Queste cartelle sono di sistema o di un'app: non le guardo."
+            folderMessage = urls.lazy.compactMap { ExternalDisk.refusal($0) }.first
+                ?? "Queste cartelle sono di sistema o di un'app: non le guardo."
             return
         }
         folderMessage = roots.count < urls.count ? "Alcune cartelle di sistema o di app sono state lasciate fuori." : nil

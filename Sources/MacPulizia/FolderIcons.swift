@@ -109,6 +109,8 @@ enum FolderIcons {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: p, isDirectory: &isDir), isDir.boolValue else { return "Non è una cartella" }
         if p == "/" || p == home { return "Cartella principale del Mac: non si tocca" }
+        if let why = ExternalDisk.refusal(url) { return why }
+        if ExternalDisk.isVolumeRoot(url) { return "È un disco intero: scegli una sua cartella" }
         if Safety.isProtected(url) { return "Cartella di sistema o di un'app: non si tocca" }
         if !p.hasPrefix(home + "/") && !p.hasPrefix("/Volumes/") { return "Fuori dalla tua cartella Inizio" }
         if p.hasPrefix(home + "/Library/") && !p.hasPrefix(Safety.iCloudDrive.path) { return "Libreria di macOS: non si tocca" }

@@ -159,7 +159,8 @@ enum CompressScanner {
         var roots: [URL] = []
         let items = (try? fm.contentsOfDirectory(at: Safety.home, includingPropertiesForKeys: [.isDirectoryKey],
                                                   options: [.skipsHiddenFiles])) ?? []
-        for item in items where item.lastPathComponent != "Library" {
+        for item in items where item.lastPathComponent != "Library"
+            && !ExternalDisk.isExternal(item.resolvingSymlinksInPath().path) {
             roots.append(item)
         }
         if fm.fileExists(atPath: Safety.iCloudDrive.path) { roots.append(Safety.iCloudDrive) }
@@ -640,6 +641,12 @@ enum Compressor {
         let item = CleanupItem(url: c.url, size: size, category: .compressed,
                                reason: "Sostituito dalla versione compressa")
         let dir = c.url.deletingLastPathComponent()
+        // Sui dischi esterni la versione nuova arriva intera e controllata prima di toccare l'originale.
+        let ready: URL
+        do { ready = try ExternalDisk.stage(tmp, in: dir) } catch {
+            return Outcome(error: "Non riesco a salvare la versione compressa: \(error.localizedDescription). L'originale resta com'era.")
+        }
+        defer { if ready != tmp { try? fm.removeItem(at: ready) } }   // solo se non è stata messa al suo posto
         let base = c.url.deletingPathExtension().lastPathComponent
         let sameName = dir.appendingPathComponent(base).appendingPathExtension(outputExtension(c))
         var dest = sameName
@@ -653,7 +660,7 @@ enum Compressor {
             }
             entry = e
             do {
-                try fm.moveItem(at: tmp, to: dest)
+                try fm.moveItem(at: ready, to: dest)
             } catch {
                 _ = Cleaner.restore(e)
                 return Outcome(error: "Non riesco a mettere la versione compressa al suo posto: \(error.localizedDescription). L'originale è stato rimesso dov'era.")
@@ -667,7 +674,7 @@ enum Compressor {
                     .appendingPathExtension(outputExtension(c))
             }
             do {
-                try fm.moveItem(at: tmp, to: dest)
+                try fm.moveItem(at: ready, to: dest)
             } catch {
                 return Outcome(error: "Non riesco a salvare la versione compressa: \(error.localizedDescription)")
             }
@@ -689,8 +696,9 @@ enum Compressor {
         var keep: [FileAttributeKey: Any] = [:]
         if let d = original[.creationDate] { keep[.creationDate] = d }
         if let d = original[.modificationDate] { keep[.modificationDate] = d }
-        if let p = original[.posixPermissions] { keep[.posixPermissions] = p }
         try? fm.setAttributes(keep, ofItemAtPath: dst.path)
+        // A parte: i dischi exFAT non hanno i permessi, e un errore qui non deve far perdere le date.
+        if let p = original[.posixPermissions] { try? fm.setAttributes([.posixPermissions: p], ofItemAtPath: dst.path) }
     }
 
     /// Anteprima: comprime una parte (video, primi 15 secondi) o tutta l'immagine in un file temporaneo.

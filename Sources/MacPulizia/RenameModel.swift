@@ -140,6 +140,7 @@ final class RenameModel: ObservableObject {
         } else {
             let files = FileDrop.split(urls).files
             guard !files.isEmpty else { message = "Scegli una sola cartella, oppure dei file."; return }
+            if let why = files.lazy.compactMap({ ExternalDisk.refusal($0) }).first { message = why; return }
             picked = files
             source = .custom(FileDrop.commonParent(files) ?? files[0].deletingLastPathComponent())
         }
@@ -179,7 +180,8 @@ final class RenameModel: ObservableObject {
             // Cartelle: solo quando si lavora su una cartella (non su file scelti uno per uno).
             var dirs: [RenFolder] = []
             if only == nil {
-                if withRoot { dirs.append(RenameModel.folderEntry(id: 0, url: rootURL, rel: "")) }
+                // Il disco intero non si rinomina: solo le cartelle che contiene.
+                if withRoot && !ExternalDisk.isVolumeRoot(rootURL) { dirs.append(RenameModel.folderEntry(id: 0, url: rootURL, rel: "")) }
                 for (u, rel) in Renamer.collectFolders(root: rootURL, recursive: rec) {
                     dirs.append(RenameModel.folderEntry(id: dirs.count, url: u, rel: rel))
                 }

@@ -14,6 +14,7 @@ struct CompressView: View {
                     InfoBox(icon: "arrow.down.right.and.arrow.up.left",
                             text: "Riduce lo spazio di video, foto, immagini, audio, presentazioni, documenti e PDF pesanti. «Senza perdita»: il file resta identico (l'app lo controlla). «Perdita invisibile»: il file cambia, ma a occhio e orecchio non si nota. «Perdita leggera»: per file già compressi (video MP4 e dell'iPhone, foto dentro PowerPoint, Keynote e Word, PDF scansionati) si abbassa un po' la qualità; guardando da vicino si può notare, quindi lo scegli tu file per file. Prima di decidere puoi vedere un'anteprima. Ogni originale va nel Cestino e si ripristina da «Cronologia e ripristino». La libreria Foto non viene mai toccata.")
                     controls
+                    if let m = comp.message { InfoBox(icon: "info.circle", text: m, tint: .orange) }
                     if let s = comp.summary { summaryBox(s) }
                 }
                 if comp.phase == .ready || (comp.phase == .compressing && !comp.candidates.isEmpty) {

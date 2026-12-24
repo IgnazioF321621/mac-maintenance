@@ -68,9 +68,11 @@ final class OrganizerModel: ObservableObject {
     var root: URL { custom ?? folder.url }
     /// La cartella in cui nascono le cartelle per argomento.
     var destRoot: URL {
-        if let custom { return customInside ? custom : Archive.destination }
+        // Un disco esterno si riordina sempre al suo interno: i file non passano sul Mac.
+        if let custom { return customInside || onExternalDisk ? custom : Archive.destination }
         return unified ? Archive.destination : folder.url
     }
+    var onExternalDisk: Bool { custom.map { ExternalDisk.isExternal($0.path) } ?? false }
     var sourceName: String { custom?.lastPathComponent ?? folder.rawValue }
     var destName: String {
         destRoot.standardizedFileURL.path == Archive.destination.standardizedFileURL.path ? "Documenti" : destRoot.lastPathComponent
@@ -338,7 +340,7 @@ final class OrganizerModel: ObservableObject {
         extraTopics = [:]
         let folderURL = root
         let all = unified
-        let isCustom = custom != nil, inside = customInside, recursive = customRecursive, only = onlyFiles
+        let isCustom = custom != nil, inside = customInside || onExternalDisk, recursive = customRecursive, only = onlyFiles
         let recent = usesRecent ? recentDays : 0
         let dest = destRoot
         let names = alsoRename

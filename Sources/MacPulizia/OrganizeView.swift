@@ -315,12 +315,17 @@ struct OrganizeView: View {
                     Spacer(minLength: 0)
                 }
                 HStack(spacing: 14) {
-                    Picker("Le cartelle per argomento vanno", selection: $org.customInside) {
-                        Text("dentro questa cartella").tag(true)
-                        Text("nell'archivio Documenti").tag(false)
+                    if org.onExternalDisk {
+                        Label("Le cartelle per argomento nascono qui, sul disco. Tienilo collegato fino alla fine.", systemImage: "externaldrive")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Picker("Le cartelle per argomento vanno", selection: $org.customInside) {
+                            Text("dentro questa cartella").tag(true)
+                            Text("nell'archivio Documenti").tag(false)
+                        }
+                        .fixedSize()
+                        .disabled(busy)
                     }
-                    .fixedSize()
-                    .disabled(busy)
                     Toggle("Anche i file nelle sottocartelle", isOn: $org.customRecursive)
                         .disabled(busy || org.onlyFiles != nil)
                         .help("Prende anche i file già dentro le sottocartelle: quelli già al posto giusto restano dove sono")

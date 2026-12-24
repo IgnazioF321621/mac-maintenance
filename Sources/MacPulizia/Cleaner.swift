@@ -23,6 +23,8 @@ struct CleanupItem: Identifiable, Hashable {
     let category: CleanupCategory
     let reason: String
 
+    /// Nome del disco esterno su cui sta il file (nil = è sul Mac).
+    var diskName: String? { ExternalDisk.name(for: url.path) }
     var isInICloud: Bool { url.path.hasPrefix(Safety.iCloudDrive.path + "/") }
 }
 
@@ -40,6 +42,22 @@ struct LogEntry: Codable, Identifiable {
     /// Ripristinando, la versione compressa va nel Cestino e torna l'originale.
     var replacementPath: String? = nil
     var newSize: Int64? = nil
+    /// Solo per i dischi esterni: quale disco era (due dischi possono avere lo stesso nome).
+    var diskID: String? = nil
+
+    init(operationID: UUID, date: Date, originalPath: String, trashPath: String, size: Int64, category: String,
+         restored: Bool = false, replacementPath: String? = nil, newSize: Int64? = nil) {
+        self.operationID = operationID
+        self.date = date
+        self.originalPath = originalPath
+        self.trashPath = trashPath
+        self.size = size
+        self.category = category
+        self.restored = restored
+        self.replacementPath = replacementPath
+        self.newSize = newSize
+        diskID = ExternalDisk.identifier(for: originalPath)
+    }
 
     var name: String { (originalPath as NSString).lastPathComponent }
 }
@@ -88,7 +106,11 @@ enum Cleaner {
         let inHome = path.hasPrefix(home + "/")
         let inApps = path.hasPrefix("/Applications/")
 
-        guard inHome || inApps else { return "Fuori dalle cartelle consentite" }
+        let onDisk = ExternalDisk.isExternal(path)
+
+        guard inHome || inApps || onDisk else { return "Fuori dalle cartelle consentite" }
+        if let why = ExternalDisk.refusal(std) { return why }
+        if ExternalDisk.isVolumeRoot(std) { return "È un disco intero: non si tocca" }
         if forbiddenPaths.contains(path) { return "È una cartella principale del Mac: non si tocca" }
         if Safety.isProtected(std) { return "Elemento protetto (sistema, Foto o Portachiavi)" }
 
@@ -160,6 +182,12 @@ enum Cleaner {
     static func restore(_ entry: LogEntry) -> String? {
         let src = URL(fileURLWithPath: entry.trashPath)
         let dst = URL(fileURLWithPath: entry.originalPath)
+        if let volume = ExternalDisk.volume(of: entry.originalPath) {
+            if let why = ExternalDisk.problem(volume: volume) { return why }
+            if let was = entry.diskID, let now = ExternalDisk.identifier(for: entry.originalPath), was != now {
+                return "Il disco collegato si chiama «\(ExternalDisk.name(ofVolume: volume))» ma non è quello di prima: collega quello giusto e riprova."
+            }
+        }
         guard !entry.trashPath.isEmpty, fm.fileExists(atPath: src.path) else {
             return "Non si trova più dove era stato messo (forse il Cestino è stato svuotato o il file è stato spostato)."
         }
