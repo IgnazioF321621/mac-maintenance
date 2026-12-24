@@ -111,6 +111,7 @@ final class AppModel: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 if !cancelled { self.folderScan = result }
+                ReadIssues.shared.publish()
                 self.folderScanning = false
             }
         }

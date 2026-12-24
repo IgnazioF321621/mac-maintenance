@@ -175,7 +175,11 @@ final class Scanner {
         var total: Int64 = 0
         guard let en = fm.enumerator(at: root, includingPropertiesForKeys: fileKeys,
                                      options: [.skipsHiddenFiles],
-                                     errorHandler: { _, _ in acc.unreadable += 1; return true }) else {
+                                     errorHandler: { url, error in
+                                         acc.unreadable += 1
+                                         if ExternalDisk.isExternal(url.path) { FolderReader.record(url, error) }
+                                         return true
+                                     }) else {
             acc.unreadable += 1
             return 0
         }

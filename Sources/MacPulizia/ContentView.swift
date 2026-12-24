@@ -246,6 +246,7 @@ struct ContentView: View {
                 if model.isScanning {
                     ScanProgressBar()
                 }
+                ReadIssueBanner()
                 detailView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .fileDrop(hint: (selection ?? .overview).dropHint) { urls in

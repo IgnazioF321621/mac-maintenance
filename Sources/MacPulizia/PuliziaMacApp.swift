@@ -496,6 +496,19 @@ enum SelfTest {
             let scan = scanner.scanFolders([disk, onMac])
             guard scan.duplicates.count == 1, scan.duplicates[0].files.count == 2 else { stop("doppioni \(scan.duplicates.map { $0.files.count })") }
 
+            // Una cartella che non si legge si segnala, non sembra vuota (solo APFS: exFAT non ha permessi).
+            if format == "APFS" {
+                let shut = disk.appendingPathComponent("Chiusa", isDirectory: true)
+                try? fm.createDirectory(at: shut, withIntermediateDirectories: true)
+                try? fm.setAttributes([.posixPermissions: 0], ofItemAtPath: shut.path)
+                _ = FolderReader.drain()
+                _ = Organizer.collectCustom(root: disk, recursive: true, inside: true)
+                let seen = FolderReader.drain()
+                guard seen.count == 1, FolderReader.posixCode(seen[0].error) == EACCES else { stop("cartella illeggibile non segnalata: \(seen.map(\.error))") }
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shut.path)
+                try? fm.removeItem(at: shut)
+            }
+
             // Cestino del disco e ripristino.
             let res = Cleaner.run([CleanupItem(url: b, size: 16, category: .duplicate, reason: "prova")], operationID: UUID(), progress: { _, _ in })
             guard let entry = res.moved.first, !fm.fileExists(atPath: b.path) else { stop("Cestino: \(res.failed.map(\.reason))") }

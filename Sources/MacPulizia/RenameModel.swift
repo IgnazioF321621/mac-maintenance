@@ -137,6 +137,8 @@ final class RenameModel: ObservableObject {
             if let r = Renamer.refusal(forRoot: urls[0]) { message = r; return }
             picked = nil
             source = .custom(urls[0])
+            // Solo sottocartelle (tipico di un disco esterno): si guarda anche lì dentro.
+            if FolderReader.onlySubfolders(urls[0]) { recursive = true }
         } else {
             let files = FileDrop.split(urls).files
             guard !files.isEmpty else { message = "Scegli una sola cartella, oppure dei file."; return }
@@ -201,6 +203,7 @@ final class RenameModel: ObservableObject {
                 let enti = Set(collected.files.map(\.ente).filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
                 self.folders = folderList.map { RenameModel.caseFixed($0, isCommon: check, keep: enti) }
                 self.files = collected.files
+                ReadIssues.shared.publish()
                 self.skipped = collected.skipped
                 self.cloudOnly = collected.cloudOnly
                 self.recentFiles = collected.recent

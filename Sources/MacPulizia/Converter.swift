@@ -70,11 +70,10 @@ enum Converter {
 
     static func find(in root: URL, recursive: Bool) -> Found {
         var out = Found()
-        let fm = FileManager.default
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .fileSizeKey]
         var stack = [root]
         while let dir = stack.popLast() {
-            guard let list = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { continue }
+            let list = FolderReader.list(dir, keys: keys)
             for u in list.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
                 let v = try? u.resourceValues(forKeys: Set(keys))
                 if v?.isSymbolicLink == true || Safety.isProtected(u) { continue }
@@ -558,6 +557,7 @@ final class ConvertModel: ObservableObject {
                 self.items = result.items
                 self.tooMany = result.tooMany
                 self.skippedCloud = result.skipped
+                ReadIssues.shared.publish()
                 self.prepareDocuments()
             }
         }

@@ -79,7 +79,7 @@ enum ExternalDisk {
         withUnsafeBytes(of: s.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }
 
-    private struct Known { let device: Int32; let device2: Int32; let read: Date; let timeMachine: Bool; let hasSystem: Bool; let id: String? }
+    private struct Known { let device: Int32; let device2: Int32; let read: Date; let timeMachine: Bool; let hasSystem: Bool; let id: String?; var unreadable: Error? = nil }
     private static let lock = NSLock()
     private static var known: [String: Known] = [:]
 
@@ -90,7 +90,11 @@ enum ExternalDisk {
         lock.unlock()
         if let old, old.device == m.device, old.device2 == m.device2, Date().timeIntervalSince(old.read) < 120 { return old }
         let fm = FileManager.default
-        let names = (try? fm.contentsOfDirectory(atPath: volume)) ?? []
+        let names: [String]
+        do { names = try fm.contentsOfDirectory(atPath: volume) } catch {
+            // Non si ricorda: appena dai il permesso, il disco torna utilizzabile.
+            return Known(device: m.device, device2: m.device2, read: .distantPast, timeMachine: false, hasSystem: false, id: nil, unreadable: error)
+        }
         let k = Known(device: m.device, device2: m.device2, read: Date(),
                       timeMachine: looksLikeTimeMachine(names) || timeMachineDisks().contains(volume),
                       hasSystem: fm.fileExists(atPath: volume + "/System/Library/CoreServices")
@@ -133,11 +137,19 @@ enum ExternalDisk {
         if m.flags & UInt32(MNT_LOCAL) == 0 {
             return "«\(name)» è un disco di rete: lì il Cestino non è garantito e non potrei annullare, quindi non lo tocco."
         }
-        if inspect(v, m).timeMachine { return "«\(name)» contiene i backup di Time Machine: non lo tocco." }
+        let k = inspect(v, m)
+        if let e = k.unreadable { return "Non riesco a leggere il disco «\(name)»: " + FolderReader.reason(e, external: true) }
+        if k.timeMachine { return "«\(name)» contiene i backup di Time Machine: non lo tocco." }
         if m.flags & UInt32(MNT_RDONLY) != 0 {
             return "«\(name)» si può solo leggere (succede con i dischi formattati per Windows, NTFS): qui non posso spostare né rinominare nulla."
         }
         return nil
+    }
+
+    /// Il disco non si legge perché macOS non ha dato il permesso a Neatnik.
+    static func needsPermission(_ path: String) -> Bool {
+        guard let v = volume(of: path), let m = mount(v), let e = inspect(v, m).unreadable else { return false }
+        return FolderReader.isPrivacy(e)
     }
 
     /// Perché un file o una cartella su un disco esterno non si tocca. nil = va bene (o non è su un disco esterno).
@@ -232,7 +244,9 @@ struct DiskMenu: View {
                 ForEach(list.disks) { d in
                     Section(d.name) {
                         if let why = d.problem {
-                            Text(why)
+                            Button("Non si può usare: perché?") {
+                                ReadIssues.shared.show(why, privacy: ExternalDisk.needsPermission(d.url.path))
+                            }
                         } else {
                             // L'icona si mette a una cartella, non al disco intero.
                             if item != .folderIcons { Button("Tutto il disco") { model.handleDrop([d.url], for: item) } }
@@ -244,6 +258,8 @@ struct DiskMenu: View {
                 Label("Dischi esterni", systemImage: "externaldrive")
             }
             .fixedSize()
+            // Tornando nell'app (per esempio dopo aver dato il permesso) lo stato dei dischi si rilegge.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in list.refresh() }
             .help("Lavora su un disco esterno collegato. I file restano sul disco: niente passa sul Mac.")
         }
     }

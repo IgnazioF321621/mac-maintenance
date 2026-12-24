@@ -302,6 +302,12 @@ extension AppModel {
     /// Arrivano dei file trascinati su una sezione: ognuna li usa a modo suo.
     func handleDrop(_ urls: [URL], for item: SidebarItem) {
         guard !urls.isEmpty, item.dropHint != nil else { return }
+        // Disco che non si può usare: il motivo in cima alla sezione, uguale per tutte.
+        ReadIssues.shared.text = nil
+        if item != .apps, let bad = urls.first(where: { ExternalDisk.refusal($0) != nil }), let why = ExternalDisk.refusal(bad) {
+            ReadIssues.shared.show(why, privacy: ExternalDisk.needsPermission(bad.path))
+            return
+        }
         switch item {
         case .organize:
             UserDefaults.standard.set(OrgTab.riordina.rawValue, forKey: "organizza.scheda")
