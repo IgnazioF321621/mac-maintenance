@@ -52,7 +52,7 @@ struct OverviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(dateLine).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(c.soft)
-                    hero(compact: compact)
+                    hero(width: geo.size.width - side * 2)
                     ShelfView(state: s, colors: c, height: min(max(geo.size.height * 0.31, 130), 300), onApps: { open(.apps) },
                               onHighlight: { if let h = s.highlight { go(h.kind) } })
                         .padding(.top, 4)
@@ -91,13 +91,15 @@ struct OverviewView: View {
 
     // MARK: Il numero
 
-    private func hero(compact: Bool) -> some View {
+    /// Tre misure: finestra grande, normale (numero e grafico più piccoli) e piccola (senza grafico, resta il confronto).
+    private func hero(width: CGFloat) -> some View {
         let n = Dash.split(s.free)
-        return HStack(alignment: .center, spacing: compact ? 18 : 26) {
+        let compact = width < 780, wide = width >= 1000
+        return HStack(alignment: .center, spacing: compact ? 18 : (wide ? 26 : 20)) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(n.0).font(.system(size: compact ? 72 : 100, weight: .black, design: .rounded)).tracking(-2).monospacedDigit()
+                Text(n.0).font(.system(size: compact ? 72 : (wide ? 100 : 78), weight: .black, design: .rounded)).tracking(-2).monospacedDigit()
                     .contentTransition(.numericText())
-                Text("\(n.1) liberi").font(.system(size: compact ? 22 : 28, weight: .heavy, design: .rounded))
+                Text("\(n.1) liberi").font(.system(size: compact ? 22 : (wide ? 28 : 23), weight: .heavy, design: .rounded))
             }
             .lineLimit(1).fixedSize()
             .accessibilityElement(children: .combine)
@@ -112,10 +114,10 @@ struct OverviewView: View {
             }
             .font(.system(size: 14, weight: .medium, design: .rounded))
             .foregroundStyle(c.soft)
-            .lineLimit(3)
-            .frame(maxWidth: 290, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 210, maxWidth: 290, alignment: .leading)
             Spacer(minLength: 0)
-            if !compact && s.trend.count > 1 { TrendLine(state: s, colors: c).frame(width: 220) }
+            if !compact && s.trend.count > 1 { TrendLine(state: s, colors: c, narrow: !wide).frame(width: wide ? 220 : 160) }
         }
         .padding(.top, 2)
     }
@@ -540,6 +542,8 @@ private struct Laptop: View {
 struct TrendLine: View {
     let state: DashState
     let colors: ShelfColors
+    /// Poco posto: le due scritte una sotto l'altra.
+    var narrow = false
 
     var body: some View {
         let points = state.trend
@@ -562,10 +566,11 @@ struct TrendLine: View {
                 let end = at(b, Double(points.last!.free))
                 ctx.fill(Path(ellipseIn: CGRect(x: end.x - 4.5, y: end.y - 4.5, width: 9, height: 9)), with: .color(colors.trend))
             }
-            .frame(height: 56)
-            HStack {
+            .frame(height: narrow ? 44 : 56)
+            let captions = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout())
+            captions {
                 Text("\(Dash.ago(days)): \(Dash.size(points.first?.free ?? 0))")
-                Spacer(minLength: 4)
+                if !narrow { Spacer(minLength: 4) }
                 Text("minimo \(Dash.size(state.minimum))")
             }
             .font(.system(size: 11.5, weight: .medium, design: .rounded)).foregroundStyle(colors.soft).lineLimit(1)

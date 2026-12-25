@@ -38,19 +38,6 @@ jobs:
           after=$(find ~/Documents/pulizia-test -type f | wc -l)
           test "$before" = "$after" && echo "Nessun file toccato"
 
-      - name: Schermate della Panoramica (dati di esempio)
-        if: always()
-        continue-on-error: true
-        run: |
-          "build/Neatnik.app/Contents/MacOS/MacPulizia" --dash-test || echo "PANORAMICA: prova non riuscita"
-          for f in build/screens/Dash_*.png; do
-            sips -s format jpeg -s formatOptions 80 "$f" --out "$f.jpg" > /dev/null
-            echo "SCREEN-BEGIN $(basename "$f")"
-            base64 -i "$f.jpg" -b 76
-            echo
-            echo "SCREEN-END"
-          done
-
       - name: Prova della firma con certificato fisso (certificato di prova)
         # Solo finché il segreto NEATNIK_CERT non c'è: controlla che la firma con certificato funzioni.
         if: env.HAS_CERT != 'true'
@@ -94,19 +81,6 @@ jobs:
       - name: Compila e crea l'app
         run: ./scripts/make-app.sh
 
-      - name: Schermate della Panoramica (dati di esempio)
-        if: always()
-        continue-on-error: true
-        run: |
-          "build/Neatnik.app/Contents/MacOS/MacPulizia" --dash-test || echo "PANORAMICA: prova non riuscita"
-          for f in build/screens/Dash_*.png; do
-            sips -s format jpeg -s formatOptions 80 "$f" --out "$f.jpg" > /dev/null
-            echo "SCREEN-BEGIN $(basename "$f")"
-            base64 -i "$f.jpg" -b 76
-            echo
-            echo "SCREEN-END"
-          done
-
       - name: Autotest dell'interfaccia
         run: |
           "build/Neatnik.app/Contents/MacOS/MacPulizia" --ui-test > ui-test.log 2>&1 || { cat ui-test.log; exit 1; }
@@ -126,6 +100,28 @@ jobs:
             sips -Z 900 "$f" --out "$f.small.png" > /dev/null
             echo "SCREEN-BEGIN $(basename "$f")"
             base64 -i "$f.small.png" -b 76
+            echo
+            echo "SCREEN-END"
+          done
+
+  panoramica:
+    # Solo la schermata principale, con dati di esempio e in tutte le misure: dura pochi minuti.
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compila e crea l'app
+        run: ./scripts/make-app.sh
+
+      - name: Schermate della Panoramica (dati di esempio)
+        run: |
+          "build/Neatnik.app/Contents/MacOS/MacPulizia" --dash-test
+          for f in build/screens/Dash_*.png; do
+            sips -s format jpeg -s formatOptions 80 "$f" --out "$f.jpg" > /dev/null
+            echo "SCREEN-BEGIN $(basename "$f")"
+            base64 -i "$f.jpg" -b 76
             echo
             echo "SCREEN-END"
           done
