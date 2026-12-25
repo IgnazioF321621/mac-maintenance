@@ -89,7 +89,7 @@ extension SidebarItem {
 }
 
 /// Barra laterale: intestazione con l'icona, voci a gruppi e spazio recuperabile. Lo spazio libero sul disco
-/// sta nella Panoramica (1.13). Qui la List va bene: è la stessa barra statica usata fino alla 1.0.2
+/// sta nella Panoramica (2.0). Qui la List va bene: è la stessa barra statica usata fino alla 1.0.2
 /// senza problemi (i crash di macOS 27 riguardano le liste di dati che cambiano, non questa).
 struct Sidebar: View {
     @EnvironmentObject var model: AppModel
@@ -186,7 +186,7 @@ struct SidebarLabel: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            // Un solo colore per tutte (1.13): il colore forte resta per ciò che conta nella Panoramica.
+            // Un solo colore per tutte (2.0): il colore forte resta per ciò che conta nella Panoramica.
             Image(systemName: item.icon).font(.system(size: 14, weight: .medium)).frame(width: 24, height: 24)
             Text(item.rawValue).lineLimit(1)
             Spacer(minLength: 4)

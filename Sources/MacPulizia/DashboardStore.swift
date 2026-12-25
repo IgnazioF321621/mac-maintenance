@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import AppKit
 
-/// Cosa resta salvato fra un'apertura e l'altra (1.13): l'ultima analisi e lo spazio libero di ogni giorno.
+/// Cosa resta salvato fra un'apertura e l'altra (2.0): l'ultima analisi e lo spazio libero di ogni giorno.
 /// Tutto in locale, nella cartella di Neatnik dentro Application Support.
 enum DashStore {
     /// Vero solo nell'app usata davvero: l'autotest e la prova dell'interfaccia non leggono e non scrivono nulla.

@@ -1,6 +1,6 @@
 import Foundation
 
-// Panoramica «Lo scaffale» (1.13): i calcoli, senza interfaccia, così si possono provare da soli.
+// Panoramica «Lo scaffale» (2.0): i calcoli, senza interfaccia, così si possono provare da soli.
 // Regola: solo dati veri. Quello che non si sa resta nil e la schermata lo dice.
 
 // MARK: Spazio libero nel tempo

@@ -25,7 +25,7 @@ final class AppModel: ObservableObject {
     @Published var disk = DiskInfo.current()
     @Published var wasCancelled = false
 
-    // Panoramica (1.13)
+    // Panoramica (2.0)
     @Published var spaceHistory: [SpacePoint] = []
     /// Sta rileggendo l'ultima analisi salvata.
     @Published var loadingSaved = false

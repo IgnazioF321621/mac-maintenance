@@ -27,7 +27,7 @@ struct ShelfColors {
     }
 }
 
-/// La schermata principale: «Lo scaffale» (1.13). Il disco è uno scaffale, ogni libro è spazio occupato
+/// La schermata principale: «Lo scaffale» (2.0). Il disco è uno scaffale, ogni libro è spazio occupato
 /// e quello giallo è da togliere. I calcoli stanno in Dashboard.swift.
 struct OverviewView: View {
     @EnvironmentObject var model: AppModel
@@ -242,7 +242,7 @@ struct OverviewView: View {
             Image(systemName: icon(t.kind)).font(.system(size: 17, weight: .medium)).frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(.system(size: 15, weight: .heavy, design: .rounded))
-                Text(t.why).foregroundStyle(c.soft).lineLimit(2)
+                Text(t.why).foregroundStyle(c.soft).lineLimit(3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(t.button) { go(t.kind) }.buttonStyle(ShelfButton(colors: c))

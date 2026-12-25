@@ -128,7 +128,7 @@ struct ScanReport: Codable {
     /// Toglie dal resoconto gli elementi già spostati nel Cestino.
     mutating func remove(_ urls: Set<URL>) {
         guard !urls.isEmpty else { return }
-        // Vanno nel Cestino: lo spazio si sposta dalle cartelle al Cestino (1.13), per la Panoramica.
+        // Vanno nel Cestino: lo spazio si sposta dalle cartelle al Cestino (2.0), per la Panoramica.
         var sizes: [URL: Int64] = [:]
         for f in largeFiles + installers + duplicates.flatMap(\.files) where urls.contains(f.url) { sizes[f.url] = f.size }
         for (u, size) in sizes {
