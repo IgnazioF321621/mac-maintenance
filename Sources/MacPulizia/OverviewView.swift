@@ -206,7 +206,7 @@ struct OverviewView: View {
                                @ViewBuilder buttons: () -> B) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
-                Image(systemName: icon).foregroundStyle(c.yellow)
+                Image(systemName: icon).foregroundStyle(icon == "sparkle" ? c.yellow : c.cardSoft)
                 Text(eyebrow)
                 Spacer(minLength: 8)
                 if bytes > 0 {
@@ -216,15 +216,23 @@ struct OverviewView: View {
             .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(c.cardSoft)
             Text(title).font(.system(size: 22, weight: .heavy, design: .rounded)).foregroundStyle(.white)
             Text(why).font(.system(size: 14, weight: .medium, design: .rounded)).foregroundStyle(c.cardSoft)
-            HStack(spacing: 6) { buttons() }.padding(.top, 6)
-            Label("Nulla si sposta senza la tua conferma", systemImage: "checkmark.shield")
-                .font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(c.cardSoft).padding(.top, 2)
+            // La frase accanto ai pulsanti se c'è posto, altrimenti sotto.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { buttons(); Spacer(minLength: 16); promise }
+                VStack(alignment: .leading, spacing: 8) { HStack(spacing: 6) { buttons() }; promise }
+            }
+            .padding(.top, 6)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 22).padding(.vertical, 16)
         // Larghezza minima: vedi InfoBox, evita che la finestra cresca in altezza.
         .frame(minWidth: 300, maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.card))
+    }
+
+    private var promise: some View {
+        Label("Nulla si sposta senza la tua conferma", systemImage: "checkmark.shield")
+            .font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(c.cardSoft).fixedSize()
     }
 
     private func row(_ t: DashTip) -> some View {
@@ -425,27 +433,34 @@ struct ShelfView: View {
     }
 
     private func yellowBook(_ tip: DashTip, width: CGFloat, height h: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 3).fill(colors.yellow)
-            .overlay(alignment: .top) { Rectangle().fill(colors.onYellow.opacity(0.35)).frame(height: 3).padding(.top, 16) }
-            .overlay {
-                if width >= 20 {
-                    Text(tip.spine).font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(colors.onYellow)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                        .frame(width: h - 40)
-                        .rotationEffect(.degrees(-90))
-                        .fixedSize()
-                        .frame(width: width, height: h)
-                        .offset(y: 8)
-                }
+        // Tanto spazio da togliere = più volumi, non un libro enorme. La scritta sta su quello in mezzo.
+        let count = max(1, min(8, Int((width / 34).rounded())))
+        let one = width / CGFloat(count)
+        return HStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 3).fill(colors.yellow)
+                    .overlay(alignment: .top) { Rectangle().fill(colors.onYellow.opacity(0.35)).frame(height: 3).padding(.top, 16) }
+                    .overlay {
+                        if one >= 20 && i == count / 2 {
+                            Text(tip.spine).font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(colors.onYellow)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                                .frame(width: h - 40)
+                                .rotationEffect(.degrees(-90))
+                                .fixedSize()
+                                .frame(width: one, height: h)
+                                .offset(y: 8)
+                        }
+                    }
+                    .padding(.horizontal, 1)
+                    .frame(width: one, height: h)
             }
-            .padding(.horizontal, 1)
-            .frame(width: width, height: h)
-            .contentShape(Rectangle())
+        }
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
     private func freeText(_ width: CGFloat) -> some View {
-        if width > 190 {
+        if width > 150 {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Ripiano libero").font(.system(size: 18, weight: .heavy, design: .rounded))
                 Text(freeNote).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(colors.soft)

@@ -122,6 +122,7 @@ jobs:
       - name: Schermate nel registro (per il controllo)
         run: |
           for f in build/screens/*.png; do
+            case "$(basename "$f")" in Dash_*) continue;; esac
             sips -Z 900 "$f" --out "$f.small.png" > /dev/null
             echo "SCREEN-BEGIN $(basename "$f")"
             base64 -i "$f.small.png" -b 76

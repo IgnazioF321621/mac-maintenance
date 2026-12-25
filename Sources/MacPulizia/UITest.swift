@@ -264,7 +264,8 @@ enum UITest {
     /// Solo la Panoramica: molti dati, pochi, nessuno e disco quasi pieno, in finestra grande, normale e piccola.
     static func dashboard() {
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.regular)
+        app.activate(ignoringOtherApps: true)
         let cases: [(String, DashInput)] = [("molti", DashSample.full), ("pochi", DashSample.few), ("vuota", DashSample.empty), ("piena", DashSample.tight)]
         let sizes: [(String, CGFloat, CGFloat)] = [("grande", 1512, 900), ("normale", 1150, 780), ("piccola", 960, 640)]
         for dark in [false, true] {
@@ -274,11 +275,11 @@ enum UITest {
                     let model = AppModel()
                     model.log = []
                     model.report = input.report
-                    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h),
+                    let window = FreeWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h),
                                           styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
                     window.contentView = NSHostingView(rootView: ContentView(demo: input).environmentObject(model))
                     window.setContentSize(NSSize(width: w, height: h))
-                    window.orderFront(nil)
+                    window.makeKeyAndOrderFront(nil)
                     let start = Date()
                     window.contentView?.layoutSubtreeIfNeeded()
                     window.displayIfNeeded()
@@ -324,4 +325,10 @@ enum UITest {
         let file = dir.appendingPathComponent(name.replacingOccurrences(of: " ", with: "_") + suffix + ".png")
         try? rep.representation(using: .png, properties: [:])?.write(to: file)
     }
+}
+
+/// Finestra di prova che può essere più grande dello schermo (quelli di GitHub sono piccoli).
+private final class FreeWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
