@@ -30,13 +30,16 @@ struct PuliziaMacApp: App {
 @main
 enum Launcher {
     static func main() {
-        if CommandLine.arguments.contains("--ui-test") {
+        if CommandLine.arguments.contains("--dash-test") {
+            MainActor.assumeIsolated { UITest.dashboard() }
+        } else if CommandLine.arguments.contains("--ui-test") {
             MainActor.assumeIsolated { UITest.run() }
         } else if CommandLine.arguments.contains("--self-test") {
             SelfTest.run()
         } else {
             // Prima di tutto il resto: dopo, le tracce dell'app esisterebbero già.
             MainActor.assumeIsolated { NamingCenter.shared.checkFirstRun() }
+            DashStore.live = true
             PuliziaMacApp.main()
         }
     }
@@ -169,6 +172,7 @@ enum SelfTest {
         dropTest()
         autoRulesTest()
         photoTest()
+        dashTest()
         diskTest()
 
         // Lettura di una risposta di Claude d'esempio.

@@ -39,7 +39,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// Colore dell'icona (come nelle Impostazioni di macOS).
+    /// Colore della sezione: è quello dell'intestazione dentro la pagina.
     var color: Color {
         switch self {
         case .overview: return .blue
@@ -88,13 +88,12 @@ extension SidebarItem {
     }
 }
 
-/// Barra laterale: intestazione con l'icona, voci a gruppi con icone colorate e spazio recuperabile,
-/// e in fondo lo spazio libero sul disco. Qui la List va bene: è la stessa barra statica usata fino alla 1.0.2
+/// Barra laterale: intestazione con l'icona, voci a gruppi e spazio recuperabile. Lo spazio libero sul disco
+/// sta nella Panoramica (1.13). Qui la List va bene: è la stessa barra statica usata fino alla 1.0.2
 /// senza problemi (i crash di macOS 27 riguardano le liste di dati che cambiano, non questa).
 struct Sidebar: View {
     @EnvironmentObject var model: AppModel
     @Binding var selection: SidebarItem?
-    @State private var disk: (free: Int64, total: Int64)?
 
     var body: some View {
         // List standard di macOS: con uno ScrollView fatto a mano, su macOS 27 i clic finivano sulla voce sopra.
@@ -118,8 +117,6 @@ struct Sidebar: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) { footer }
-        .onAppear(perform: readDisk)
-        .onChange(of: model.report?.date) { _, _ in readDisk() }
     }
 
     private var header: some View {
@@ -139,30 +136,11 @@ struct Sidebar: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let d = disk, d.total > 0 {
-                let used = Double(d.total - d.free) / Double(d.total)
-                HStack(spacing: 6) {
-                    Image(systemName: "internaldrive").foregroundStyle(.secondary)
-                    Text("Disco").font(.caption.bold())
-                    Spacer()
-                    Text("\(Fmt.bytes(d.free)) liberi").font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.secondary.opacity(0.18))
-                        Capsule()
-                            .fill(LinearGradient(colors: used > 0.9 ? [.orange, .red] : [.teal, .blue],
-                                                 startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(6, geo.size.width * used))
-                    }
-                }
-                .frame(height: 6)
-                Text("Usati \(Int((used * 100).rounded()))% di \(Fmt.bytes(d.total))").font(.caption2).foregroundStyle(.secondary)
-            }
             savedRow
             Text("Versione \(AppInfo.version)").font(.caption2).foregroundStyle(.tertiary)
             UpdateFooter()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(.bar)
     }
@@ -173,10 +151,10 @@ struct Sidebar: View {
         let saved = SpaceSaved.total(model.log)
         if saved > 0 {
             HStack(spacing: 6) {
-                Image(systemName: "leaf.fill").foregroundStyle(.green)
+                Image(systemName: "leaf.fill").foregroundStyle(.secondary)
                 Text("Liberati con Neatnik").font(.caption.bold())
                 Spacer()
-                Text(Fmt.bytes(saved)).font(.caption.bold()).monospacedDigit().foregroundStyle(.green)
+                Text(Fmt.bytes(saved)).font(.caption.bold()).monospacedDigit()
                     .contentTransition(.numericText())
                     .animation(.easeInOut, value: saved)
             }
@@ -199,32 +177,24 @@ struct Sidebar: View {
         }
         return bytes > 0 ? Fmt.bytes(bytes) : nil
     }
-
-    private func readDisk() {
-        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
-        guard let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: keys), let total = v.volumeTotalCapacity else { return }
-        disk = (Int64(v.volumeAvailableCapacityForImportantUsage ?? 0), Int64(total))
-    }
 }
 
-/// Una voce della barra laterale: icona colorata, nome e spazio recuperabile.
+/// Una voce della barra laterale: icona, nome e spazio recuperabile.
 struct SidebarLabel: View {
     let item: SidebarItem
     let badge: String?
 
     var body: some View {
         HStack(spacing: 9) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(item.color.gradient)
-                .frame(width: 24, height: 24)
-                .overlay(Image(systemName: item.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white))
+            // Un solo colore per tutte (1.13): il colore forte resta per ciò che conta nella Panoramica.
+            Image(systemName: item.icon).font(.system(size: 14, weight: .medium)).frame(width: 24, height: 24)
             Text(item.rawValue).lineLimit(1)
             Spacer(minLength: 4)
             if let badge {
                 Text(badge)
                     .font(.caption2.weight(.semibold)).monospacedDigit()
                     .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Capsule().fill(item.color.opacity(0.18)))
+                    .background(Capsule().fill(Color.secondary.opacity(0.16)))
             }
         }
         .padding(.vertical, 2)
@@ -232,6 +202,8 @@ struct SidebarLabel: View {
 }
 
 struct ContentView: View {
+    /// Dati finti per la prova dell'interfaccia (nil = dati veri).
+    var demo: DashInput? = nil
     @EnvironmentObject var model: AppModel
     @State private var selection: SidebarItem? = .overview
     @ObservedObject private var preview = PreviewCenter.shared
@@ -242,7 +214,8 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 240)
         } detail: {
             VStack(spacing: 0) {
-                SafetyBanner(photos: selection == .photos)
+                // Nella Panoramica la stessa frase sta accanto al suggerimento.
+                if (selection ?? .overview) != .overview { SafetyBanner(photos: selection == .photos) }
                 if model.isScanning {
                     ScanProgressBar()
                 }
@@ -265,6 +238,8 @@ struct ContentView: View {
             .sheet(isPresented: $model.showReview) {
                 ReviewSheet().environmentObject(model)
             }
+            .onAppear { model.openSaved() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshDisk() }
             .navigationTitle((selection ?? .overview).rawValue)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -290,7 +265,7 @@ struct ContentView: View {
     @ViewBuilder
     private var detailView: some View {
         switch selection ?? .overview {
-        case .overview: OverviewView()
+        case .overview: OverviewView(demo: demo) { selection = $0 }
         case .duplicates: DuplicatesView()
         case .large: LargeFilesView()
         case .caches: CachesView()
