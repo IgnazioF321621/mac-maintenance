@@ -77,7 +77,7 @@ struct AppEntry: Identifiable, Codable {
     let bundleID: String
     let version: String
     let size: Int64
-    let lastUsed: Date?
+    var lastUsed: Date?
     let isApple: Bool
     let fromAppStore: Bool
     /// File di supporto dell'app trovati nella Libreria (preferenze, cache, dati).
