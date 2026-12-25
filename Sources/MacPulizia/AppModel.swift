@@ -12,13 +12,26 @@ final class CancelFlag: @unchecked Sendable {
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var report: ScanReport? { didSet { rebuildCandidates() } }
+    @Published var report: ScanReport? {
+        didSet {
+            rebuildCandidates()
+            if let report { DashStore.save(report) }
+        }
+    }
     @Published var isScanning = false
     @Published var phase = ""
     @Published var detail = ""
     @Published var fullDiskAccess = Safety.hasFullDiskAccess()
     @Published var disk = DiskInfo.current()
     @Published var wasCancelled = false
+
+    // Panoramica (2.0)
+    @Published var spaceHistory: [SpacePoint] = []
+    /// Sta rileggendo l'ultima analisi salvata.
+    @Published var loadingSaved = false
+    var savedOpened = false
+    /// «Rivedi i file fermi da un anno» dalla Panoramica: File grandi si apre già filtrato.
+    var openOnlyOldLarge = false
 
     // Selezione e pulizia
     @Published var selected: Set<URL> = []
@@ -80,6 +93,7 @@ final class AppModel: ObservableObject {
                 }
                 self.isScanning = false
                 self.disk = DiskInfo.current()
+                self.recordSpace()
             }
         }
     }
@@ -284,6 +298,7 @@ final class AppModel: ObservableObject {
                 self.lastResult = result
                 self.isCleaning = false
                 self.disk = DiskInfo.current()
+                self.recordSpace()
             }
         }
     }

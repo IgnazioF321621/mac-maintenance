@@ -1,7 +1,7 @@
 import Foundation
 
-struct FileEntry: Identifiable, Hashable {
-    let id = UUID()
+struct FileEntry: Identifiable, Hashable, Codable {
+    private(set) var id = UUID()
     let url: URL
     let size: Int64
     let modified: Date?
@@ -13,8 +13,8 @@ struct FileEntry: Identifiable, Hashable {
     var sortActivity: Date { lastActivity ?? .distantPast }
 }
 
-struct DuplicateGroup: Identifiable {
-    let id = UUID()
+struct DuplicateGroup: Identifiable, Codable {
+    private(set) var id = UUID()
     let size: Int64
     let files: [FileEntry]
 
@@ -62,22 +62,22 @@ struct DuplicateGroup: Identifiable {
     }
 }
 
-struct SizedItem: Identifiable {
-    let id = UUID()
+struct SizedItem: Identifiable, Codable {
+    private(set) var id = UUID()
     let name: String
     let url: URL
-    let size: Int64
+    var size: Int64
     var note: String? = nil
 }
 
-struct AppEntry: Identifiable {
-    let id = UUID()
+struct AppEntry: Identifiable, Codable {
+    private(set) var id = UUID()
     let url: URL
     let name: String
     let bundleID: String
     let version: String
     let size: Int64
-    let lastUsed: Date?
+    var lastUsed: Date?
     let isApple: Bool
     let fromAppStore: Bool
     /// File di supporto dell'app trovati nella Libreria (preferenze, cache, dati).
@@ -95,7 +95,7 @@ struct AppEntry: Identifiable {
     }
 }
 
-struct ScanReport {
+struct ScanReport: Codable {
     var date = Date()
     var duration: TimeInterval = 0
     var homeFolders: [SizedItem] = []
@@ -128,6 +128,18 @@ struct ScanReport {
     /// Toglie dal resoconto gli elementi già spostati nel Cestino.
     mutating func remove(_ urls: Set<URL>) {
         guard !urls.isEmpty else { return }
+        // Vanno nel Cestino: lo spazio si sposta dalle cartelle al Cestino (2.0), per la Panoramica.
+        var sizes: [URL: Int64] = [:]
+        for f in largeFiles + installers + duplicates.flatMap(\.files) where urls.contains(f.url) { sizes[f.url] = f.size }
+        for (u, size) in sizes {
+            if let i = homeFolders.indices.filter({ u.path.hasPrefix(homeFolders[$0].url.path + "/") })
+                .max(by: { homeFolders[$0].url.path.count < homeFolders[$1].url.path.count }) {
+                homeFolders[i].size = max(0, homeFolders[i].size - size)
+            }
+        }
+        for s in caches + leftovers + apps.flatMap(\.related) where urls.contains(s.url) { sizes[s.url] = s.size }
+        for a in apps where urls.contains(a.url) { sizes[a.url] = a.size }
+        if let t = trashSize { trashSize = t + sizes.values.reduce(0, +) }
         largeFiles.removeAll { urls.contains($0.url) }
         installers.removeAll { urls.contains($0.url) }
         caches.removeAll { urls.contains($0.url) }

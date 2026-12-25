@@ -19,6 +19,13 @@ struct LargeFilesView: View {
     }
 
     var body: some View {
+        sections.onAppear {
+            if model.openOnlyOldLarge { onlyOld = true; model.openOnlyOldLarge = false }
+        }
+    }
+
+    @ViewBuilder
+    private var sections: some View {
         if model.folderScanning {
             FolderScanProgress()
         } else if let fs = model.folderScan {
