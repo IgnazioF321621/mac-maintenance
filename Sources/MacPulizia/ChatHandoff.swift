@@ -214,7 +214,7 @@ enum ChatHandoff {
         let unified = target.unified
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-            try instructions.write(to: folder.appendingPathComponent("LEGGIMI-per-Claude.txt"), atomically: true, encoding: .utf8)
+            try (instructions + NamingPrefs.shared.names(.organize).cartelle.chatNote).write(to: folder.appendingPathComponent("LEGGIMI-per-Claude.txt"), atomically: true, encoding: .utf8)
             let iso = ISO8601DateFormatter()
             let byID = Dictionary(uniqueKeysWithValues: files.map { ($0.id, $0) })
             // I file delle cartelle che si possono solo spostare intere non si elencano uno per uno.

@@ -875,6 +875,8 @@ enum SelfTest {
         guard let r = MainActor.assumeIsolated({ Converter.prepareDocument(found.items[iRtf]) }) else { fail("RTF → PDF") }
         found.items[iRtf].tmp = r.0; found.items[iRtf].newSize = r.1; found.items[iRtf].target = r.2
         print("Converti: fax \(Fmt.bytes(found.items[iFax].size)) → \(Fmt.bytes(found.items[iFax].newSize ?? 0)), BMP \(Fmt.bytes(found.items[iBmp].size)) → \(Fmt.bytes(found.items[iBmp].newSize ?? 0)), RTF → PDF \(Fmt.bytes(r.1))")
+        let bmpCopy = root.appendingPathComponent(".prova-bmp.jpg")
+        do { try fm.copyItem(at: found.items[iBmp].tmp!, to: bmpCopy) } catch { fail("copia di prova: \(error)") }
         var entries: [LogEntry] = []
         for i in [iFax, iBmp, iRtf] {
             let (e, err) = Converter.apply(found.items[i], operationID: UUID())
@@ -887,6 +889,12 @@ enum SelfTest {
         for e in entries { if let err = Cleaner.restore(e) { fail("ripristino: \(err)") } }
         for n in ["fax vecchio.efx", "foto.bmp", "lettera.rtf"] where !fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("non ripristinato \(n)") }
         for n in ["fax vecchio.pdf", "foto (2).jpg", "lettera.pdf"] where fm.fileExists(atPath: root.appendingPathComponent(n).path) { fail("convertito rimasto dopo il ripristino: \(n)") }
+        // Con un nome nuovo: nasce con quello, e l'annullamento rimette l'originale con il suo.
+        found.items[iBmp].tmp = bmpCopy
+        let named = Converter.apply(found.items[iBmp], newBase: "2024-03 Disegno", operationID: UUID())
+        guard let ne = named.0, fm.fileExists(atPath: root.appendingPathComponent("2024-03 Disegno.jpg").path) else { fail("nome nuovo: \(named.1 ?? "")") }
+        if let err = Cleaner.restore(ne) { fail("ripristino con nome nuovo: \(err)") }
+        if !fm.fileExists(atPath: root.appendingPathComponent("foto.bmp").path) { fail("originale non tornato con il suo nome") }
         try? fm.removeItem(at: root)
         try? fm.removeItem(at: Converter.workDir)
         print("Converti: riconoscimento dal contenuto, JPEG/PDF, Cestino e ripristino ok")

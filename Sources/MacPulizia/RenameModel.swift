@@ -9,7 +9,7 @@ final class RenameModel: ObservableObject {
 
     @Published var source: Source = .folder(.downloads)
     @Published var recursive = false
-    @Published var style: NameStyle = .current { didSet { refreshNames() } }
+    @Published var style: NameStyle = .of(.rename) { didSet { refreshNames() } }
     @Published var files: [RenFile] = []
     @Published var phase: Phase = .idle
     @Published var skipped = 0
@@ -173,13 +173,13 @@ final class RenameModel: ObservableObject {
         exported = false
         wrongFolder = nil
         if fetchCloud { cloudNote = nil }
-        let rootURL = root, rec = recursive, only = picked, withRecent = includeRecent
+        let rootURL = root, rec = recursive, only = picked, withRecent = includeRecent, style = style
         var isCustom = false
         if case .custom = source { isCustom = true }
         let withRoot = isCustom
         Task.detached(priority: .userInitiated) {
-            var c = Renamer.collect(root: rootURL, recursive: rec, only: only, includeRecent: withRecent)
-            LocalNaming.improve(&c.files) { done, n in
+            var c = Renamer.collect(root: rootURL, recursive: rec, only: only, includeRecent: withRecent, style: style)
+            LocalNaming.improve(&c.files, style: style) { done, n in
                 Task { @MainActor [weak self] in
                     if self?.phase == .collecting { self?.progress = "Leggo i documenti: \(done) di \(n)…" }
                 }
@@ -198,10 +198,7 @@ final class RenameModel: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 // Maiuscole (con il dizionario del Mac per riconoscere i nomi propri): sul thread principale.
-                let check = WordCheck.checker
-                // Gli enti dei file (es. «[Brian Tracy] Goals!») sono nomi propri: nelle cartelle restano maiuscoli.
-                let enti = Set(collected.files.map(\.ente).filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
-                self.folders = folderList.map { RenameModel.caseFixed($0, isCommon: check, keep: enti) }
+                self.folders = RenameModel.caseFixed(folderList, files: collected.files)
                 self.files = collected.files
                 ReadIssues.shared.publish()
                 self.skipped = collected.skipped
@@ -229,21 +226,39 @@ final class RenameModel: ObservableObject {
         collect(keeping: lastResult, fetchCloud: false)
     }
 
-    /// Una cartella dell'elenco. Regola automatica (1.10): solo l'iniziale maiuscola («Bollette Luce» → «Bollette luce»),
+    /// Una cartella dell'elenco. Regola automatica (1.10): le maiuscole del formato scelto («Bollette Luce» → «Bollette luce»),
     /// tranne cartelle numerate, sigle, marchi e cartelle dentro «Collaboratori», «Fornitori»… (nomi di persone).
     nonisolated static func folderEntry(id: Int, url: URL, rel: String) -> RenFolder {
         RenFolder(id: id, url: url, rel: rel, newName: url.lastPathComponent)
     }
 
-    static func caseFixed(_ entry: RenFolder, isCommon: ((String) -> Bool)?, keep: Set<String> = []) -> RenFolder {
+    private static func caseFixed(_ list: [RenFolder], files: [RenFile]) -> [RenFolder] {
+        let check = WordCheck.checker, style = NamingPrefs.shared.names(.rename).cartelle
+        // Gli enti dei file (es. «[Brian Tracy] Goals!») sono nomi propri: nelle cartelle restano maiuscoli.
+        let enti = Set(files.map(\.ente).filter { !$0.isEmpty }.flatMap { $0.components(separatedBy: " ") })
+        return list.map { caseFixed($0, style: style, isCommon: check, keep: enti) }
+    }
+
+    /// È cambiato il formato delle cartelle: si rifanno le proposte automatiche, non quelle di Claude o scritte a mano.
+    func refreshFolders() {
+        let auto = Set(FolderStyle.allCases.map(\.label))
+        let fresh = Self.caseFixed(folders.map { Self.folderEntry(id: $0.id, url: $0.url, rel: $0.rel) }, files: files)
+        for i in folders.indices where folders[i].motivo.map({ auto.contains($0) }) ?? !folders[i].changed {
+            var f = fresh[i]
+            f.include = folders[i].include
+            folders[i] = f
+        }
+    }
+
+    static func caseFixed(_ entry: RenFolder, style: FolderStyle, isCommon: ((String) -> Bool)?, keep: Set<String> = []) -> RenFolder {
         var f = entry
         let name = f.name
         let parent = f.url.deletingLastPathComponent().lastPathComponent
         guard !Organizer.peopleParents.contains(OrgRules.fold(parent)) else { return f }
-        let fixed = Renamer.cleanFolder(Organizer.sentenceCase(name, keep: keep, isCommon: isCommon))
+        let fixed = Renamer.cleanFolder(style.apply(name, keep: keep, isCommon: isCommon))
         if !fixed.isEmpty && fixed != name {
             f.newName = fixed
-            f.motivo = "Solo l'iniziale maiuscola"
+            f.motivo = style.label
         }
         return f
     }
@@ -444,7 +459,7 @@ final class RenameModel: ObservableObject {
                 }
             }) : []
             var inv = Inventory(versione: 1, tipo: "rinomina", cartella: rootPath, stile: st.pattern,
-                                creato: ISO8601DateFormatter().string(from: Date()), istruzioni: Self.instructions,
+                                creato: ISO8601DateFormatter().string(from: Date()), istruzioni: Self.instructions + NamingPrefs.shared.names(.rename).cartelle.chatNote,
                                 file: snapshot.enumerated().map { k, f in
                                     InvFile(percorso: f.rel, nome: f.name, tipo: f.kind,
                                             data: f.date.map { Renamer.dayFormat.string(from: $0) }, fonteData: f.dateSource,

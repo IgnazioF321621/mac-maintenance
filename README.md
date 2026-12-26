@@ -65,8 +65,9 @@ Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in qu
 5. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**. File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.
 
 #### Scegliere lo stile dei nomi e le cartelle
-- Su un Mac dove Neatnik è nuovo, al primo avvio l'app chiede **come vuoi i nomi** (quattro stili pronti, più ordine, parentesi e data) e **quali cartelle** usare. L'esempio cambia mentre scegli. Chi la usava già tiene il suo stile e non vede domande.
-- Si cambia quando vuoi da **Neatnik › Impostazioni** (⌘,) o con **Cambia stile** in Rinomina.
+- Su un Mac dove Neatnik è nuovo, al primo avvio l'app chiede **come vuoi i nomi** (quattro stili pronti, più ordine, parentesi e data) e **quali cartelle** usare. L'esempio cambia mentre scegli. Chi la usava già tiene il suo stile.
+- **Ogni sezione ha il suo formato.** Rinomina, Organizza, Converti e Comprimi lo chiedono la prima volta che le apri, poi lo ricordano. Il formato resta scritto in alto, con **Cambia** accanto; li trovi tutti anche in **Neatnik › Impostazioni** (⌘,).
+- In Rinomina e Organizza scegli anche come scrivere le **cartelle** (solo l'iniziale maiuscola, ogni parola, tutto maiuscolo, come sono). In Converti e Comprimi il file nuovo tiene il nome dell'originale, oppure prende il tuo formato: il nome nuovo si vede nell'elenco prima di confermare.
 - **Senza Claude**: l'app legge l'inizio dei documenti sul Mac (anche delle scansioni) e riconosce bollette, fatture, referti, buste paga e altri tipi comuni. Le correzioni fatte con la matita valgono anche per i file simili, la volta dopo. I passaggi con Claude si riaccendono con **Mi faccio aiutare da Claude**.
 
 ### 8. Salute del Mac, App all'avvio, Icone cartelle

@@ -96,7 +96,8 @@ enum Renamer {
         return items.contains { $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") }
     }
 
-    static func collect(root: URL, recursive: Bool, only: [URL]? = nil, includeRecent: Bool = false) -> Collected {
+    static func collect(root: URL, recursive: Bool, only: [URL]? = nil, includeRecent: Bool = false,
+                        style: NameStyle = .current) -> Collected {
         var out = Collected()
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isAliasFileKey,
                                       .fileSizeKey, .contentModificationDateKey, .creationDateKey,
@@ -155,7 +156,7 @@ enum Renamer {
                 stem = String(stem[r.upperBound...])
             }
             // Stile diverso da quello originale: chi, data e descrizione possono essere in un altro ordine.
-            let split = NameStyle.current.split(stem: stem, ext: ext)
+            let split = style.split(stem: stem, ext: ext)
             if bracketEnte == nil { bracketEnte = split?.ente }
             let parsed = split.map { (date: $0.date, rest: $0.rest, after: $0.after) } ?? parse(stem: stem)
             var date = parsed.date
@@ -551,7 +552,8 @@ enum Renamer {
 
     /// Proposta locale del nome nuovo per un file di Organizza (stesse regole di Rinomina).
     /// nil = file da non rinominare (codice, font, installer, tipo sconosciuto senza estensione).
-    static func localParts(for url: URL, modified: Date?) -> RenParts? {
+    /// `finalExt`: l'estensione del file che nascerà (Converti e Comprimi), se diversa da quella di adesso.
+    static func localParts(for url: URL, modified: Date?, style: NameStyle = .current, finalExt: String? = nil) -> RenParts? {
         var addedExt = ""
         if realExt(url).isEmpty {
             guard let sniffed = sniffExtension(url) else { return nil }
@@ -565,7 +567,7 @@ enum Renamer {
             bracketEnte = clean(String(stem[r]).trimmingCharacters(in: CharacterSet(charactersIn: "[] ")))
             stem = String(stem[r.upperBound...])
         }
-        let split = NameStyle.current.split(stem: stem, ext: ext)
+        let split = style.split(stem: stem, ext: ext)
         if bracketEnte == nil { bracketEnte = split?.ente }
         let parsed = split.map { (date: $0.date, rest: $0.rest, after: $0.after) } ?? parse(stem: stem)
         var date = parsed.date
@@ -575,13 +577,14 @@ enum Renamer {
             let v = try? url.resourceValues(forKeys: [.creationDateKey])
             date = [v?.creationDate, modified].compactMap { $0 }.min()
         }
-        var desc = describe(parsed.rest, ext: ext)
+        let out = finalExt?.lowercased() ?? ext
+        var desc = describe(parsed.rest, ext: out)
         var ente = bracketEnte ?? NamingPrefs.shared.learnedEnte(in: stem) ?? findEnte(in: stem)
         if ente == nil && ext == "pdf" { ente = findEnte(in: Organizer.excerpt(for: url, maxChars: 1200, ext: ext)) }
-        if let e = ente { desc = removeEnte(e, from: desc, ext: ext) }
-        let parts = RenParts(desc: desc, ente: ente ?? "", date: date, dopo: clean(parsed.after), ext: ext, precisione: split?.precisione)
+        if let e = ente { desc = removeEnte(e, from: desc, ext: out) }
+        let parts = RenParts(desc: desc, ente: ente ?? "", date: date, dopo: clean(parsed.after), ext: out, precisione: split?.precisione)
         guard LocalNaming.active else { return parts }
-        return LocalNaming.improve(parts, date: origin, text: LocalNaming.text(url, ext: ext)).parts
+        return LocalNaming.improve(parts, date: origin, text: LocalNaming.text(url, ext: ext, style: style), style: style).parts
     }
 
     /// Data scritta da Claude: «AAAA-MM-GG» oppure «AAAA-MM».
