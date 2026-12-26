@@ -68,7 +68,7 @@ struct OrgFile: Identifiable {
     /// Ricalcola il nome nuovo dalle sue parti (se non è stato scritto a mano).
     mutating func refreshName(enabled: Bool) {
         guard !nameEdited else { return }
-        if enabled, let r = ren { newName = Renamer.composeName(r) } else { newName = "" }
+        if enabled, let r = ren { newName = Renamer.composeName(r, style: .of(.organize)) } else { newName = "" }
     }
 }
 

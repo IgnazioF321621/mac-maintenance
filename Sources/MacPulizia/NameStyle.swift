@@ -54,7 +54,7 @@ struct NameStyle: Codable, Equatable {
         Preset(name: "Descrizione davanti", style: .descrizionePrima), Preset(name: "Semplice", style: .semplice),
     ]
 
-    /// Lo stile in uso.
+    /// Lo stile di partenza. Ogni sezione può averne uno suo: `NameStyle.of(_:)`.
     static var current: NameStyle { NamingPrefs.shared.style }
 
     var isOriginal: Bool { self == .enteFirst }

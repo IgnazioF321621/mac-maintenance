@@ -8,7 +8,10 @@ import UniformTypeIdentifiers
 /// La conversione si prova prima in un file temporaneo, così l'anteprima mostra il peso vero.
 /// Poi il file nuovo va accanto all'originale e l'originale va nel Cestino (si ripristina da Cronologia).
 enum Converter {
-    enum Target: String { case jpeg = "JPEG", pdf = "PDF" }
+    enum Target: String {
+        case jpeg = "JPEG", pdf = "PDF"
+        var ext: String { self == .jpeg ? "jpg" : "pdf" }
+    }
 
     struct Item: Identifiable {
         let id: Int
@@ -446,16 +449,16 @@ enum Converter {
 
     // MARK: Conversione vera
 
-    /// Mette il file nuovo accanto all'originale (stesso nome, nuova estensione) e l'originale nel Cestino.
-    static func apply(_ item: Item, operationID: UUID) -> (LogEntry?, String?) {
+    /// Mette il file nuovo accanto all'originale (stesso nome o `newBase`, nuova estensione) e l'originale nel Cestino.
+    static func apply(_ item: Item, newBase: String? = nil, operationID: UUID) -> (LogEntry?, String?) {
         let fm = FileManager.default
         guard let tmp = item.tmp, let target = item.target, fm.fileExists(atPath: tmp.path) else {
             return (nil, "La prova di conversione non c'è più: rifai la ricerca.")
         }
         guard fm.fileExists(atPath: item.url.path) else { return (nil, "Il file non c'è più") }
         let dir = item.url.deletingLastPathComponent()
-        let base = Renamer.stem(item.url)
-        let ext = target == .jpeg ? "jpg" : "pdf"
+        let base = newBase ?? Renamer.stem(item.url)
+        let ext = target.ext
         let dest = Organizer.uniqueDestination(dir, name: base + "." + ext)
         let original = (try? fm.attributesOfItem(atPath: item.url.path)) ?? [:]
         do {
@@ -493,6 +496,14 @@ final class ConvertModel: ObservableObject {
     @Published var confirm = false
     /// File trascinati: si guardano solo questi (nil = tutta la cartella).
     @Published var picked: [URL]?
+    /// I nomi dei file convertiti, se non tengono quello originale.
+    let names = OutputNames(section: .convert)
+
+    init() { names.willChange = { [weak self] in self?.objectWillChange.send() } }
+
+    private func syncNames() {
+        names.choose(chosen.compactMap { it in it.target.map { OutputNames.Source(url: it.url, ext: $0.ext) } })
+    }
 
     var chosen: [Converter.Item] { items.filter { $0.include && $0.ready } }
     var saving: Int64 { chosen.reduce(0) { $0 + $1.saving } }
@@ -537,6 +548,7 @@ final class ConvertModel: ObservableObject {
         message = nil
         progress = "Cerco i formati vecchi…"
         clearWork()
+        names.clear()
         let root = root, recursive = recursive, only = picked
         Task.detached(priority: .userInitiated) { [weak self] in
             var found = only.map { Converter.find(files: $0) } ?? Converter.find(in: root, recursive: recursive)
@@ -585,17 +597,20 @@ final class ConvertModel: ObservableObject {
             busy = false
             progress = ""
             searched = true
+            syncNames()
         }
     }
 
     func setInclude(ids: [Int], _ on: Bool) {
         for i in items.indices where ids.contains(items[i].id) && items[i].ready { items[i].include = on }
+        syncNames()
     }
 
     func apply(into app: AppModel) {
         let list = chosen
-        guard !list.isEmpty else { return }
+        guard !list.isEmpty, !names.preparing else { return }
         busy = true
+        let given = names.names
         let opID = UUID()
         Task.detached(priority: .userInitiated) { [weak self] in
             var done: [LogEntry] = []
@@ -603,7 +618,7 @@ final class ConvertModel: ObservableObject {
             for (k, it) in list.enumerated() {
                 let text = "Converto \(k + 1) di \(list.count) · \(it.url.lastPathComponent)"
                 await MainActor.run { [weak self] in self?.progress = text }
-                let (e, err) = Converter.apply(it, operationID: opID)
+                let (e, err) = Converter.apply(it, newBase: given[it.url], operationID: opID)
                 if let e { done.append(e) } else { failed.append((it.url.lastPathComponent, err ?? "")) }
             }
             let entries = done
@@ -615,6 +630,7 @@ final class ConvertModel: ObservableObject {
                 let saved = list.filter { it in entries.contains { $0.originalPath == it.url.path } }.reduce(Int64(0)) { $0 + $1.saving }
                 self.items.removeAll { it in entries.contains { $0.originalPath == it.url.path } }
                 self.busy = false
+                self.syncNames()
                 self.progress = ""
                 var text = "Convertiti \(entries.count) file, risparmiati \(Fmt.bytes(saved)). Gli originali sono nel Cestino: per annullare, «Cronologia e ripristino»."
                 if !bad.isEmpty { text += " \(bad.count) non convertiti (es. \(bad[0].0): \(bad[0].1))." }
@@ -639,7 +655,9 @@ struct ConvertView: View {
         LazyList {
             VStack(alignment: .leading, spacing: 12) {
                 InfoBox(icon: "arrow.triangle.2.circlepath",
-                        text: "Trova i file in formati vecchi o poco comuni (fax .efx, TIFF, BMP, DOC, RTF…) e li trasforma nel formato più leggero: JPEG per le foto, PDF per fax, scansioni e documenti. Il tipo si riconosce dal contenuto. Il file nuovo tiene lo stesso nome; l'originale va nel Cestino e si ripristina da «Cronologia e ripristino».")
+                        text: "Trova i file in formati vecchi o poco comuni (fax .efx, TIFF, BMP, DOC, RTF…) e li trasforma nel formato più leggero: JPEG per le foto, PDF per fax, scansioni e documenti. Il tipo si riconosce dal contenuto. Il nome del file nuovo lo scegli qui sotto; l'originale va nel Cestino e si ripristina da «Cronologia e ripristino».")
+                SectionNameBar(section: .convert, keepsNames: NamingPrefs.shared.names(.convert).originale,
+                               busy: conv.busy, preparing: conv.names.preparing)
                 StepCard(n: 1, title: "Dove cerco?", done: conv.searched) {
                     HStack(spacing: 10) {
                         Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
@@ -688,11 +706,12 @@ struct ConvertView: View {
                 results
             }
         }
+        .asksNames(.convert, busy: conv.busy)
         .alert("Convertire \(conv.chosen.count) file?", isPresented: $conv.confirm) {
             Button("Annulla", role: .cancel) {}
             Button("Converti") { conv.apply(into: model) }
         } message: {
-            Text("Accanto a ogni file nasce la versione JPEG o PDF con lo stesso nome. Gli originali vanno nel Cestino: si ripristinano da «Cronologia e ripristino». Risparmio: \(Fmt.bytes(conv.saving)).")
+            Text("Accanto a ogni file nasce la versione JPEG o PDF\(conv.names.names.isEmpty ? " con lo stesso nome" : ", con il nome nuovo che vedi nell'elenco"). Gli originali vanno nel Cestino: si ripristinano da «Cronologia e ripristino». Risparmio: \(Fmt.bytes(conv.saving)).")
         }
     }
 
@@ -711,7 +730,7 @@ struct ConvertView: View {
                     Label("Converti \(conv.chosen.count) file", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(conv.busy || conv.chosen.isEmpty)
+                .disabled(conv.busy || conv.chosen.isEmpty || conv.names.preparing)
             }
             if !conv.items.isEmpty {
                 Text("L'occhio mostra il risultato della conversione, così controlli che si legga bene prima di decidere. Togli la spunta ai file da lasciare come sono.")
@@ -763,6 +782,7 @@ struct ConvertView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(it.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                 if let t = it.target, it.ready {
+                    if let n = conv.names.names[it.url] { NewNameLine(name: n + "." + t.ext) }
                     Text("\(it.what) → \(t.rawValue)").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(it.why.isEmpty ? it.what : "\(it.what) · \(it.why)").font(.caption).foregroundStyle(.orange)

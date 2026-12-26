@@ -6,6 +6,7 @@ final class NamingPrefs: @unchecked Sendable {
     static let shared = NamingPrefs()
 
     static let claudeKey = "neatnik.claude"
+    private static let sectionsKey = "neatnik.sezioni"
     private static let styleKey = "neatnik.stile", planKey = "neatnik.cartelle"
     private static let doneKey = "neatnik.impostato", newKey = "neatnik.nuovo"
 
@@ -13,6 +14,7 @@ final class NamingPrefs: @unchecked Sendable {
     private let file: URL
     private let lock = NSLock()
     private var _style: NameStyle
+    private var _sections: [String: SectionNames]
     private var _plan: FolderPlan?
     private var _claude: Bool
     private var _learned: Learned
@@ -26,6 +28,7 @@ final class NamingPrefs: @unchecked Sendable {
         }
         let s = read(Self.styleKey, NameStyle.self)
         _style = s?.isValid == true ? s! : .enteFirst
+        _sections = (read(Self.sectionsKey, [String: SectionNames].self) ?? [:]).filter { $0.value.file.isValid }
         _plan = read(Self.planKey, FolderPlan.self)
         _claude = defaults.object(forKey: Self.claudeKey) as? Bool ?? true
         _learned = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Learned.self, from: $0) } ?? Learned()
@@ -34,7 +37,25 @@ final class NamingPrefs: @unchecked Sendable {
 
     private func sync<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
+    /// Lo stile di partenza, per le sezioni che non hanno ancora il loro.
     var style: NameStyle { sync { _style } }
+
+    // MARK: Formato di ogni sezione
+
+    /// Senza una scelta: Rinomina e Organizza usano lo stile di partenza, Converti e Comprimi tengono il nome originale.
+    func names(_ s: NamingSection) -> SectionNames {
+        sync { _sections[s.rawValue] ?? SectionNames(file: _style, originale: !s.hasFolders) }
+    }
+    /// La domanda della prima volta ha già avuto risposta.
+    func asked(_ s: NamingSection) -> Bool { sync { _sections[s.rawValue] != nil } }
+
+    func save(_ n: SectionNames, for s: NamingSection) {
+        let all = sync { () -> [String: SectionNames] in _sections[s.rawValue] = n; return _sections }
+        defaults.set(try? JSONEncoder().encode(all), forKey: Self.sectionsKey)
+    }
+
+    // MARK: Cartelle e aiuto di Claude
+
     /// nil = le regole di sempre (quelle di Ignazio).
     var plan: FolderPlan? { sync { _plan } }
     var usesClaude: Bool { sync { _claude } }
@@ -108,7 +129,7 @@ final class NamingPrefs: @unchecked Sendable {
     /// Dopo una rinomina riuscita: gli enti nuovi si ricordano sempre (servono a rileggere i nomi senza parentesi),
     /// le correzioni solo quelle scritte a mano.
     func learn(_ lessons: [Lesson]) {
-        guard !usesClaude || !style.isOriginal else { return }
+        guard !usesClaude || NamingSection.allCases.contains(where: { !names($0).file.isOriginal }) else { return }
         lock.lock()
         for l in lessons {
             let ente = Renamer.clean(l.ente), desc = Renamer.clean(l.desc)

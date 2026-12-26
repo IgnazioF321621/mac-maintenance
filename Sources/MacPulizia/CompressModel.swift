@@ -23,7 +23,7 @@ final class CompressModel: ObservableObject {
     @Published var phase: Phase = .idle
     @Published var candidates: [CompCandidate] = []
     @Published var skipped: [CompSkipped] = []
-    @Published var selected: Set<URL> = []
+    @Published var selected: Set<URL> = [] { didSet { selectionChanged() } }
     @Published var progressText = ""
     @Published var fraction: Double = 0
     @Published var filesExamined = 0
@@ -33,6 +33,24 @@ final class CompressModel: ObservableObject {
     @Published var preview: PreviewState?
 
     private let flag = CancelFlag()
+
+    /// I nomi dei file compressi, se non tengono quello originale.
+    let names = OutputNames(section: .compress)
+    private var namesPending = false
+
+    init() { names.willChange = { [weak self] in self?.objectWillChange.send() } }
+
+    /// «Seleziona tutti» cambia la scelta un file alla volta: i nomi si calcolano una volta sola, subito dopo.
+    private func selectionChanged() {
+        guard phase != .compressing, !namesPending else { return }
+        namesPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.namesPending = false
+            guard self.phase != .compressing else { return }
+            self.names.choose(self.selectedItems.map { OutputNames.Source(url: $0.url, ext: Compressor.outputExtension($0)) })
+        }
+    }
 
     var busy: Bool { phase == .scanning || phase == .compressing }
 
@@ -97,6 +115,7 @@ final class CompressModel: ObservableObject {
                 self.skipped = r.skipped
                 self.filesExamined = r.filesExamined
                 self.cloudOnly = r.cloudOnly
+                self.names.clear()
                 self.selected = []
                 self.phase = .ready
             }
@@ -134,7 +153,8 @@ final class CompressModel: ObservableObject {
 
     func compress(into app: AppModel) {
         let items = selectedItems
-        guard !items.isEmpty, !busy else { return }
+        guard !items.isEmpty, !busy, !names.preparing else { return }
+        let given = names.names
         phase = .compressing
         summary = nil
         fraction = 0
@@ -150,7 +170,7 @@ final class CompressModel: ObservableObject {
                     self?.progressText = label
                     self?.fraction = 0
                 }
-                let out = await Compressor.process(c, operationID: opID, isCancelled: { flag.isCancelled }) { f in
+                let out = await Compressor.process(c, newBase: given[c.url], operationID: opID, isCancelled: { flag.isCancelled }) { f in
                     Task { @MainActor [weak self] in self?.fraction = f }
                 }
                 if let entry = out.entry {
@@ -172,6 +192,7 @@ final class CompressModel: ObservableObject {
             await MainActor.run { [weak self] in
                 self?.summary = done
                 self?.phase = .ready
+                self?.selectionChanged()
                 app.disk = DiskInfo.current()
             }
         }

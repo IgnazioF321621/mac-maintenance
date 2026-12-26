@@ -7,6 +7,7 @@ extension SelfTest {
         func expect(_ got: String, _ want: String, _ what: String) { if got != want { fail("\(what): «\(got)», atteso «\(want)»") } }
         let prefs = NamingPrefs.shared
         defer { prefs.forget(); prefs.save(style: .enteFirst, plan: nil, usesClaude: true) }
+        sectionTest()
 
         // Gli esempi mostrati nella scelta.
         for (s, want) in [(NameStyle.enteFirst, "[Enel] 2026-03 Bolletta luce.pdf"), (.dataPrima, "2026-03 Enel Bolletta luce.pdf"),
@@ -119,6 +120,45 @@ extension SelfTest {
         if !new.needsSetup(alreadyUsed: false) || !new.needsSetup(alreadyUsed: true) || new.usesClaude { fail("app nuova") }
         new.save(style: .semplice, plan: FolderPlan(), usesClaude: false)
         if new.needsSetup(alreadyUsed: false) { fail("domanda ripetuta") }
+        // Ogni sezione ricorda il suo formato, anche riaprendo l'app.
+        let d = UserDefaults(suiteName: "neatnik-prova-sezioni")!
+        d.removePersistentDomain(forName: "neatnik-prova-sezioni")
+        let spare = FileManager.default.temporaryDirectory.appendingPathComponent("neatnik-prova-sezioni.json")
+        let first = NamingPrefs(defaults: d, file: spare)
+        if NamingSection.allCases.contains(where: { first.asked($0) || !first.names($0).file.isOriginal || first.names($0).cartelle != .iniziale }) { fail("formati di partenza") }
+        if first.names(.rename).originale || first.names(.organize).originale || !first.names(.convert).originale || !first.names(.compress).originale { fail("nome originale di partenza") }
+        first.save(SectionNames(file: .dataPrima, originale: false), for: .convert)
+        first.save(SectionNames(file: .enteFirst, cartelle: .maiuscolo), for: .organize)
+        let again2 = NamingPrefs(defaults: d, file: spare)
+        if again2.names(.convert) != SectionNames(file: .dataPrima, originale: false) || again2.names(.organize).cartelle != .maiuscolo { fail("formato non ricordato") }
+        if !again2.asked(.convert) || again2.asked(.rename) || !again2.names(.rename).file.isOriginal { fail("sezioni confuse tra loro") }
+        d.removePersistentDomain(forName: "neatnik-prova-sezioni")
         print("Stile dei nomi ok: \(styles.count) combinazioni rilette uguali, correzioni, testo dei documenti, cartelle e primo avvio")
+    }
+
+    /// Cartelle e nomi dei file che nascono in Converti e Comprimi.
+    private static func sectionTest() {
+        func fail(_ s: String) -> Never { print("ERRORE formato per sezione: \(s)"); exit(1) }
+        for (style, name, want) in [(FolderStyle.iniziale, "BOLLETTE LUCE", "Bollette luce"), (.parole, "bollette di casa", "Bollette di Casa"),
+                                    (.parole, "FATTURE INPS", "Fatture INPS"), (.parole, "eSpring listini", "eSpring Listini"),
+                                    (.parole, "3. BUSINESS", "3. BUSINESS"), (.parole, "DI TUTTO", "Di Tutto"),
+                                    (.maiuscolo, "Bollette di casa", "BOLLETTE DI CASA"), (.maiuscolo, "eSpring listini", "eSpring LISTINI"),
+                                    (.invariato, "Bollette LUCE", "Bollette LUCE")] {
+            let got = style.apply(name)
+            if got != want { fail("«\(name)» → «\(got)», atteso «\(want)»") }
+            if style.apply(got) != got { fail("«\(got)» cambia ancora") }
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("neatnik-nomi-\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        func file(_ n: String) -> URL { let u = dir.appendingPathComponent(n); fm.createFile(atPath: u.path, contents: Data("prova".utf8)); return u }
+        let a = file("bolletta_enel 15.03.24.tiff"), b = file("bolletta_enel 20.03.24.tiff"), c = file("2024-05 Reso.bmp"), e = file("fattura_enel 15.04.24.rtf")
+        _ = file("[Enel] 2024-04 Fattura.pdf")   // occupa il nome della quarta
+        let list = [(a, "pdf"), (b, "pdf"), (c, "jpg"), (e, "pdf")].map { OutputNames.Source(url: $0.0, ext: $0.1) }
+        let got = OutputNames.assign(list, parts: OutputNames.read(list, style: .enteFirst), style: .enteFirst)
+        for (u, want) in [(a, "[Enel] 2024-03 Bolletta 1"), (b, "[Enel] 2024-03 Bolletta 2"), (c, "2024-05 Reso"), (e, "[Enel] 2024-04 Fattura 2")] where got[u] != want {
+            fail("«\(u.lastPathComponent)» → «\(got[u] ?? "niente")», atteso «\(want)»")
+        }
     }
 }

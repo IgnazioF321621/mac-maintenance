@@ -24,6 +24,7 @@ struct RenameView: View {
         LazyList {
             VStack(alignment: .leading, spacing: 14) {
                 hero
+                SectionNameBar(section: .rename, keepsNames: false, busy: ren.busy)
                 if !ren.zipsFound.isEmpty {
                     ZipBanner(zips: ren.zipsFound, busy: ren.busy || !ren.progress.isEmpty,
                               open: { ren.openZips(into: model) }, skip: { ren.zipsSkipped = true })
@@ -32,6 +33,7 @@ struct RenameView: View {
             }
             if ready { preview }
         }
+        .asksNames(.rename, busy: ren.busy)
         .alert("Claude ha già preparato i nomi", isPresented: $ren.confirmReexport) {
             Button("Carica quelli pronti") { ren.importFromChat() }
             Button("Chiedi di nuovo") { ren.exportForChat() }
@@ -247,6 +249,7 @@ struct RenameView: View {
                             if let i = ren.folders.firstIndex(where: { $0.id == d.id }) {
                                 let n = Renamer.cleanFolder(folderText)
                                 ren.folders[i].newName = n.isEmpty ? d.name : n
+                                if n != d.newName { ren.folders[i].motivo = nil }
                                 ren.folders[i].include = true
                             }
                             editingFolder = nil
@@ -302,9 +305,6 @@ struct RenameView: View {
                     .animation(.easeInOut, value: ren.style)
             }
             Spacer()
-            Button { NamingCenter.shared.show(.names) } label: { Label("Cambia stile", systemImage: "slider.horizontal.3") }
-                .disabled(ren.busy)
-                .help("Scegli come vuoi i nomi dei file")
         }
         .padding(16)
         .background(
