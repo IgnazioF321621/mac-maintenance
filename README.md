@@ -91,6 +91,19 @@ La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e d
 5. Le foto eliminate spariscono anche da iPhone, iPad e iCloud. Restano circa 30 giorni in **Eliminati di recente** dell'app Foto: si recuperano da lì, non dalla Cronologia di Neatnik.
 6. Le foto doppie identiche si uniscono dall'app Foto, album **Duplicati**.
 
+### 12. Riordinare la posta (sezione «Mail»)
+1. Clicca **Leggi la posta**. macOS chiede se Neatnik può controllare Mail: rispondi **Consenti**. Serve anche l'«Accesso completo al disco», come per le altre sezioni.
+2. Scegli **una casella** (iCloud, Gmail…): ognuna si riordina da sola, usando **Le mie cartelle** (quelle che hai già, scelta iniziale se ce ne sono), oppure un albero **Come Documenti** o **Semplice**; puoi anche unire una cartella a un'altra. Ciò che hai già archiviato non si sposta, se non lo decidi tu.
+3. Controlla dove andranno le mail. Accanto a ogni mittente c'è **Cambia cartella**. Se vuoi, fatti aiutare da Claude: vede mittenti e qualche oggetto, mai il testo.
+4. Clicca **Fai una prova con poche mail** e guardale in Mail. Poi si sblocca **Sposta tutte**.
+5. Per tornare indietro: **Annulla questo riordino**, in fondo alla sezione.
+
+**Un posto solo:** al passo 2 scegli in quali cartelle vanno le mail. Per esempio la posta di Google può finire nelle cartelle di iCloud; dalle caselle dei genitori si spostano solo i mittenti per cui premi **È mia**.
+
+**Smistamento automatico:** dopo la prova puoi attivare **Smista da sola la posta nuova**. Lavora ogni 15 minuti mentre Neatnik e Mail sono aperti.
+
+Le scelte restano salvate: la volta dopo, la posta nuova segue le stesse regole.
+
 ### Aggiornare l'app
 Dalla versione 0.8.0 l'app si chiama **Neatnik**: dopo averla installata, metti nel Cestino la vecchia **Pulizia Mac** da Applicazioni (cronologia, ripristino e cartella PuliziaMac/organizza restano uguali) e in «Accesso completo al disco» attiva Neatnik.
 
@@ -112,6 +125,8 @@ Scarica di nuovo **Neatnik.zip** dalla stessa pagina Releases e sostituisci l'ap
 - Mai cartelle di sistema di macOS, mai il Portachiavi.
 - Mai i file dentro la libreria di Foto. La sezione «Foto» la legge con lo strumento ufficiale di Apple (PhotoKit), senza usare la rete, ed elimina solo le foto scelte e confermate, tramite l'app Foto; per le foto doppie si usa l'album **Duplicati** dell'app Foto.
 - I file di iCloud non scaricati sul Mac vengono saltati: l'analisi non scarica nulla.
+
+- Mai i file dell'app Mail: la sezione «Mail» legge una copia temporanea del suo indice e chiede a Mail di spostare. Non elimina e non invia.
 
 ## Per chi sviluppa
 - Codice SwiftUI in `Sources/MacPulizia`, pacchetto Swift (`Package.swift`), nessun progetto Xcode.

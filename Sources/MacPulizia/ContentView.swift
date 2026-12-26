@@ -10,6 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     case startup = "App all'avvio"
     case photos = "Foto"
     case organize = "Organizza"
+    case mail = "Mail"
     case compress = "Comprimi"
     case convert = "Converti"
     case rename = "Rinomina"
@@ -28,6 +29,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .apps: return "square.grid.2x2"
         case .photos: return "photo.on.rectangle"
         case .organize: return "folder.badge.gearshape"
+        case .mail: return "envelope"
         case .compress: return "arrow.down.right.and.arrow.up.left"
         case .convert: return "arrow.triangle.2.circlepath"
         case .rename: return "character.cursor.ibeam"
@@ -51,6 +53,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .startup: return .red
         case .photos: return .yellow
         case .organize: return Color(red: 0.85, green: 0.47, blue: 0.34)
+        case .mail: return Color(red: 0.16, green: 0.45, blue: 0.80)
         case .compress: return .green
         case .convert: return .cyan
         case .rename: return .purple
@@ -64,7 +67,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     struct MenuSection: Identifiable { var id: String { title }; let title: String; let items: [SidebarItem] }
     static let groups: [MenuSection] = [
         MenuSection(title: "Analisi", items: [.overview, .health, .duplicates, .large, .caches, .apps, .startup, .photos]),
-        MenuSection(title: "Riordino", items: [.organize, .rename, .compress, .convert, .folderIcons]),
+        MenuSection(title: "Riordino", items: [.organize, .mail, .rename, .compress, .convert, .folderIcons]),
         MenuSection(title: "Sicurezza", items: [.history, .safety]),
     ]
 }
@@ -215,7 +218,7 @@ struct ContentView: View {
         } detail: {
             VStack(spacing: 0) {
                 // Nella Panoramica la stessa frase sta accanto al suggerimento.
-                if (selection ?? .overview) != .overview { SafetyBanner(photos: selection == .photos) }
+                if (selection ?? .overview) != .overview { SafetyBanner(photos: selection == .photos, mail: selection == .mail) }
                 if model.isScanning {
                     ScanProgressBar()
                 }
@@ -238,7 +241,10 @@ struct ContentView: View {
             .sheet(isPresented: $model.showReview) {
                 ReviewSheet().environmentObject(model)
             }
-            .onAppear { model.openSaved() }
+            .onAppear {
+                model.openSaved()
+                if DashStore.live { model.mail.startAuto() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshDisk() }
             .navigationTitle((selection ?? .overview).rawValue)
             .toolbar {
@@ -272,6 +278,7 @@ struct ContentView: View {
         case .apps: AppsView()
         case .photos: PhotosView(photos: model.photos)
         case .organize: OrganizeView(org: model.organizer)
+        case .mail: MailView(mail: model.mail)
         case .compress: CompressView(comp: model.compressor)
         case .convert: ConvertView(conv: model.converter)
         case .rename: RenameView(ren: model.renamer)
@@ -287,10 +294,13 @@ struct ContentView: View {
 struct SafetyBanner: View {
     /// Le foto non passano dal Cestino né dalla Cronologia di Neatnik.
     var photos = false
+    /// Le mail si spostano dentro Mail e si annullano dalla sezione stessa.
+    var mail = false
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "checkmark.shield")
-            Text(photos ? "Nulla viene toccato senza la tua conferma. Le foto eliminate restano circa 30 giorni in «Eliminati di recente» dell'app Foto."
+            Text(mail ? "Nulla viene spostato finché non lo decidi tu. I riordini della posta si annullano in fondo a questa sezione."
+                 : photos ? "Nulla viene toccato senza la tua conferma. Le foto eliminate restano circa 30 giorni in «Eliminati di recente» dell'app Foto."
                  : "Nulla viene toccato senza la tua conferma. Ciò che scegli va nel Cestino e si può ripristinare da «Cronologia e ripristino».")
                 .font(.callout)
             Spacer()

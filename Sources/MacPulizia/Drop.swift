@@ -74,7 +74,7 @@ extension SidebarItem {
         case .large: return "Rilascia: cerco i file grandi solo qui dentro"
         case .apps: return "Rilascia: ti mostro queste app con i loro file"
         case .folderIcons: return "Rilascia: cartelle da colorare, o un'immagine per l'icona"
-        case .overview, .health, .caches, .startup, .photos, .history, .safety: return nil
+        case .overview, .health, .caches, .startup, .photos, .mail, .history, .safety: return nil
         }
     }
 

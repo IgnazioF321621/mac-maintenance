@@ -113,6 +113,25 @@ enum UITest {
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         model.photos.setGroups((0..<200).map { g in PhotoGroup(items: Array(fakePhotos.items[(g * 5)..<(g * 5 + 4)])) })
 
+        // Mail: posta finta (la prova non apre né l'app Mail né la posta vera).
+        let fakeMail = MailModel(demo: true)
+        let shops = ["info@enel.it", "news@negozio.it", "conto@banca.it", "amico@example.com", "ordini@amazon.it"]
+        var letters: [MailMsg] = []
+        for i in 0..<3000 {
+            let from: String = i % 7 == 0 ? "persona\(i)@example.com" : shops[i % 5]
+            let weight: Int64 = i % 50 == 0 ? 8_000_000 : 40_000
+            let day = Date().addingTimeInterval(-Double(i) * 40_000)
+            letters.append(MailMsg(id: Int64(i), account: i % 3 == 0 ? "B" : "A", box: "INBOX", kind: .inbox, address: from,
+                                   name: "Mittente \(i % 5)", subject: "Oggetto di prova \(i)", date: day, size: weight,
+                                   read: i % 4 != 0, flagged: false, bulk: i % 5 == 1, places: ["INBOX"]))
+        }
+        let letterBoxes = [MailBox(id: 1, account: "A", path: "INBOX"), MailBox(id: 2, account: "A", path: "4. FINANZA E FISCO/Banche")]
+        fakeMail.show(accounts: [MailAccount(id: "A", name: "iCloud", addresses: ["io@icloud.com"]), MailAccount(id: "B", name: "Gmail genitori")],
+                      content: MailIndex.Content(messages: letters, boxes: letterBoxes))
+        fakeMail.choose("A")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        guard fakeMail.toMove > 0 else { print("ERRORE: nessuna proposta per la posta finta"); exit(1) }
+
         let views: [(String, AnyView)] = [
             ("Rinomina", AnyView(RenameView(ren: model.renamer))),
             ("Stile dei nomi", AnyView(NamingSetupView(model: model, page: .names, firstRun: true, onClose: {}))),
@@ -134,6 +153,7 @@ enum UITest {
             ("Foto", AnyView(PhotosView(photos: model.photos))),
             ("Foto - video", AnyView(PhotosView(photos: videoModel))),
             ("Foto - elimina", AnyView(PhotoDeleteSheet(photos: videoModel) {})),
+            ("Mail", AnyView(MailView(mail: fakeMail))),
             ("Finestra principale", AnyView(ContentView())),
         ]
         for (name, view) in views {
