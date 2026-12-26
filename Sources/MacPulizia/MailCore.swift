@@ -204,6 +204,12 @@ enum MailSorter {
         return out.subtracting(existing).sorted { ($0.split(separator: "/").count, $0) < ($1.split(separator: "/").count, $1) }
     }
 
+    /// Fra le cartelle da creare, quelle che Mail non dovrebbe conoscere: se le conosce, il suo indice è rimasto indietro.
+    /// Una cartella che ne contiene di già note può mancare dall'indice senza che sia un problema.
+    static func unexpected(_ create: [String], existing: [String]) -> [String] {
+        create.filter { c in !existing.contains { $0.hasPrefix(c + "/") } }
+    }
+
     // MARK: Proposta senza Claude
 
     private enum Topic { case bank, tax, utility, shop, travel, health, social, tech, work, family, news }

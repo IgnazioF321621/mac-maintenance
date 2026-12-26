@@ -361,6 +361,16 @@ final class MailModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             if !create.isEmpty {
+                // Dopo una rinomina l'indice può avere ancora i nomi vecchi: con dati superati non si crea e non si sposta nulla.
+                let check = MailSorter.unexpected(create, existing: self.existingFolders)
+                switch await Task.detached(operation: { Result { try MailMover.present(check, account: into) } }).value {
+                case .failure(let e): self.show(e); self.phase = .ready; return
+                case .success(let stale) where !stale.isEmpty:
+                    self.error = "L'elenco che ho letto non coincide con le cartelle di Mail (per esempio «\(stale[0])»). Non ho spostato nulla. Chiudi e riapri Mail, aspetta un minuto e premi «Rileggi la posta»."
+                    self.phase = .ready
+                    return
+                case .success: break
+                }
                 let r = await Task.detached { Result { try MailMover.createFolders(create, account: into) } }.value
                 switch r {
                 case .failure(let e): self.show(e); self.phase = .ready; return

@@ -52,6 +52,22 @@ enum MailMover {
     end run
     """
 
+    /// Argomenti: account, cartelle. Dice quali Mail conosce già, senza creare nulla.
+    private static let presentScript = finder + """
+    on run argv
+        set righe to ""
+        repeat with i from 2 to count of argv
+            set esito to "no"
+            try
+                my trovaCasella(item 1 of argv, item i of argv)
+                set esito to "si"
+            end try
+            set righe to righe & esito & linefeed
+        end repeat
+        return righe
+    end run
+    """
+
     /// Argomenti: account, cartelle (prima quelle che contengono le altre). Crea solo quelle che mancano.
     private static let foldersScript = finder + """
     on run argv
@@ -171,6 +187,13 @@ enum MailMover {
             guard f.count >= 3, !f[0].isEmpty else { return nil }
             return MailAccount(id: f[0], name: f[1], addresses: Set(f[2].lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }))
         }
+    }
+
+    /// Quali di queste cartelle Mail conosce già.
+    static func present(_ paths: [String], account: String) throws -> [String] {
+        guard !paths.isEmpty else { return [] }
+        let res = try run(presentScript, [account] + paths, limit: 60)
+        return paths.enumerated().filter { res.indices.contains($0.offset) && res[$0.offset] == "si" }.map(\.element)
     }
 
     /// Crea le cartelle e restituisce quelle che Mail non ha creato.

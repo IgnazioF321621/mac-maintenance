@@ -150,6 +150,7 @@ extension SelfTest {
         let mv = MailMove(id: UUID(), row: s.id, from: "INBOX", to: "Casa", address: s.address, subject: s.subject, key: s.key, state: .moved)
         let written = c.messages.filter { $0.account == "AAA" }
         guard MailSorter.writers(written) == ["me@icloud.com"] else { fail("indirizzi propri \(MailSorter.writers(written))") }
+        guard MailSorter.unexpected(["4. FINANZA", "4. FINANZA/Banche", "7. PERSONALE"], existing: ["4  FINANZA/Rate", "7. PERSONALE/Viaggi"]) == ["4. FINANZA", "4. FINANZA/Banche"] else { fail("indice rimasto indietro") }
         // «Rate in corso»: niente entra, niente esce, e la posta nuova di quei mittenti resta in arrivo.
         func box(_ id: Int64, _ path: String) -> MailMsg {
             MailMsg(id: id, account: "AAA", box: path, kind: path == "INBOX" ? .inbox : .user, address: "rate@paypal.it", name: "PayPal", subject: "Rata \(id)", date: Date(timeIntervalSince1970: 1_700_000_000), size: 1, read: true, flagged: false, bulk: false, places: [])
