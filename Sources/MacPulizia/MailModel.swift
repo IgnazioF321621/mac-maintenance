@@ -11,6 +11,7 @@ final class MailModel: ObservableObject {
         var scope: MailScope = .inboxArchive
         var keepDays = 30
         var rules: [MailRule] = []
+        var merges: [MailMerge] = []
         /// La prova con poche mail è riuscita: si può riordinare tutto.
         var trialOK = false
     }
@@ -131,7 +132,10 @@ final class MailModel: ObservableObject {
         accountID = id
         settings = all[id] ?? Settings()
         // Chi ha già le sue cartelle parte da quelle.
-        if all[id] == nil && !existingFolders.isEmpty { settings.tree = .mine }
+        if all[id] == nil {
+            let name = account?.name.lowercased() ?? ""
+            if !existingFolders.isEmpty { settings.tree = .mine } else if ["mamma", "papà", "papa", "genitori"].contains(where: { name.contains($0) }) { settings.tree = .simple }
+        }
         missingFolders = []
         info = nil; error = nil
         rebuild()
@@ -153,8 +157,8 @@ final class MailModel: ObservableObject {
         Task.detached(priority: .userInitiated) { [weak self] in
             let mine = messages.filter { $0.account == account.id }
             let received = mine.filter { !$0.kind.isSystem && !account.addresses.contains($0.address) }
-            let movable = MailSorter.movable(messages, account: account, scope: s.scope, keepDays: s.keepDays)
-            let groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: MailSorter.habits(mine))
+            let movable = MailSorter.movable(messages, account: account, scope: s.scope, keepDays: s.keepDays, merges: s.merges)
+            let groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: MailSorter.habits(mine), merges: s.merges)
             let folders = Dictionary(grouping: groups.filter { !$0.folder.isEmpty }, by: \.folder)
                 .map { Folder(path: $0.key, isNew: !existing.contains($0.key), groups: $0.value) }
                 .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
@@ -180,13 +184,30 @@ final class MailModel: ObservableObject {
     /// Tutte le mail di un mittente in una cartella ("" = restano dove sono). Vince sulle regole di Claude per lo stesso mittente.
     func assign(_ address: String, to folder: String) {
         let clean = folder.isEmpty ? "" : MailSorter.folder(folder)
-        guard let clean else { error = "Questo nome di cartella non va bene: al massimo due livelli, per esempio «7. PERSONALE/Viaggi»."; return }
+        guard let clean else { error = "Questo nome di cartella non va bene: al massimo tre livelli, per esempio «PERSONALE/Viaggi»."; return }
         error = nil
         update { s in
             s.rules.removeAll { $0.mittente == address }
             s.rules.append(MailRule(mittente: address, cartella: clean))
         }
     }
+
+    /// Tutte le mail di una cartella in un'altra (anche nuova).
+    func merge(_ from: String, into to: String) {
+        guard existingFolders.contains(from), let clean = MailSorter.folder(to) else { error = "Questo nome di cartella non va bene, per esempio «FINANZA/Banca X»."; return }
+        let target = MailSorter.reuse(clean, existing: existingFolders)
+        guard target != from, !settings.merges.contains(where: { $0.da == target }), !settings.merges.contains(where: { $0.a == from }) else {
+            error = "Queste due cartelle non si possono unire così."
+            return
+        }
+        error = nil
+        update { s in
+            s.merges.removeAll { $0.da == from }
+            s.merges.append(MailMerge(da: from, a: target))
+        }
+    }
+
+    func removeMerge(_ m: MailMerge) { update { s in s.merges.removeAll { $0 == m } } }
 
     // MARK: Claude in chat
 
@@ -213,9 +234,11 @@ final class MailModel: ObservableObject {
                 let new = Set(p.rules.map { $0.mittente + "|" + ($0.oggetto ?? "") })
                 s.rules.removeAll { new.contains($0.mittente + "|" + ($0.oggetto ?? "")) }
                 s.rules += p.rules
+                s.merges.removeAll { m in p.merges.contains { $0.da == m.da } }
+                s.merges += p.merges
             }
             error = nil
-            info = "Proposta caricata: \(p.rules.count) regole." + (p.refused > 0 ? " \(p.refused) scartate perché il mittente o la cartella non vanno bene." : "")
+            info = "Proposta caricata: \(p.rules.count) regole" + (p.merges.isEmpty ? "." : " e \(p.merges.count) cartelle da unire.") + (p.refused > 0 ? " \(p.refused) scartate perché il mittente o la cartella non vanno bene." : "")
         } catch { show(error) }
     }
 

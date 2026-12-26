@@ -5,15 +5,17 @@ import Foundation
 /// A cosa serve una casella (cartella) di Mail. Solo posta in arrivo, archivio e cartelle tue si possono riordinare.
 enum MailBoxKind: String, Codable {
     case inbox, archive, user, sent, drafts, junk, trash
+    /// «Importanti» e «Speciali» di Gmail e i residui «[…]»: viste, non cartelle. Non contano né come posto né come destinazione.
+    case view
 
-    var isSystem: Bool { self == .sent || self == .drafts || self == .junk || self == .trash }
+    var isSystem: Bool { self == .sent || self == .drafts || self == .junk || self == .trash || self == .view }
 
     private static let names: [(MailBoxKind, Set<String>)] = [
         (.sent, ["sent", "sent messages", "sent mail", "sent items", "inviata", "inviati", "posta inviata", "messaggi inviati"]),
         (.drafts, ["drafts", "bozze", "outbox", "in uscita", "posta in uscita", "send later", "programmati", "scheduled"]),
-        (.junk, ["junk", "spam", "junk e-mail", "junk email", "indesiderata", "posta indesiderata"]),
+        (.junk, ["junk", "spam", "junk e-mail", "junk email", "indesiderata", "indesiderati", "posta indesiderata", "unwanted"]),
         (.trash, ["trash", "deleted messages", "deleted items", "bin", "cestino", "eliminati", "messaggi eliminati", "posta eliminata"]),
-        (.archive, ["archive", "archivio", "all mail", "tutti i messaggi"]),
+        (.archive, ["archive", "all mail", "tutti i messaggi"]),
     ]
 
     static func of(path: String) -> MailBoxKind {
@@ -23,9 +25,10 @@ enum MailBoxKind: String, Codable {
         // Le caselle di servizio stanno in cima, oppure dentro «[Gmail]»: una tua «Lavoro/Archivio» resta tua.
         let special = first == "[gmail]" || first == "[google mail]"
         guard parts.count == 1 || special || (first == "inbox" && parts.count == 2) else { return .user }
+        // «[Mailbox]», «[Gmail]Cestino»: residui di vecchie configurazioni.
+        if !special && first.hasPrefix("[") { return .view }
         if let k = names.first(where: { $0.1.contains(last) })?.0 { return k }
-        // Le altre di Gmail («Importanti», «Speciali») sono viste, non cartelle.
-        return special ? .junk : .user
+        return special ? .view : .user
     }
 }
 
@@ -84,12 +87,12 @@ struct MailAccount: Identifiable, Equatable {
 
 /// Quale albero di cartelle proporre.
 enum MailTree: String, CaseIterable, Codable, Identifiable {
-    case mine = "Le mie cartelle", numbered = "Come Documenti", simple = "Semplice"
+    case mine = "Le mie cartelle", numbered = "Come iCloud", simple = "Semplice"
     var id: String { rawValue }
     var note: String {
         switch self {
         case .mine: return "Solo le cartelle che hai già in questa casella: Neatnik non ne propone di nuove."
-        case .numbered: return "Le stesse cartelle numerate di Documenti (3. BUSINESS, 4. FINANZA E FISCO, 7. PERSONALE…)."
+        case .numbered: return "Le cartelle principali della casella iCloud: ATTIVITÀ, BENESSERE, FINANZA, PERSONALE, più NEWSLETTER."
         case .simple: return "Poche cartelle con nomi chiari, adatte alla posta dei genitori."
         }
     }
@@ -132,6 +135,12 @@ struct MailRule: Codable, Equatable {
     }
 }
 
+/// Tutte le mail di una cartella in un'altra («PERSONALE/Banca X» → «FINANZA/Banca X»).
+struct MailMerge: Codable, Equatable {
+    var da: String
+    var a: String
+}
+
 /// Le mail di un mittente che vanno nella stessa cartella.
 struct MailGroup: Identifiable, Equatable {
     var id: String { address + "→" + folder }
@@ -156,14 +165,14 @@ struct MailSender: Identifiable, Equatable {
 enum MailSorter {
     // MARK: Nomi delle cartelle
 
-    /// Ripulisce un percorso proposto: al massimo due livelli, niente caselle di servizio. nil = non accettabile.
+    /// Ripulisce un percorso proposto: al massimo tre livelli, niente caselle di servizio. nil = non accettabile.
     static func folder(_ raw: String) -> String? {
         let parts = raw.precomposedStringWithCanonicalMapping.split(separator: "/", omittingEmptySubsequences: true).map {
             $0.components(separatedBy: .controlCharacters).joined()
                 .replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: "\\", with: "-")
                 .trimmingCharacters(in: .whitespaces)
         }
-        guard !parts.isEmpty, parts.count <= 2,
+        guard !parts.isEmpty, parts.count <= 3,
               parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0.count <= 60 }) else { return nil }
         let path = parts.joined(separator: "/")
         guard MailBoxKind.of(path: path) == .user, !["inbox", "[gmail]", "[google mail]"].contains(parts[0].lowercased()) else { return nil }
@@ -174,13 +183,11 @@ enum MailSorter {
     static func reuse(_ path: String, existing: [String]) -> String {
         func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
         if let e = existing.first(where: { same($0, path) }) { return e }
-        let p = path.split(separator: "/", maxSplits: 1).map(String.init)
-        guard p.count == 2 else { return path }
-        for e in existing {
-            let top = String(e.split(separator: "/")[0])
-            if same(top, p[0]) { return top + "/" + p[1] }
+        // Se no si riusa la parte che c'è già: «finanza/Tasse» → «FINANZA/Tasse».
+        guard let cut = path.lastIndex(of: "/") else {
+            return existing.lazy.compactMap { $0.split(separator: "/").first.map(String.init) }.first { same($0, path) } ?? path
         }
-        return path
+        return reuse(String(path[..<cut]), existing: existing) + path[cut...]
     }
 
     /// Le cartelle da creare, prima quelle che contengono le altre.
@@ -263,17 +270,17 @@ enum MailSorter {
         if bulk && (topic == nil || topic == .shop || topic == .travel) { topic = .news }
         guard let topic, tree != .mine else { return "" }
         switch (topic, tree) {
-        case (.bank, .numbered): return "4. FINANZA E FISCO/Banche"
-        case (.tax, .numbered): return "4. FINANZA E FISCO/Tasse"
-        case (.utility, .numbered): return "4. FINANZA E FISCO/Utenze"
-        case (.shop, .numbered): return "4. FINANZA E FISCO/Acquisti"
-        case (.travel, .numbered): return "7. PERSONALE/Viaggi"
-        case (.health, .numbered): return "7. PERSONALE/Salute"
-        case (.family, .numbered): return "7. PERSONALE/Famiglia"
-        case (.social, .numbered): return "9. NEWSLETTER/Social"
-        case (.tech, .numbered): return "8. TECNOLOGIA/Account"
-        case (.work, .numbered): return "3. BUSINESS"
-        case (.news, .numbered): return "9. NEWSLETTER"
+        case (.bank, .numbered): return "FINANZA/Banche"
+        case (.tax, .numbered): return "FINANZA/Tasse"
+        case (.utility, .numbered): return "FINANZA/Utenze"
+        case (.shop, .numbered): return "PERSONALE/Acquisti"
+        case (.travel, .numbered): return "PERSONALE/Viaggi"
+        case (.health, .numbered): return "BENESSERE/Salute"
+        case (.family, .numbered): return "PERSONALE/Famiglia"
+        case (.social, .numbered): return "NEWSLETTER/Social"
+        case (.tech, .numbered): return "PERSONALE/Account"
+        case (.work, .numbered): return "ATTIVITÀ"
+        case (.news, .numbered): return "NEWSLETTER"
         case (.bank, .simple), (.tax, .simple): return "Banca e tasse"
         case (.utility, .simple): return "Casa e bollette"
         case (.shop, .simple): return "Acquisti"
@@ -309,10 +316,13 @@ enum MailSorter {
     // MARK: Piano
 
     /// Le mail che si possono riordinare: mai inviate, bozze, indesiderata e cestino; mai quelle contrassegnate o recenti.
-    static func movable(_ messages: [MailMsg], account: MailAccount, scope: MailScope, keepDays: Int, now: Date = Date()) -> [MailMsg] {
+    static func movable(_ messages: [MailMsg], account: MailAccount, scope: MailScope, keepDays: Int, merges: [MailMerge] = [], now: Date = Date()) -> [MailMsg] {
+        let whole = Set(merges.map(\.da))
         let limit = now.addingTimeInterval(-Double(keepDays) * 86_400)
         return messages.filter { m in
-            m.account == account.id && scope.covers(m.kind) && !m.flagged && !m.address.isEmpty
+            // Una cartella che si unisce a un'altra si sposta tutta, comprese le mail contrassegnate e le tue risposte.
+            if m.account == account.id && m.kind == .user && whole.contains(m.box) { return !m.address.isEmpty }
+            return m.account == account.id && scope.covers(m.kind) && !m.flagged && !m.address.isEmpty
                 && !account.addresses.contains(m.address)
                 && !m.places.contains { MailBoxKind.of(path: $0).isSystem }
                 && (m.kind != .inbox || keepDays == 0 || m.date < limit)
@@ -320,7 +330,8 @@ enum MailSorter {
     }
 
     /// Assegna ogni mail a una cartella: prima le regole (tue e di Claude), poi dove tieni già quel mittente, poi la proposta dell'app.
-    static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:]) -> [MailGroup] {
+    static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:], merges: [MailMerge] = []) -> [MailGroup] {
+        let joined = Dictionary(merges.map { ($0.da, $0.a) }, uniquingKeysWith: { _, b in b })
         // Le regole per mittente si cercano al volo: con migliaia di mail non si può scorrerle tutte ogni volta.
         let sorted = rules.sorted { $0.weight > $1.weight }
         let exact = Dictionary(grouping: sorted.filter { !$0.mittente.hasPrefix("@") }, by: { $0.mittente.lowercased() })
@@ -335,13 +346,15 @@ enum MailSorter {
             let bulk = list.filter(\.bulk).count * 2 > list.count
             let fallback = habits[address] ?? localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree, existing: existing)
             for m in list {
-                let raw = candidates.first { $0.matches(address: address, subject: m.subject) }?.cartella
+                let raw = (m.kind == .user ? joined[m.box] : nil) ?? candidates.first { $0.matches(address: address, subject: m.subject) }?.cartella
                     // Quello che hai già archiviato tu si sposta solo con una regola tua o di Claude, mai per idea dell'app.
                     ?? (m.kind == .user ? "" : fallback)
                 var target = ""
                 if let clean = folder(raw) {
                     target = reused[clean] ?? reuse(clean, existing: existing)
                     reused[clean] = target
+                    // La posta nuova segue la cartella dove si è trasferita.
+                    target = joined[target] ?? target
                 }
                 // Una mail già in una tua cartella si muove solo se c'è una destinazione, e mai verso dove sta già.
                 if !target.isEmpty && m.places.union([m.box]).contains(target) { continue }

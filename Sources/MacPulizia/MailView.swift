@@ -12,6 +12,8 @@ struct MailView: View {
     /// Mittente per cui si scrive una cartella nuova.
     @State private var naming: MailGroup?
     @State private var newName = ""
+    @State private var mergeFrom = ""
+    @State private var mergeTo = ""
 
     enum Tab: String, CaseIterable, Identifiable {
         case senders = "Chi ti scrive di più", bulk = "Newsletter", heavy = "Mail pesanti"
@@ -57,11 +59,11 @@ struct MailView: View {
             Text("Le cartelle create restano: se sono vuote le puoi togliere da Mail.")
         }
         .alert("In quale cartella?", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField("7. PERSONALE/Viaggi", text: $newName)
+            TextField("PERSONALE/Viaggi", text: $newName)
             Button("Usa questa cartella") { if let g = naming, !newName.isEmpty { mail.assign(g.address, to: newName) }; naming = nil }
             Button("Annulla", role: .cancel) { naming = nil }
         } message: {
-            Text("Per una sottocartella usa la barra, per esempio «7. PERSONALE/Viaggi».")
+            Text("Per una sottocartella usa la barra, per esempio «PERSONALE/Viaggi».")
         }
     }
 
@@ -157,9 +159,35 @@ struct MailView: View {
             }
             .frame(maxWidth: 420)
             note("Le mail che hai già messo in una tua cartella si spostano solo se scegli «\(MailScope.all.rawValue)» e dai tu, o la proposta di Claude, una cartella al mittente.")
+            if !mail.existingFolders.isEmpty { mergeBox }
             note("Restano sempre al loro posto le mail contrassegnate con la bandierina, quelle scritte da te, le bozze, l'indesiderata e il cestino.")
         }
         .disabled(mail.busy)
+    }
+
+    /// Dentro il passo 2: una cartella intera in un'altra.
+    private var mergeBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Unisci o sposta una cartella intera").font(.callout.bold())
+            ForEach(mail.settings.merges, id: \.da) { m in
+                HStack {
+                    Text("\(m.da) → \(m.a)").font(.callout)
+                    Button { mail.removeMerge(m) } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless).help("Togli")
+                }
+            }
+            HStack {
+                Picker("", selection: $mergeFrom) {
+                    Text("Scegli la cartella").tag("")
+                    ForEach(mail.existingFolders, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden().frame(maxWidth: 240)
+                Image(systemName: "arrow.right")
+                TextField("FINANZA/Banca X", text: $mergeTo).frame(maxWidth: 200)
+                Button("Aggiungi") { mail.merge(mergeFrom, into: mergeTo); if mail.error == nil { mergeFrom = ""; mergeTo = "" } }
+                    .disabled(mergeFrom.isEmpty || mergeTo.isEmpty)
+            }
+            note("Si spostano tutte le mail, anche quelle con la bandierina. La cartella vuota resta in Mail e la togli tu.")
+        }
     }
 
     private var claudeStep: some View {

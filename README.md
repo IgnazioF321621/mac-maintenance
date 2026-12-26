@@ -93,7 +93,7 @@ La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e d
 
 ### 12. Riordinare la posta (sezione «Mail»)
 1. Clicca **Leggi la posta**. macOS chiede se Neatnik può controllare Mail: rispondi **Consenti**. Serve anche l'«Accesso completo al disco», come per le altre sezioni.
-2. Scegli **una casella** (iCloud, Gmail…): ognuna si riordina da sola, usando **Le mie cartelle** (quelle che hai già, scelta iniziale se ce ne sono), oppure un albero **Come Documenti** o **Semplice**. Ciò che hai già archiviato non si sposta, se non lo decidi tu.
+2. Scegli **una casella** (iCloud, Gmail…): ognuna si riordina da sola, usando **Le mie cartelle** (quelle che hai già, scelta iniziale se ce ne sono), oppure un albero **Come iCloud** o **Semplice**; puoi anche unire una cartella a un'altra. Ciò che hai già archiviato non si sposta, se non lo decidi tu.
 3. Controlla dove andranno le mail. Accanto a ogni mittente c'è **Cambia cartella**. Se vuoi, fatti aiutare da Claude: vede mittenti e qualche oggetto, mai il testo.
 4. Clicca **Fai una prova con poche mail** e guardale in Mail. Poi si sblocca **Sposta tutte**.
 5. Per tornare indietro: **Annulla questo riordino**, in fondo alla sezione.

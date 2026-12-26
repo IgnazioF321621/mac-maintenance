@@ -75,7 +75,7 @@ extension SelfTest {
         func target(_ id: Int64, _ rules: [MailRule], _ tree: MailTree = .numbered) -> String? {
             MailSorter.plan(list, rules: rules, tree: tree, existing: existing).first { $0.messages.contains { $0.id == id } }?.folder
         }
-        guard target(1, []) == "4. FINANZA E FISCO/Utenze", target(3, []) == "9. NEWSLETTER", target(5, []) == "",
+        guard target(1, []) == "FINANZA/Utenze", target(3, []) == "NEWSLETTER", target(5, []) == "",
               target(1, [], .simple) == "Casa e bollette" else { fail("proposta dell'app") }
         let rules = [MailRule(mittente: "@enel.it", cartella: "Casa"), MailRule(mittente: "info@enel.it", oggetto: "BOLLETTA", cartella: "4. finanza e fisco/banche"),
                      MailRule(mittente: "amico@example.com", cartella: "7. PERSONALE/Amici")]
@@ -93,16 +93,34 @@ extension SelfTest {
         let habits = MailSorter.habits(c.messages.filter { $0.account == "AAA" })
         guard habits == ["info@enel.it": "4. FINANZA E FISCO/Banche"], with(existing, habits, .mine)[1] == "4. FINANZA E FISCO/Banche" else { fail("abitudini \(habits)") }
         guard !MailRule(mittente: "@enel.it", cartella: "x").matches(address: "info@finto-enel.it", subject: "") else { fail("dominio simile") }
-        for bad in ["", "INBOX", "Cestino", "[Gmail]/X", "a/b/c", "../x", "Sent Messages"] {
+        for bad in ["", "INBOX", "Cestino", "[Gmail]/X", "a/b/c/d", "[Mailbox]", "Unwanted", "../x", "Sent Messages"] {
             if MailSorter.folder(bad) != nil { fail("cartella accettata: «\(bad)»") }
         }
         guard MailSorter.toCreate(["A/B", "4. FINANZA E FISCO/Banche"], existing: ["4. FINANZA E FISCO/Banche", "4. FINANZA E FISCO"]) == ["A", "A/B"] else { fail("cartelle da creare") }
 
+        // Una struttura già fatta (nomi inventati): tre livelli, residui di Gmail, cartelle da unire.
+        for (p, k) in [("Archive", MailBoxKind.archive), ("Archive/Generale", .user), ("ARCHIVIO", .user), ("ARCHIVIO/Vecchie", .user), ("0 INBOX", .user), ("0 INBOX/Corso", .user),
+                       ("[Gmail]/Importanti", .view), ("[Gmail]Cestino", .view), ("[Mailbox]", .view), ("Unwanted", .junk), ("Trash", .trash), ("Deleted Messages", .trash),
+                       ("FINANZA/Pratiche/Pratica 1", .user)] where MailBoxKind.of(path: p) != k { fail("tipo di «\(p)»") }
+        func at(_ id: Int64, _ box: String, _ who: String, flagged: Bool = false) -> MailMsg {
+            MailMsg(id: id, account: "AAA", box: box, kind: MailBoxKind.of(path: box), address: who, name: "", subject: "x", date: Date(timeIntervalSince1970: Double(old) + Double(id)),
+                    size: 1, read: true, flagged: flagged, bulk: false, places: [box])
+        }
+        let own = [at(1, "PERSONALE/Banca X", "info@bancax.example", flagged: true), at(2, "INBOX", "info@bancax.example"), at(3, "FINANZA/Pratiche/Pratica 1", "x@rate.example"),
+                   at(4, "INBOX", "x@rate.example"), at(5, "ARCHIVIO", "z@z.it"), at(6, "PERSONALE/Banca X", "me@icloud.com")]
+        let mine = ["PERSONALE/Banca X", "FINANZA", "FINANZA/Pratiche", "FINANZA/Pratiche/Pratica 1", "ARCHIVIO"]
+        let join = [MailMerge(da: "PERSONALE/Banca X", a: "FINANZA/Banca X")]
+        let can = MailSorter.movable(own, account: a, scope: .inboxArchive, keepDays: 0, merges: join, now: now)
+        var went: [Int64: String] = [:]
+        for g in MailSorter.plan(can, rules: [], tree: .mine, existing: mine, habits: MailSorter.habits(own), merges: join) { for m in g.messages { went[m.id] = g.folder } }
+        guard went == [1: "FINANZA/Banca X", 2: "FINANZA/Banca X", 4: "FINANZA/Pratiche/Pratica 1", 6: "FINANZA/Banca X"] else { fail("struttura già fatta: \(went)") }
+        guard MailSorter.reuse("finanza/pratiche/Nuova", existing: mine) == "FINANZA/Pratiche/Nuova", MailSorter.reuse("archivio", existing: ["ARCHIVIO/x"]) == "ARCHIVIO" else { fail("riuso su tre livelli") }
+
         // Scambio con Claude.
         let inv = MailHandoff.inventory(list, account: a, tree: .numbered, existing: existing)
         guard (try? MailHandoff.write(inv, to: dir)) != nil, inv.mittenti.count == 3 else { fail("inventario") }
-        let json = #"{"versione":1,"tipo":"posta","casella":"AAA","regole":[{"mittente":"Info@Enel.it","cartella":"Casa/Luce"},{"mittente":"x@y.it","cartella":"Cestino"},{"mittente":"amico@example.com","cartella":""}]}"#
-        guard let p = try? MailHandoff.read(Data(json.utf8), account: "AAA"), p.rules.count == 2, p.refused == 1, p.rules[0].mittente == "info@enel.it",
+        let json = #"{"versione":1,"tipo":"posta","casella":"AAA","regole":[{"mittente":"Info@Enel.it","cartella":"Casa/Luce"},{"mittente":"x@y.it","cartella":"Cestino"},{"mittente":"amico@example.com","cartella":""}],"unisci":[{"da":"PERSONALE/Banca X","a":"FINANZA/Banca X"},{"da":"INBOX","a":"X"}]}"#
+        guard let p = try? MailHandoff.read(Data(json.utf8), account: "AAA"), p.rules.count == 2, p.refused == 2, p.merges.count == 1, p.rules[0].mittente == "info@enel.it",
               (try? MailHandoff.read(Data(json.utf8), account: "BBB")) == nil else { fail("proposta di Claude") }
 
         // Annulla: ritrova la mail anche con un numero nuovo; due mail indistinguibili non si toccano.

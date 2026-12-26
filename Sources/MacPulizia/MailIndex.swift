@@ -128,7 +128,10 @@ enum MailIndex {
         try rows(db, sql) { st in
             let id = sqlite3_column_int64(st, 0)
             let ids = [sqlite3_column_int64(st, 1)] + (labels[id] ?? [])
-            let places = ids.compactMap { boxes[$0] }
+            // «Importanti» e simili si ignorano, se la mail sta anche altrove.
+            let known = ids.compactMap { boxes[$0] }
+            let real = known.filter { $0.kind != .view }
+            let places = real.isEmpty ? known : real
             // Il posto che conta: Posta in arrivo, poi una tua cartella, poi inviata e simili, infine l'archivio.
             func rank(_ k: MailBoxKind) -> Int { k == .inbox ? 0 : k == .user ? 1 : k == .archive ? 3 : 2 }
             guard let here = places.min(by: { (rank($0.kind), $0.path) < (rank($1.kind), $1.path) }) else { out.skipped += 1; return }
