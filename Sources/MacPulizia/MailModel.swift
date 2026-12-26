@@ -134,7 +134,11 @@ final class MailModel: ObservableObject {
         // Chi ha già le sue cartelle parte da quelle.
         if all[id] == nil {
             let name = account?.name.lowercased() ?? ""
-            if !existingFolders.isEmpty { settings.tree = .mine } else if ["mamma", "papà", "papa", "genitori"].contains(where: { name.contains($0) }) { settings.tree = .simple }
+            if !existingFolders.isEmpty {
+                // Cartelle già numerate come in Documenti («7. PERSONALE»): si completa quell'albero.
+                let numbered = existingFolders.contains { $0.range(of: #"^\d+\. "#, options: .regularExpression) != nil }
+                settings.tree = numbered ? .numbered : .mine
+            } else if ["mamma", "papà", "papa", "genitori"].contains(where: { name.contains($0) }) { settings.tree = .simple }
         }
         missingFolders = []
         info = nil; error = nil

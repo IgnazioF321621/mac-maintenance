@@ -75,8 +75,8 @@ extension SelfTest {
         func target(_ id: Int64, _ rules: [MailRule], _ tree: MailTree = .numbered) -> String? {
             MailSorter.plan(list, rules: rules, tree: tree, existing: existing).first { $0.messages.contains { $0.id == id } }?.folder
         }
-        guard target(1, []) == "FINANZA/Utenze", target(3, []) == "NEWSLETTER", target(5, []) == "",
-              target(1, [], .simple) == "Casa e bollette" else { fail("proposta dell'app") }
+        guard target(1, []) == "4. FINANZA E FISCO/Utenze", target(3, []) == "9. NEWSLETTER", target(5, []) == "",
+              target(1, [], .simple) == "Documenti" else { fail("proposta dell'app") }
         let rules = [MailRule(mittente: "@enel.it", cartella: "Casa"), MailRule(mittente: "info@enel.it", oggetto: "BOLLETTA", cartella: "4. finanza e fisco/banche"),
                      MailRule(mittente: "amico@example.com", cartella: "7. PERSONALE/Amici")]
         guard target(1, rules) == "4. FINANZA E FISCO/Banche", target(6, rules) == "Casa", target(5, rules) == "7. PERSONALE/Amici" else { fail("regole") }

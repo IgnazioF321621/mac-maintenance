@@ -87,13 +87,13 @@ struct MailAccount: Identifiable, Equatable {
 
 /// Quale albero di cartelle proporre.
 enum MailTree: String, CaseIterable, Codable, Identifiable {
-    case mine = "Le mie cartelle", numbered = "Come iCloud", simple = "Semplice"
+    case mine = "Le mie cartelle", numbered = "Come Documenti", simple = "Semplice"
     var id: String { rawValue }
     var note: String {
         switch self {
         case .mine: return "Solo le cartelle che hai già in questa casella: Neatnik non ne propone di nuove."
-        case .numbered: return "Le cartelle principali della casella iCloud: ATTIVITÀ, BENESSERE, FINANZA, PERSONALE, più NEWSLETTER."
-        case .simple: return "Poche cartelle con nomi chiari, adatte alla posta dei genitori."
+        case .numbered: return "Gli stessi nomi e numeri di Documenti, con poche sottocartelle, più 9. NEWSLETTER per la pubblicità."
+        case .simple: return "Solo due cartelle, «Documenti» e «Newsletter». Il resto rimane in Posta in arrivo."
         }
     }
 }
@@ -270,26 +270,20 @@ enum MailSorter {
         if bulk && (topic == nil || topic == .shop || topic == .travel) { topic = .news }
         guard let topic, tree != .mine else { return "" }
         switch (topic, tree) {
-        case (.bank, .numbered): return "FINANZA/Banche"
-        case (.tax, .numbered): return "FINANZA/Tasse"
-        case (.utility, .numbered): return "FINANZA/Utenze"
-        case (.shop, .numbered): return "PERSONALE/Acquisti"
-        case (.travel, .numbered): return "PERSONALE/Viaggi"
-        case (.health, .numbered): return "BENESSERE/Salute"
-        case (.family, .numbered): return "PERSONALE/Famiglia"
-        case (.social, .numbered): return "NEWSLETTER/Social"
-        case (.tech, .numbered): return "PERSONALE/Account"
-        case (.work, .numbered): return "ATTIVITÀ"
-        case (.news, .numbered): return "NEWSLETTER"
-        case (.bank, .simple), (.tax, .simple): return "Banca e tasse"
-        case (.utility, .simple): return "Casa e bollette"
-        case (.shop, .simple): return "Acquisti"
-        case (.travel, .simple): return "Viaggi"
-        case (.health, .simple): return "Salute"
-        case (.family, .simple): return "Famiglia"
+        case (.bank, .numbered): return "4. FINANZA E FISCO/Banche"
+        case (.tax, .numbered): return "4. FINANZA E FISCO/Tasse"
+        case (.utility, .numbered): return "4. FINANZA E FISCO/Utenze"
+        case (.shop, .numbered): return "7. PERSONALE/Acquisti"
+        case (.travel, .numbered): return "7. PERSONALE/Viaggi"
+        case (.health, .numbered): return "7. PERSONALE/Benessere"
+        case (.family, .numbered): return "7. PERSONALE"
+        case (.tech, .numbered): return "8. TECNOLOGIA"
+        case (.work, .numbered): return "3. BUSINESS"
+        case (.social, .numbered), (.news, .numbered): return "9. NEWSLETTER"
         case (.social, .simple), (.news, .simple): return "Newsletter"
-        case (.tech, .simple): return "Account e password"
-        case (.work, .simple): return "Lavoro"
+        // Le mail di famiglia e gli avvisi di accesso si lasciano in vista.
+        case (.family, .simple), (.tech, .simple): return ""
+        case (_, .simple): return "Documenti"
         case (_, .mine): return ""
         }
     }
