@@ -326,6 +326,8 @@ final class MailModel: ObservableObject {
                 s.rules += p.rules
                 s.merges.removeAll { m in p.merges.contains { $0.da == m.da } }
                 s.merges += p.merges
+                // Le regole dei mittenti non devono toccare le mail già sistemate a mano: le cartelle intere si spostano con le unioni.
+                if s.scope == .all { s.scope = .inboxArchive }
             }
             error = nil
             info = "Proposta caricata: \(p.rules.count) regole" + (p.merges.isEmpty ? "." : " e \(p.merges.count) cartelle da unire.") + (p.refused > 0 ? " \(p.refused) scartate perché il mittente o la cartella non vanno bene." : "")

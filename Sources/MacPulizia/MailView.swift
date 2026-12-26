@@ -13,6 +13,7 @@ struct MailView: View {
     @State private var naming: MailGroup?
     @State private var newName = ""
     @State private var changing = false
+    @State private var showsMerges = false
     @State private var mergeFrom = ""
     @State private var mergeTo = ""
 
@@ -246,7 +247,13 @@ struct MailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Vuoi unire o spostare una cartella intera?").font(.headline)
             note("È un lavoro a parte: serve solo se due cartelle parlano della stessa cosa.")
-            ForEach(mail.settings.merges, id: \.da) { m in
+            if !mail.settings.merges.isEmpty {
+                HStack {
+                    Text(mail.settings.merges.count == 1 ? "1 cartella intera già decisa." : "\(mail.settings.merges.count) cartelle intere già decise.").font(.callout)
+                    Button(showsMerges ? "Nascondi" : "Mostra") { showsMerges.toggle() }.buttonStyle(.link)
+                }
+            }
+            ForEach(showsMerges ? mail.settings.merges : [], id: \.da) { m in
                 HStack {
                     Text("\(m.da) → \(m.a)").font(.callout)
                     Button { mail.removeMerge(m) } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless).help("Togli")
