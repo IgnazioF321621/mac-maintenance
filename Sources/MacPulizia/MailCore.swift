@@ -397,6 +397,17 @@ struct MailMove: Codable, Identifiable, Equatable {
     var note: String? = nil
     /// Data di arrivo prima dello spostamento, per accorgersi se cambia.
     var arrived: Date? = nil
+    /// Nome del mittente (dalla 2.2.1: nei registri più vecchi c'è solo l'indirizzo).
+    var name: String? = nil
+
+    var outcome: String {
+        switch state {
+        case .asked: return "Non la ritrovo ancora: cercala in «\(to)» o in «\(from)»"
+        case .moved: return "Ora è in «\(to)»"
+        case .failed: return "È rimasta in «\(from)»" + (note.map { ". \($0)" } ?? "")
+        case .restored: return "Riportata in «\(from)»"
+        }
+    }
 }
 
 struct MailRun: Codable, Identifiable, Equatable {

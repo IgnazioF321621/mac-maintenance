@@ -263,6 +263,7 @@ struct MailView: View {
                 }
             }
             .disabled(mail.phase != .ready || mail.toMove == 0)
+            if let r = mail.lastRun, mail.phase != .moving { lastRunBox(r) }
             if !mail.settings.trialOK {
                 note("Sposto al massimo \(MailModel.trialSize) mail, poi controllo che siano arrivate. Se va tutto bene si sblocca «Sposta tutte».")
             } else {
@@ -274,6 +275,35 @@ struct MailView: View {
                 if let d = mail.lastAuto { note("Ultimo passaggio: \(d.formatted(date: .omitted, time: .shortened)).") }
             }
         }
+    }
+
+    /// Che cosa ha fatto l'ultimo riordino, mail per mail.
+    private func lastRunBox(_ r: MailRun) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Ultimo riordino · \(r.date.formatted(date: .abbreviated, time: .shortened))").font(.callout.bold())
+            ForEach(r.moves.prefix(10)) { moveRow($0) }
+            if r.moves.count > 10 { note("E altre \(r.moves.count - 10): l'elenco completo è in fondo, in «Riordini fatti».") }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+    }
+
+    private func moveRow(_ m: MailMove) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: m.state == .moved ? "checkmark.circle.fill" : m.state == .restored ? "arrow.uturn.backward.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(m.state == .moved ? Color.green : m.state == .restored ? Color.secondary : Color.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(m.name ?? m.address).font(.callout.bold()).lineLimit(1).help(m.address)
+                    Spacer()
+                    if let d = m.arrived { Text(d.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
+                }
+                Text(m.subject.isEmpty ? "(senza oggetto)" : m.subject).font(.callout).lineLimit(1)
+                Text(m.outcome).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .textSelection(.enabled)
     }
 
     // MARK: Proposta
@@ -392,6 +422,9 @@ struct MailView: View {
                     Text("\(r.movedCount) mail spostate").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button(open.contains(r.id.uuidString) ? "Nascondi le mail" : "Mostra le mail") {
+                    if open.contains(r.id.uuidString) { open.remove(r.id.uuidString) } else { open.insert(r.id.uuidString) }
+                }
                 if r.undoable.isEmpty {
                     Text("Niente da annullare").font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -399,6 +432,7 @@ struct MailView: View {
                 }
             }
             .padding(.vertical, 4)
+            if open.contains(r.id.uuidString) { ForEach(r.moves) { moveRow($0).padding(.leading, 22).padding(.vertical, 3) } }
         }
     }
 

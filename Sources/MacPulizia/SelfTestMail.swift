@@ -148,6 +148,9 @@ extension SelfTest {
         // Annulla: ritrova la mail anche con un numero nuovo; due mail indistinguibili non si toccano.
         let s = msg(1)
         let mv = MailMove(id: UUID(), row: s.id, from: "INBOX", to: "Casa", address: s.address, subject: s.subject, key: s.key, state: .moved)
+        // I registri della 2.1.0 non hanno il nome del mittente: si devono leggere lo stesso.
+        guard mv.outcome.contains("Casa"), let raw = try? JSONEncoder().encode(mv), !String(decoding: raw, as: UTF8.self).contains("\"name\""),
+              (try? JSONDecoder().decode(MailMove.self, from: raw)) == mv else { fail("registro delle mail spostate") }
         var t = s; t = MailMsg(id: 99, account: t.account, box: "Casa", kind: .user, address: t.address, name: t.name, subject: t.subject, date: t.date,
                                size: t.size, read: t.read, flagged: t.flagged, bulk: t.bulk, places: ["Casa"])
         guard MailUndo.find([mv], in: [t], account: "AAA").found.first?.msg.id == 99, MailUndo.find([mv], in: [s], account: "AAA").missing.count == 1,

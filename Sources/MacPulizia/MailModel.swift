@@ -101,6 +101,8 @@ final class MailModel: ObservableObject {
     nonisolated static func isParent(_ name: String) -> Bool {
         ["mamma", "papà", "papa", "genitori"].contains { name.lowercased().precomposedStringWithCanonicalMapping.contains($0) }
     }
+    /// L'ultimo riordino chiesto da te nella casella aperta: il suo elenco si vede sotto i pulsanti.
+    var lastRun: MailRun? { runs.first { $0.account == accountID && $0.auto != true } }
     var toMove: Int { folders.reduce(0) { $0 + $1.count } }
     var chatPhrase: String { "Leggi \(MailHandoff.inventoryName) in PuliziaMac/organizza e scrivi la proposta di cartelle per la posta «\(account?.name ?? "")»." }
 
@@ -319,7 +321,7 @@ final class MailModel: ObservableObject {
             for f in folders { for g in f.groups { for m in g.messages { chosen.append((m, f.path)) } } }
         }
         let moves = chosen.map { m, to in
-            MailMove(id: UUID(), row: m.id, from: m.box, to: to, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date)
+            MailMove(id: UUID(), row: m.id, from: m.box, to: to, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date, name: m.name.isEmpty ? nil : m.name)
         }
         let wanted = Set(moves.map(\.to)), into = target?.id ?? account.id
         let create = MailSorter.toCreate(wanted, existing: Set(existingFolders))
@@ -428,7 +430,7 @@ final class MailModel: ObservableObject {
             error = "Le mail sono arrivate, ma \(redated) hanno preso la data di oggi. Meglio non spostare le altre: annulla questo riordino, qui sotto."
             if settings.trialOK { update { $0.trialOK = false; $0.auto = false } }
         } else if trial && arrived == runs[r].moves.count && arrived > 0 {
-            info = "Prova riuscita: \(arrived) mail al loro posto. Guardale in Mail\(runs[r].target != runs[r].account ? ", anche su iPhone, e controlla che la data sia quella giusta" : "") e, se ti va bene, sposta le altre." + extra
+            info = "Prova riuscita: \(arrived) mail al loro posto. Sono elencate al passo «Riordina»: guardale in Mail\(runs[r].target != runs[r].account ? ", anche su iPhone, e controlla che la data sia quella giusta" : "") e, se ti va bene, sposta le altre." + extra
             update { $0.trialOK = true }
         } else {
             info = "\(arrived) mail al loro posto"
