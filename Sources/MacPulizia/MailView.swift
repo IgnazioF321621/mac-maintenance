@@ -12,6 +12,7 @@ struct MailView: View {
     /// Mittente per cui si scrive una cartella nuova.
     @State private var naming: MailGroup?
     @State private var newName = ""
+    @State private var changing = false
     @State private var mergeFrom = ""
     @State private var mergeTo = ""
 
@@ -36,6 +37,7 @@ struct MailView: View {
                         settingsStep
                         if usesClaude { claudeStep }
                         moveStep
+                        if !mail.existingFolders.isEmpty && !mail.crossing { mergeBox }
                     }
                 }
             }
@@ -178,41 +180,72 @@ struct MailView: View {
         Binding(get: { mail.settings[keyPath: key] }, set: { v in mail.update { $0[keyPath: key] = v } })
     }
 
+    /// Una frase dice che cosa succederà. Le scelte sono già pronte e si aprono solo con «Cambia».
     private var settingsStep: some View {
-        StepCard(n: 2, title: "Decidi come riordinare", done: true) {
-            Picker("Le mail vanno nelle cartelle di", selection: setting(\.into)) {
-                Text("\(mail.account?.name ?? "") (questa casella)").tag(String?.none)
-                ForEach(mail.accounts.filter { $0.id != mail.accountID }) { Text($0.name).tag(String?.some($0.id)) }
+        StepCard(n: 2, title: "Controlla come le riordino", done: true) {
+            Text(mail.summary).fixedSize(horizontal: false, vertical: true)
+            if changing {
+                Divider()
+                question("Dove metto le mail?") {
+                    Picker("", selection: setting(\.into)) {
+                        Text("Nelle cartelle di «\(mail.account?.name ?? "")»").tag(String?.none)
+                        ForEach(mail.accounts.filter { $0.id != mail.accountID }) { Text("Nelle cartelle di «\($0.name)»").tag(String?.some($0.id)) }
+                    }
+                    if mail.crossing { note("Occuperanno spazio in «\(mail.target?.name ?? "")». Con Gmail può restarne una copia in «Tutti i messaggi».") }
+                }
+                question("Con quali cartelle?") {
+                    Picker("", selection: setting(\.tree)) { ForEach(MailTree.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
+                    note(mail.settings.tree.note)
+                }
+                if mail.crossing {
+                    question("Quali mittenti?") {
+                        Picker("", selection: setting(\.onlyRules)) {
+                            Text("Tutti").tag(false)
+                            Text("Solo quelli che scelgo io").tag(true)
+                        }
+                    }
+                    if !mail.settings.onlyRules {
+                        question("E le mail che non riconosco?") {
+                            Picker("", selection: setting(\.restToTray)) {
+                                Text("Restano dove sono").tag(false)
+                                Text("Vanno in «\(MailSorter.tray)»").tag(true)
+                            }
+                        }
+                    }
+                }
+                question("Quali mail riordino?") {
+                    Picker("", selection: setting(\.scope)) { ForEach(MailScope.allCases) { Text($0.rawValue).tag($0) } }
+                    if mail.settings.scope == .all { note("Le mail già in una tua cartella si spostano solo se tu, o la proposta di Claude, avete scelto una cartella per quel mittente.") }
+                }
+                question("Lascio in arrivo le più recenti?") {
+                    Picker("", selection: setting(\.keepDays)) {
+                        Text("No, le riordino tutte").tag(0)
+                        Text("Sì, gli ultimi 7 giorni").tag(7)
+                        Text("Sì, gli ultimi 30 giorni").tag(30)
+                        Text("Sì, gli ultimi 90 giorni").tag(90)
+                    }
+                }
             }
-            .frame(maxWidth: 460)
-            if mail.crossing {
-                note("Le mail passano da «\(mail.account?.name ?? "")» a «\(mail.target?.name ?? "")» e occupano spazio lì. Con Gmail può restarne una copia in «Tutti i messaggi».")
-                Toggle("Sposta solo i mittenti che scelgo io", isOn: setting(\.onlyRules))
-                if !mail.settings.onlyRules { Toggle("Le mail che non riconosci vanno in «\(MailSorter.tray)»", isOn: setting(\.restToTray)) }
-            }
-            Picker("Cartelle", selection: setting(\.tree)) { ForEach(MailTree.allCases) { Text($0.rawValue).tag($0) } }
-                .pickerStyle(.segmented).frame(maxWidth: 460)
-            note(mail.settings.tree.note)
-            Picker("Quali mail", selection: setting(\.scope)) { ForEach(MailScope.allCases) { Text($0.rawValue).tag($0) } }
-                .frame(maxWidth: 420)
-            Picker("In Posta in arrivo restano", selection: setting(\.keepDays)) {
-                Text("gli ultimi 7 giorni").tag(7)
-                Text("gli ultimi 30 giorni").tag(30)
-                Text("gli ultimi 90 giorni").tag(90)
-                Text("solo le mail senza una cartella").tag(0)
-            }
-            .frame(maxWidth: 420)
-            note("Le mail che hai già messo in una tua cartella si spostano solo se scegli «\(MailScope.all.rawValue)» e dai tu, o la proposta di Claude, una cartella al mittente.")
-            if !mail.existingFolders.isEmpty && !mail.crossing { mergeBox }
-            note("Restano sempre al loro posto le mail contrassegnate con la bandierina, quelle scritte da te, le bozze, l'indesiderata e il cestino.")
+            Button(changing ? "Fatto" : "Cambia") { changing.toggle() }
+            note("Restano sempre al loro posto le mail con la bandierina, quelle scritte da te, le bozze, l'indesiderata, il cestino e le cartelle dentro «Rate in corso».")
         }
         .disabled(mail.busy)
     }
 
-    /// Dentro il passo 2: una cartella intera in un'altra.
+    private func question<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout.bold())
+            content()
+        }
+        .labelsHidden()
+        .frame(maxWidth: 460, alignment: .leading)
+    }
+
+    /// Un lavoro a parte, sotto i passi: una cartella intera in un'altra.
     private var mergeBox: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Unisci o sposta una cartella intera").font(.callout.bold())
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Vuoi unire o spostare una cartella intera?").font(.headline)
+            note("È un lavoro a parte: serve solo se due cartelle parlano della stessa cosa.")
             ForEach(mail.settings.merges, id: \.da) { m in
                 HStack {
                     Text("\(m.da) → \(m.a)").font(.callout)
@@ -222,7 +255,7 @@ struct MailView: View {
             HStack {
                 Picker("", selection: $mergeFrom) {
                     Text("Scegli la cartella").tag("")
-                    ForEach(mail.existingFolders, id: \.self) { Text($0).tag($0) }
+                    ForEach(mail.existingFolders.filter { !MailSorter.isLocked($0) }, id: \.self) { Text($0).tag($0) }
                 }
                 .labelsHidden().frame(maxWidth: 240)
                 Image(systemName: "arrow.right")
@@ -230,8 +263,12 @@ struct MailView: View {
                 Button("Aggiungi") { mail.merge(mergeFrom, into: mergeTo); if mail.error == nil { mergeFrom = ""; mergeTo = "" } }
                     .disabled(mergeFrom.isEmpty || mergeTo.isEmpty)
             }
-            note("Si spostano tutte le mail, anche quelle con la bandierina. La cartella vuota resta in Mail e la togli tu.")
+            note("Si spostano tutte le mail, anche quelle con la bandierina. La cartella vuota resta in Mail e la togli tu. Succede quando premi i pulsanti del passo «Riordina».")
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .disabled(mail.busy)
     }
 
     private var claudeStep: some View {

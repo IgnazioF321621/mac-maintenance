@@ -307,6 +307,12 @@ enum MailSorter {
 
     // MARK: Analisi
 
+    /// I tuoi indirizzi, letti dalla posta inviata: Mail non sempre li dice. Chi vi compare di rado non conta.
+    static func writers(_ messages: [MailMsg]) -> Set<String> {
+        let sent = messages.filter { $0.kind == .sent && !$0.address.isEmpty }
+        return Set(Dictionary(grouping: sent, by: \.address).filter { $0.value.count * 10 >= sent.count }.keys)
+    }
+
     static func senders(_ messages: [MailMsg]) -> [MailSender] {
         var out: [MailSender] = []
         for (address, list) in Dictionary(grouping: messages, by: \.address) where !address.isEmpty {

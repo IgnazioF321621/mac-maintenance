@@ -89,6 +89,27 @@ final class MailModel: ObservableObject {
     /// La casella in cui finiscono le mail di quella scelta.
     var target: MailAccount? { settings.into.flatMap { id in accounts.first { $0.id == id } } ?? account }
     var crossing: Bool { target?.id != account?.id }
+    /// Che cosa succederà con le scelte di adesso, in parole semplici.
+    var summary: String {
+        let s = settings, from = "«\(account?.name ?? "")»"
+        let what = switch s.scope {
+        case .inbox: "la Posta in arrivo di \(from)"
+        case .inboxArchive: "la Posta in arrivo e l'archivio di \(from)"
+        case .all: "tutta la posta di \(from), anche quella già in cartella"
+        }
+        let folders = switch s.tree {
+        case .mine: "nelle cartelle che hai già"
+        case .numbered: "in cartelle numerate come Documenti"
+        case .simple: "in due cartelle, «Documenti» e «Newsletter»"
+        }
+        var out = "Riordino \(what), \(folders)" + (crossing ? " di «\(target?.name ?? "")»." : ".")
+        if s.keepDays > 0 { out += " Gli ultimi \(s.keepDays) giorni restano in arrivo." }
+        if crossing && s.onlyRules { out += " Sposto solo i mittenti che scegli tu." }
+        else if crossing && s.restToTray { out += " Le mail che non riconosco vanno in «\(MailSorter.tray)»." }
+        else { out += " Le mail che non riconosco restano dove sono." }
+        if !crossing && !s.merges.isEmpty { out += s.merges.count == 1 ? " In più sposto una cartella intera." : " In più sposto \(s.merges.count) cartelle intere." }
+        return out
+    }
     var existingFolders: [String] { Self.folders(of: target?.id, in: boxes) }
     nonisolated private static func folders(of account: String?, in boxes: [MailBox]) -> [String] {
         boxes.filter { $0.account == account && $0.kind == .user }.map(\.path)
@@ -149,6 +170,7 @@ final class MailModel: ObservableObject {
         accounts = found.compactMap { a in
             guard let list = byAccount[a.id] else { return nil }
             var a = a
+            a.addresses.formUnion(MailSorter.writers(list))
             a.count = list.count
             a.bytes = list.reduce(0) { $0 + $1.size }
             return a
@@ -482,7 +504,9 @@ final class MailModel: ObservableObject {
             // Un giro andato male non disturba: si riprova al prossimo.
             guard case .success(let (found, content)) = result else { self.phase = before; self.activity = ""; return }
             var last: MailIndex.Content? = content
-            for a in found {
+            for var a in found {
+                a.addresses.formUnion(MailSorter.writers(content.messages.filter { $0.account == a.id }))
+                let a = a
                 guard let s = self.all[a.id], s.auto, s.trialOK, !self.flag.isCancelled else { continue }
                 let to = s.into ?? a.id
                 guard to == a.id || found.contains(where: { $0.id == to }) else { continue }

@@ -148,6 +148,8 @@ extension SelfTest {
         // Annulla: ritrova la mail anche con un numero nuovo; due mail indistinguibili non si toccano.
         let s = msg(1)
         let mv = MailMove(id: UUID(), row: s.id, from: "INBOX", to: "Casa", address: s.address, subject: s.subject, key: s.key, state: .moved)
+        let written = c.messages.filter { $0.account == "AAA" }
+        guard MailSorter.writers(written) == ["me@icloud.com"] else { fail("indirizzi propri \(MailSorter.writers(written))") }
         // «Rate in corso»: niente entra, niente esce, e la posta nuova di quei mittenti resta in arrivo.
         func box(_ id: Int64, _ path: String) -> MailMsg {
             MailMsg(id: id, account: "AAA", box: path, kind: path == "INBOX" ? .inbox : .user, address: "rate@paypal.it", name: "PayPal", subject: "Rata \(id)", date: Date(timeIntervalSince1970: 1_700_000_000), size: 1, read: true, flagged: false, bulk: false, places: [])
