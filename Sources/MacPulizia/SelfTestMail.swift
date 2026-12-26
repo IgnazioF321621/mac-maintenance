@@ -148,6 +148,19 @@ extension SelfTest {
         // Annulla: ritrova la mail anche con un numero nuovo; due mail indistinguibili non si toccano.
         let s = msg(1)
         let mv = MailMove(id: UUID(), row: s.id, from: "INBOX", to: "Casa", address: s.address, subject: s.subject, key: s.key, state: .moved)
+        // «Rate in corso»: niente entra, niente esce, e la posta nuova di quei mittenti resta in arrivo.
+        func box(_ id: Int64, _ path: String) -> MailMsg {
+            MailMsg(id: id, account: "AAA", box: path, kind: path == "INBOX" ? .inbox : .user, address: "rate@paypal.it", name: "PayPal", subject: "Rata \(id)", date: Date(timeIntervalSince1970: 1_700_000_000), size: 1, read: true, flagged: false, bulk: false, places: [])
+        }
+        let casa = "4. FINANZA E FISCO/Rate in corso/PRATICA 1"
+        let pratiche = [box(1, "INBOX"), box(2, casa), box(3, casa), box(4, casa)]
+        let out = [MailMerge(da: casa, a: "Altro")]
+        let free = MailSorter.movable(pratiche, account: a, scope: .all, keepDays: 0, merges: out, now: now)
+        func goes(_ r: [MailRule]) -> [String] {
+            MailSorter.plan(free, rules: r, tree: .numbered, existing: [casa], habits: MailSorter.habits(pratiche), merges: out).map(\.folder)
+        }
+        guard free.map(\.id) == [1], goes([]) == [""], goes([MailRule(mittente: "@paypal.it", cartella: casa)]) == [""],
+              goes([MailRule(mittente: "@paypal.it", cartella: "Acquisti")]) == ["Acquisti"], !MailSorter.isLocked("Rate in corso vecchie") else { fail("rate in corso \(free.map(\.id)) \(goes([])) \(goes([MailRule(mittente: "@paypal.it", cartella: casa)])) \(goes([MailRule(mittente: "@paypal.it", cartella: "Acquisti")]))") }
         // I registri della 2.1.0 non hanno il nome del mittente: si devono leggere lo stesso.
         guard mv.outcome.contains("Casa"), let raw = try? JSONEncoder().encode(mv), !String(decoding: raw, as: UTF8.self).contains("\"name\""),
               (try? JSONDecoder().decode(MailMove.self, from: raw)) == mv else { fail("registro delle mail spostate") }

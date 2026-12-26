@@ -260,6 +260,10 @@ final class MailModel: ObservableObject {
     func merge(_ from: String, into to: String) {
         guard existingFolders.contains(from), let clean = MailSorter.folder(to) else { error = "Questo nome di cartella non va bene, per esempio «FINANZA/Banca X»."; return }
         let target = MailSorter.reuse(clean, existing: existingFolders)
+        guard !MailSorter.isLocked(target), !MailSorter.isLocked(from) else {
+            error = "Le cartelle dentro «Rate in corso» restano come le hai sistemate tu."
+            return
+        }
         guard target != from, !settings.merges.contains(where: { $0.da == target }), !settings.merges.contains(where: { $0.a == from }) else {
             error = "Queste due cartelle non si possono unire così."
             return

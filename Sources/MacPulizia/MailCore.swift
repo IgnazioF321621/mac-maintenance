@@ -256,14 +256,23 @@ enum MailSorter {
     }
 
     /// Dove tieni già le mail di ogni mittente: se almeno due su tre stanno in una tua cartella, quella è la sua.
+    /// Vuota = il mittente scrive per le «Rate in corso»: le sue mail nuove le sistemi tu.
     static func habits(_ messages: [MailMsg]) -> [String: String] {
         var out: [String: String] = [:]
+        // Chi scrive per una pratica in corso può averne molte: la cartella non si indovina dal mittente.
+        let cases = Set(messages.filter { $0.kind == .user && isLocked($0.box) }.map(\.address))
         // «1. INBOX» è la cartella delle cose da guardare: non è la casa di nessuno.
         for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user && !isTray($0.box) }, by: \.address) where !address.isEmpty {
             let folders = Dictionary(grouping: list, by: \.box).mapValues(\.count)
             if let top = folders.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), top.value * 3 >= list.count * 2 { out[address] = top.key }
         }
+        for address in cases where !address.isEmpty { out[address] = "" }
         return out
+    }
+
+    /// «Rate in corso»: dentro c'è una cartella per pratica, con nomi scelti a mano. Neatnik non ci mette e non ci toglie nulla.
+    static func isLocked(_ path: String) -> Bool {
+        path.split(separator: "/").contains { $0.range(of: #"^(\d+\. ?)?rate in corso$"#, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 
     static let tray = "1. INBOX"
@@ -324,6 +333,7 @@ enum MailSorter {
         return messages.filter { m in
             // Già arrivata nell'altra casella (Gmail può tenerne una copia): non si porta due volte.
             if !already.isEmpty && already.contains(m.key) { return false }
+            if m.kind == .user && isLocked(m.box) { return false }
             // Una cartella che si unisce a un'altra si sposta tutta, comprese le mail contrassegnate e le tue risposte.
             if m.account == account.id && m.kind == .user && whole.contains(m.box) { return !m.address.isEmpty }
             return m.account == account.id && scope.covers(m.kind) && !m.flagged && !m.address.isEmpty
@@ -337,7 +347,7 @@ enum MailSorter {
     /// Assegna ogni mail a una cartella: prima le regole (tue e di Claude), poi dove tieni già quel mittente, poi la proposta dell'app.
     static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:], merges: [MailMerge] = [],
                      cross: Bool = false, ideas: Bool = true, rest: String = "") -> [MailGroup] {
-        let joined = Dictionary(merges.map { ($0.da, $0.a) }, uniquingKeysWith: { _, b in b })
+        let joined = Dictionary(merges.filter { !isLocked($0.da) && !isLocked($0.a) }.map { ($0.da, $0.a) }, uniquingKeysWith: { _, b in b })
         // Le regole per mittente si cercano al volo: con migliaia di mail non si può scorrerle tutte ogni volta.
         let sorted = rules.sorted { $0.weight > $1.weight }
         let exact = Dictionary(grouping: sorted.filter { !$0.mittente.hasPrefix("@") }, by: { $0.mittente.lowercased() })
@@ -366,6 +376,7 @@ enum MailSorter {
                     // La posta nuova segue la cartella dove si è trasferita.
                     target = joined[target] ?? target
                 }
+                if isLocked(target) { target = "" }
                 // Una mail già in una tua cartella si muove solo se c'è una destinazione, e mai verso dove sta già.
                 if !cross && !target.isEmpty && m.places.union([m.box]).contains(target) { continue }
                 let key = address + "→" + target
