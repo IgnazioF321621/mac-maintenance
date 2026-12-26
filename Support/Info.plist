@@ -17,9 +17,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.0</string>
+    <string>2.1.0</string>
     <key>CFBundleVersion</key>
-    <string>47</string>
+    <string>48</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
@@ -38,6 +38,8 @@
     <string>Neatnik legge la cartella Download solo per misurare lo spazio e trovare doppioni. Non modifica nulla.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Neatnik guarda le foto per trovare scatti quasi uguali, foto sfocate, screenshot e video pesanti. Elimina solo quelle che scegli tu, dopo la tua conferma.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Neatnik chiede all'app Mail di creare le cartelle che hai approvato e di spostarci le mail che hai scelto. Non elimina e non invia nulla.</string>
     <key>NSRemovableVolumesUsageDescription</key>
     <string>Neatnik lavora sui dischi esterni solo quando li scegli tu, per trovare doppioni, riordinare e rinominare i file.</string>
 </dict>

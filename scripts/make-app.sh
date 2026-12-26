@@ -11,6 +11,13 @@ if grep -rnE 'isNetworkAccessAllowed *= *true|PHContentEditing' Sources \
   exit 1
 fi
 
+# App Mail: solo MailMover.swift le parla, e sa solo elencare, creare cartelle e spostare. Mai eliminare o inviare.
+if grep -rnE 'osascript|NSAppleScript|tell application' Sources --exclude=MailMover.swift \
+   || grep -nwE 'delete|send|outgoing message|do shell script|set source|trash mailbox' Sources/MacPulizia/MailMover.swift; then
+  echo "ERRORE: il codice potrebbe eliminare o inviare mail"
+  exit 1
+fi
+
 swift build -c release --arch arm64 --arch x86_64
 BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 

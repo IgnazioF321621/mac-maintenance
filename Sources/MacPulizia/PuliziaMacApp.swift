@@ -172,6 +172,7 @@ enum SelfTest {
         dropTest()
         autoRulesTest()
         photoTest()
+        mailTest()
         dashTest()
         diskTest()
 

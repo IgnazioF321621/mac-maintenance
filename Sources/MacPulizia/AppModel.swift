@@ -58,6 +58,7 @@ final class AppModel: ObservableObject {
     let merger = MergeModel()
     let converter = ConvertModel()
     let photos = PhotosModel()
+    let mail = MailModel()
 
     private(set) var candidates: [URL: CleanupItem] = [:]
     private let flag = CancelFlag()

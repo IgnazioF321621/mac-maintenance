@@ -1,0 +1,405 @@
+import Foundation
+import SwiftUI
+
+@MainActor
+final class MailModel: ObservableObject {
+    enum Phase: Equatable { case idle, reading, ready, moving, undoing }
+
+    /// Le scelte per ogni casella, salvate: la volta dopo la posta nuova segue le stesse regole.
+    struct Settings: Codable, Equatable {
+        var tree: MailTree = .numbered
+        var scope: MailScope = .inboxArchive
+        var keepDays = 30
+        var rules: [MailRule] = []
+        /// La prova con poche mail è riuscita: si può riordinare tutto.
+        var trialOK = false
+    }
+
+    struct Folder: Identifiable, Equatable {
+        var id: String { path }
+        let path: String
+        let isNew: Bool
+        let groups: [MailGroup]
+        var count: Int { groups.reduce(0) { $0 + $1.messages.count } }
+    }
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var activity = ""
+    @Published private(set) var done = 0
+    @Published private(set) var total = 0
+    @Published var error: String?
+    @Published var info: String?
+    @Published private(set) var needsAutomation = false
+    @Published private(set) var accounts: [MailAccount] = []
+    @Published private(set) var accountID: String?
+    @Published private(set) var settings = Settings()
+    @Published private(set) var skipped = 0
+
+    // Pronti per la vista: con migliaia di mail non vanno ricalcolati a ogni ridisegno.
+    @Published private(set) var folders: [Folder] = []
+    @Published private(set) var staying: [MailGroup] = []
+    @Published private(set) var movableCount = 0
+    @Published private(set) var senders: [MailSender] = []
+    @Published private(set) var heavy: [MailMsg] = []
+    @Published private(set) var oldUnread = 0
+    /// Cartelle che Mail non ha creato: vanno fatte a mano.
+    @Published private(set) var missingFolders: [String] = []
+    @Published private(set) var runs: [MailRun] = []
+
+    private var messages: [MailMsg] = []
+    private var boxes: [MailBox] = []
+    private var movable: [MailMsg] = []
+    private var all: [String: Settings] = [:]
+    private let flag = CancelFlag()
+    private var round = 0
+    /// Nella prova dell'interfaccia non si salva nulla.
+    private let demo: Bool
+
+    static let trialSize = 5
+
+    nonisolated static var support: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pulizia Mac", isDirectory: true)
+    }
+    nonisolated static var settingsURL: URL { support.appendingPathComponent("regole-posta.json") }
+    nonisolated static var logURL: URL { support.appendingPathComponent("registro-posta.json") }
+    nonisolated static var inventoryURL: URL { ChatHandoff.folder.appendingPathComponent(MailHandoff.inventoryName) }
+    nonisolated static var proposalURL: URL { ChatHandoff.folder.appendingPathComponent(MailHandoff.proposalName) }
+
+    init(demo: Bool = false) {
+        self.demo = demo
+        guard !demo else { return }
+        all = Self.load([String: Settings].self, Self.settingsURL) ?? [:]
+        runs = Self.load([MailRun].self, Self.logURL) ?? []
+    }
+
+    var busy: Bool { phase == .reading || phase == .moving || phase == .undoing }
+    var account: MailAccount? { accounts.first { $0.id == accountID } }
+    var existingFolders: [String] { boxes.filter { $0.account == accountID && $0.kind == .user }.map(\.path) }
+    var toMove: Int { folders.reduce(0) { $0 + $1.count } }
+    var chatPhrase: String { "Leggi \(MailHandoff.inventoryName) in PuliziaMac/organizza e scrivi la proposta di cartelle per la posta «\(account?.name ?? "")»." }
+
+    // MARK: Lettura
+
+    func start() {
+        guard !busy else { return }
+        phase = .reading
+        activity = "Chiedo a Mail quali caselle hai…"
+        error = nil; info = nil; needsAutomation = false
+        Task { [weak self] in await self?.reload() }
+    }
+
+    private func reload() async {
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<([MailAccount], MailIndex.Content), Error> in
+            Result { (try MailMover.accounts(), try MailIndex.read()) }
+        }.value
+        switch result {
+        case .failure(let e):
+            show(e)
+            phase = messages.isEmpty ? .idle : .ready
+        case .success(let (found, content)):
+            show(accounts: found, content: content)
+        }
+    }
+
+    private func show(_ e: Error) {
+        if let f = e as? MailMover.Failure { error = f.text; needsAutomation = f.denied }
+        else if let f = e as? MailIndex.Failure { error = f.text }
+        else { error = e.localizedDescription }
+    }
+
+    /// Mostra la posta letta (usato anche dalla prova dell'interfaccia con mail finte).
+    func show(accounts found: [MailAccount], content: MailIndex.Content) {
+        messages = content.messages
+        boxes = content.boxes
+        skipped = content.skipped
+        let byAccount = Dictionary(grouping: messages, by: \.account)
+        accounts = found.compactMap { a in
+            guard let list = byAccount[a.id] else { return nil }
+            var a = a
+            a.count = list.count
+            a.bytes = list.reduce(0) { $0 + $1.size }
+            return a
+        }
+        phase = .ready
+        activity = ""
+        if accounts.isEmpty { error = "Non trovo mail di iCloud o Gmail nell'app Mail." }
+        if account == nil { accountID = nil; folders = []; staying = []; senders = []; heavy = [] } else { rebuild() }
+    }
+
+    func choose(_ id: String) {
+        guard !busy else { return }
+        accountID = id
+        settings = all[id] ?? Settings()
+        missingFolders = []
+        info = nil; error = nil
+        rebuild()
+    }
+
+    func update(_ change: (inout Settings) -> Void) {
+        guard !busy, let id = accountID else { return }
+        change(&settings)
+        all[id] = settings
+        save(all, Self.settingsURL)
+        rebuild()
+    }
+
+    /// Ricalcola la proposta fuori dal filo principale; vale solo l'ultimo calcolo.
+    private func rebuild() {
+        guard let account else { return }
+        round += 1
+        let round = self.round, messages = self.messages, s = settings, existing = existingFolders
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let mine = messages.filter { $0.account == account.id }
+            let received = mine.filter { !$0.kind.isSystem && !account.addresses.contains($0.address) }
+            let movable = MailSorter.movable(messages, account: account, scope: s.scope, keepDays: s.keepDays)
+            let groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing)
+            let folders = Dictionary(grouping: groups.filter { !$0.folder.isEmpty }, by: \.folder)
+                .map { Folder(path: $0.key, isNew: !existing.contains($0.key), groups: $0.value) }
+                .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            let senders = MailSorter.senders(received)
+            let heavy = Array(received.filter { $0.size >= 5_000_000 }.sorted { $0.size > $1.size }.prefix(100))
+            let limit = Date().addingTimeInterval(-365 * 86_400)
+            let unread = received.filter { !$0.read && $0.date < limit }.count
+            await MainActor.run { [weak self] in
+                guard let self, self.round == round else { return }
+                self.movable = movable
+                self.movableCount = movable.count
+                self.folders = folders
+                self.staying = groups.filter { $0.folder.isEmpty }
+                self.senders = senders
+                self.heavy = heavy
+                self.oldUnread = unread
+            }
+        }
+    }
+
+    // MARK: Scelte
+
+    /// Tutte le mail di un mittente in una cartella ("" = restano dove sono). Vince sulle regole di Claude per lo stesso mittente.
+    func assign(_ address: String, to folder: String) {
+        let clean = folder.isEmpty ? "" : MailSorter.folder(folder)
+        guard let clean else { error = "Questo nome di cartella non va bene: al massimo due livelli, per esempio «7. PERSONALE/Viaggi»."; return }
+        error = nil
+        update { s in
+            s.rules.removeAll { $0.mittente == address }
+            s.rules.append(MailRule(mittente: address, cartella: clean))
+        }
+    }
+
+    // MARK: Claude in chat
+
+    func export() {
+        guard phase == .ready, let account else { return }
+        do {
+            try MailHandoff.write(MailHandoff.inventory(movable, account: account, tree: settings.tree, existing: existingFolders), to: ChatHandoff.folder)
+            info = "Elenco pronto. Ora copia la frase e scrivila a Claude nella chat del progetto."
+            error = nil
+        } catch { self.error = "Non riesco a scrivere l'elenco: \(error.localizedDescription)" }
+    }
+
+    func importProposal() {
+        guard phase == .ready, let id = accountID else { return }
+        guard let data = try? Data(contentsOf: Self.proposalURL) else {
+            error = "Non trovo ancora la proposta di Claude. Aspetta che ti dica che è pronta, poi riprova."
+            return
+        }
+        do {
+            let p = try MailHandoff.read(data, account: id)
+            update { s in
+                // Le regole di prima restano, tranne quelle che la proposta riscrive.
+                let new = Set(p.rules.map { $0.mittente + "|" + ($0.oggetto ?? "") })
+                s.rules.removeAll { new.contains($0.mittente + "|" + ($0.oggetto ?? "")) }
+                s.rules += p.rules
+            }
+            error = nil
+            info = "Proposta caricata: \(p.rules.count) regole." + (p.refused > 0 ? " \(p.refused) scartate perché il mittente o la cartella non vanno bene." : "")
+        } catch { show(error) }
+    }
+
+    // MARK: Riordino
+
+    func stop() { flag.cancel() }
+
+    /// `trial`: solo poche mail, per controllare insieme che tutto vada bene.
+    func move(trial: Bool) {
+        guard phase == .ready, let account, !folders.isEmpty, trial || settings.trialOK else { return }
+        var chosen: [(MailMsg, String)] = []
+        // La prova prende una mail per cartella, così si controllano più destinazioni.
+        if trial {
+            for f in folders.prefix(Self.trialSize) { if let m = f.groups.first?.messages.first { chosen.append((m, f.path)) } }
+        } else {
+            for f in folders { for g in f.groups { for m in g.messages { chosen.append((m, f.path)) } } }
+        }
+        let moves = chosen.map { m, to in
+            MailMove(id: UUID(), row: m.id, from: m.box, to: to, address: m.address, subject: m.subject, key: m.key, state: .failed)
+        }
+        let wanted = Set(moves.map(\.to))
+        let create = MailSorter.toCreate(wanted, existing: Set(existingFolders))
+        phase = .moving
+        flag.reset()
+        error = nil; info = nil; missingFolders = []
+        done = 0; total = moves.count
+        activity = create.isEmpty ? "Sposto le mail…" : "Creo le cartelle in Mail…"
+        Task { [weak self] in
+            guard let self else { return }
+            if !create.isEmpty {
+                let r = await Task.detached { Result { try MailMover.createFolders(create, account: account.id) } }.value
+                switch r {
+                case .failure(let e): self.show(e); self.phase = .ready; return
+                case .success(let missing):
+                    if !missing.isEmpty { self.missingFolders = missing; self.phase = .ready; return }
+                }
+                self.activity = "Sposto le mail…"
+            }
+            let run = MailRun(id: UUID(), date: Date(), account: account.id, accountName: account.name, moves: moves)
+            let stopped = await self.perform(run)
+            await self.check(run.id, trial: trial, stopped: stopped)
+        }
+    }
+
+    /// Sposta a piccoli gruppi. Prima di ogni gruppo il registro dice già cosa sta per succedere:
+    /// anche se il Mac si spegne a metà, si può annullare. Restituisce true se si è fermato prima della fine.
+    private func perform(_ run: MailRun) async -> Bool {
+        runs.insert(run, at: 0)
+        let account = run.account
+        let batches = Dictionary(grouping: run.moves.indices, by: { run.moves[$0].from + "→" + run.moves[$0].to }).values
+            .sorted { $0[0] < $1[0] }
+            .flatMap { l in stride(from: 0, to: l.count, by: 10).map { Array(l[$0..<min($0 + 10, l.count)]) } }
+        var troubles = 0
+        for b in batches {
+            if flag.isCancelled { return true }
+            guard set(run.id, b, Array(repeating: (.asked, nil), count: b.count)) else {
+                error = "Non riesco a scrivere il registro, quindi non sposto altro."
+                return true
+            }
+            let part = b.map { run.moves[$0] }
+            let r = await Task.detached { Result { try MailMover.move(part.map { ($0.row, $0.address) }, account: account, from: part[0].from, to: part[0].to) } }.value
+            switch r {
+            case .failure(let e):
+                // Non si sa quali siano partite: restano «chiesto» e il controllo finale le cerca.
+                show(e)
+                return true
+            case .success(let list):
+                _ = set(run.id, b, list.map { o in
+                    switch o {
+                    case .ok: return (.moved, nil)
+                    case .incerta: return (.asked, nil)
+                    case .manca: return (.failed, "Mail non la trova più in quella cartella")
+                    case .diversa: return (.failed, "Il mittente non corrisponde: non l'ho toccata")
+                    case .errore: return (.failed, "Mail ha dato un errore")
+                    }
+                })
+                troubles = list.contains(.ok) ? 0 : troubles + 1
+                done += b.count
+                // Tre gruppi di fila senza successi: qualcosa non va, meglio fermarsi.
+                if troubles >= 3 { error = "Mail non sta spostando le mail: mi sono fermato."; return true }
+            }
+        }
+        return false
+    }
+
+    private func set(_ run: UUID, _ indices: [Int], _ states: [(MailMove.State, String?)]) -> Bool {
+        guard let r = runs.firstIndex(where: { $0.id == run }) else { return false }
+        for (i, s) in zip(indices, states) { runs[r].moves[i].state = s.0; runs[r].moves[i].note = s.1 }
+        return save(runs, Self.logURL)
+    }
+
+    /// Rilegge la posta e controlla che le mail siano davvero arrivate, senza fidarsi della sola risposta di Mail.
+    private func check(_ id: UUID, trial: Bool, stopped: Bool) async {
+        activity = "Controllo che le mail siano arrivate…"
+        let problem = error
+        guard let r = runs.firstIndex(where: { $0.id == id }) else { phase = .ready; return }
+        let asked = runs[r].undoable
+        var missing = asked
+        var content: MailIndex.Content?
+        for _ in 0..<6 where !missing.isEmpty {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            content = await Task.detached { try? MailIndex.read() }.value
+            if let c = content { missing = MailUndo.find(asked, in: c.messages, account: runs[r].account).missing }
+        }
+        let lost = Set(missing.map(\.id))
+        let arrived = asked.count - lost.count
+        for i in runs[r].moves.indices where runs[r].moves[i].state == .asked && !lost.contains(runs[r].moves[i].id) { runs[r].moves[i].state = .moved }
+        save(runs, Self.logURL)
+        let failed = runs[r].moves.count - asked.count
+        if let content { show(accounts: accounts, content: content) } else { phase = .ready }
+        activity = ""
+        error = problem
+        if trial && arrived == runs[r].moves.count && arrived > 0 {
+            info = "Prova riuscita: \(arrived) mail al loro posto. Guardale in Mail e, se ti va bene, sposta le altre."
+            update { $0.trialOK = true }
+        } else {
+            info = "\(arrived) mail al loro posto"
+                + (missing.isEmpty ? "" : ", \(missing.count) che non ritrovo ancora nella cartella nuova")
+                + (failed > 0 ? ", \(failed) non spostate" : "") + (stopped ? ". Mi sono fermato prima della fine." : ".")
+        }
+    }
+
+    // MARK: Annulla
+
+    /// Riporta le mail dove stavano. Le cartelle create restano: se sono vuote si possono togliere da Mail.
+    func undo(_ run: MailRun) {
+        guard !busy, !run.undoable.isEmpty else { return }
+        phase = .undoing
+        flag.reset()
+        error = nil; info = nil
+        done = 0; total = run.undoable.count
+        activity = "Cerco le mail da riportare indietro…"
+        Task { [weak self] in
+            guard let self else { return }
+            let read = await Task.detached { Result { try MailIndex.read() } }.value
+            guard case .success(let content) = read else {
+                if case .failure(let e) = read { self.show(e) }
+                self.phase = self.messages.isEmpty ? .idle : .ready
+                return
+            }
+            let (found, missing) = MailUndo.find(run.undoable, in: content.messages, account: run.account)
+            self.total = found.count
+            self.activity = "Riporto le mail al loro posto…"
+            var back = 0
+            let groups = Dictionary(grouping: found, by: { $0.move.to + "→" + $0.move.from }).values
+            outer: for g in groups {
+                for start in stride(from: 0, to: g.count, by: 10) {
+                    if self.flag.isCancelled { break outer }
+                    let part = Array(g[start..<min(start + 10, g.count)])
+                    let r = await Task.detached { Result { try MailMover.move(part.map { ($0.msg.id, $0.move.address) }, account: run.account, from: part[0].move.to, to: part[0].move.from) } }.value
+                    guard case .success(let list) = r else {
+                        if case .failure(let e) = r { self.show(e) }
+                        break outer
+                    }
+                    if let i = self.runs.firstIndex(where: { $0.id == run.id }) {
+                        let ok = Set(zip(part, list).filter { $0.1 == .ok }.map { $0.0.move.id })
+                        for k in self.runs[i].moves.indices where ok.contains(self.runs[i].moves[k].id) { self.runs[i].moves[k].state = .restored }
+                        back += ok.count
+                        self.save(self.runs, Self.logURL)
+                    }
+                    self.done += part.count
+                }
+            }
+            self.info = "\(back) mail riportate dove stavano" + (missing.isEmpty ? "." : ". \(missing.count) non le ho trovate nella cartella in cui le avevo messe: non le ho toccate.")
+            let problem = self.error
+            self.activity = "Rileggo la posta…"
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            await self.reload()
+            if let problem { self.error = problem }
+        }
+    }
+
+    // MARK: File
+
+    nonisolated private static func load<T: Decodable>(_ t: T.Type, _ url: URL) -> T? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(t, from: $0) }
+    }
+
+    @discardableResult
+    private func save<T: Encodable>(_ value: T, _ url: URL) -> Bool {
+        guard !demo else { return true }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(value).write(to: url, options: [.atomic])
+            // Contiene mittenti e oggetti: leggibile solo da te.
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            return true
+        } catch { return false }
+    }
+}
