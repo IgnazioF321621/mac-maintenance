@@ -81,6 +81,17 @@ extension SelfTest {
                      MailRule(mittente: "amico@example.com", cartella: "7. PERSONALE/Amici")]
         guard target(1, rules) == "4. FINANZA E FISCO/Banche", target(6, rules) == "Casa", target(5, rules) == "7. PERSONALE/Amici" else { fail("regole") }
         guard target(6, [MailRule(mittente: "@enel.it", cartella: "4. FINANZA E FISCO/Banche")]) == nil else { fail("mail già al suo posto") }
+        // Le cartelle che ci sono già: si riusano ovunque stiano, e ciò che è già archiviato non si muove da solo.
+        guard target(6, []) == "", target(1, [], .mine) == "" else { fail("mail già archiviata") }
+        func with(_ e: [String], _ h: [String: String], _ t: MailTree) -> [Int64: String] {
+            var out: [Int64: String] = [:]
+            for g in MailSorter.plan(list, rules: [], tree: t, existing: e, habits: h) { for m in g.messages { out[m.id] = g.folder } }
+            return out
+        }
+        guard with(["Casa/utenze"], [:], .numbered)[1] == "Casa/utenze", with(["Casa/utenze"], [:], .mine)[1] == "Casa/utenze",
+              with(["A/Utenze", "B/Utenze"], [:], .mine)[1] == "", with(["Casa/utenze"], [:], .mine)[3] == "" else { fail("cartelle esistenti") }
+        let habits = MailSorter.habits(c.messages.filter { $0.account == "AAA" })
+        guard habits == ["info@enel.it": "4. FINANZA E FISCO/Banche"], with(existing, habits, .mine)[1] == "4. FINANZA E FISCO/Banche" else { fail("abitudini \(habits)") }
         guard !MailRule(mittente: "@enel.it", cartella: "x").matches(address: "info@finto-enel.it", subject: "") else { fail("dominio simile") }
         for bad in ["", "INBOX", "Cestino", "[Gmail]/X", "a/b/c", "../x", "Sent Messages"] {
             if MailSorter.folder(bad) != nil { fail("cartella accettata: «\(bad)»") }

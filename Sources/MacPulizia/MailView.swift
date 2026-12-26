@@ -145,7 +145,7 @@ struct MailView: View {
     private var settingsStep: some View {
         StepCard(n: 2, title: "Decidi come riordinare", done: true) {
             Picker("Cartelle", selection: setting(\.tree)) { ForEach(MailTree.allCases) { Text($0.rawValue).tag($0) } }
-                .pickerStyle(.segmented).frame(maxWidth: 380)
+                .pickerStyle(.segmented).frame(maxWidth: 460)
             note(mail.settings.tree.note)
             Picker("Quali mail", selection: setting(\.scope)) { ForEach(MailScope.allCases) { Text($0.rawValue).tag($0) } }
                 .frame(maxWidth: 420)
@@ -156,6 +156,7 @@ struct MailView: View {
                 Text("solo le mail senza una cartella").tag(0)
             }
             .frame(maxWidth: 420)
+            note("Le mail che hai già messo in una tua cartella si spostano solo se scegli «\(MailScope.all.rawValue)» e dai tu, o la proposta di Claude, una cartella al mittente.")
             note("Restano sempre al loro posto le mail contrassegnate con la bandierina, quelle scritte da te, le bozze, l'indesiderata e il cestino.")
         }
         .disabled(mail.busy)
@@ -233,6 +234,11 @@ struct MailView: View {
         .buttonStyle(.plain)
     }
 
+    /// Le tue cartelle e quelle della proposta.
+    private var choices: [String] {
+        Set(mail.existingFolders + mail.folders.map(\.path)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     private func groupRow(_ g: MailGroup) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -244,7 +250,7 @@ struct MailView: View {
             Text("\(g.messages.count)").monospacedDigit().foregroundStyle(.secondary)
             Menu("Cambia cartella") {
                 if !g.folder.isEmpty { Button("Lascia dov'è") { mail.assign(g.address, to: "") } }
-                ForEach(mail.folders.map(\.path).filter { $0 != g.folder }, id: \.self) { p in Button(p) { mail.assign(g.address, to: p) } }
+                ForEach(choices.filter { $0 != g.folder }, id: \.self) { p in Button(p) { mail.assign(g.address, to: p) } }
                 Divider()
                 Button("Altra cartella…") { newName = ""; naming = g }
             }

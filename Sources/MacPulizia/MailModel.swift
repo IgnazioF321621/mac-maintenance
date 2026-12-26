@@ -130,6 +130,8 @@ final class MailModel: ObservableObject {
         guard !busy else { return }
         accountID = id
         settings = all[id] ?? Settings()
+        // Chi ha già le sue cartelle parte da quelle.
+        if all[id] == nil && !existingFolders.isEmpty { settings.tree = .mine }
         missingFolders = []
         info = nil; error = nil
         rebuild()
@@ -152,7 +154,7 @@ final class MailModel: ObservableObject {
             let mine = messages.filter { $0.account == account.id }
             let received = mine.filter { !$0.kind.isSystem && !account.addresses.contains($0.address) }
             let movable = MailSorter.movable(messages, account: account, scope: s.scope, keepDays: s.keepDays)
-            let groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing)
+            let groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: MailSorter.habits(mine))
             let folders = Dictionary(grouping: groups.filter { !$0.folder.isEmpty }, by: \.folder)
                 .map { Folder(path: $0.key, isNew: !existing.contains($0.key), groups: $0.value) }
                 .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
@@ -191,7 +193,8 @@ final class MailModel: ObservableObject {
     func export() {
         guard phase == .ready, let account else { return }
         do {
-            try MailHandoff.write(MailHandoff.inventory(movable, account: account, tree: settings.tree, existing: existingFolders), to: ChatHandoff.folder)
+            try MailHandoff.write(MailHandoff.inventory(movable, account: account, tree: settings.tree, existing: existingFolders,
+                                                        habits: MailSorter.habits(messages.filter { $0.account == account.id })), to: ChatHandoff.folder)
             info = "Elenco pronto. Ora copia la frase e scrivila a Claude nella chat del progetto."
             error = nil
         } catch { self.error = "Non riesco a scrivere l'elenco: \(error.localizedDescription)" }

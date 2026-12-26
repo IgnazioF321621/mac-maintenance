@@ -84,10 +84,11 @@ struct MailAccount: Identifiable, Equatable {
 
 /// Quale albero di cartelle proporre.
 enum MailTree: String, CaseIterable, Codable, Identifiable {
-    case numbered = "Come Documenti", simple = "Semplice"
+    case mine = "Le mie cartelle", numbered = "Come Documenti", simple = "Semplice"
     var id: String { rawValue }
     var note: String {
         switch self {
+        case .mine: return "Solo le cartelle che hai già in questa casella: Neatnik non ne propone di nuove."
         case .numbered: return "Le stesse cartelle numerate di Documenti (3. BUSINESS, 4. FINANZA E FISCO, 7. PERSONALE…)."
         case .simple: return "Poche cartelle con nomi chiari, adatte alla posta dei genitori."
         }
@@ -224,14 +225,43 @@ enum MailSorter {
     }
 
     /// Una cartella per il mittente, guardando indirizzo, nome e oggetti. Vuota = non lo so: la mail resta dov'è.
-    static func localFolder(address: String, name: String, subjects: [String], bulk: Bool, tree: MailTree) -> String {
+    static func localFolder(address: String, name: String, subjects: [String], bulk: Bool, tree: MailTree, existing: [String] = []) -> String {
+        // Prima una cartella che c'è già con lo stesso nome («Banche» anche se sta altrove), poi una nuova.
+        func ideal(_ t: MailTree) -> String { topicFolder(address: address, name: name, subjects: subjects, bulk: bulk, tree: t) }
+        for t in [MailTree.numbered, .simple] {
+            if let e = sameName(ideal(t), in: existing) { return e }
+        }
+        return tree == .mine ? "" : ideal(tree)
+    }
+
+    /// L'unica cartella esistente con lo stesso ultimo nome. Se ce n'è più d'una non si indovina.
+    private static func sameName(_ path: String, in existing: [String]) -> String? {
+        guard let leaf = path.split(separator: "/").last else { return nil }
+        let hits = existing.filter { e in
+            guard let l = e.split(separator: "/").last else { return false }
+            return String(l).compare(String(leaf), options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        }
+        return hits.count == 1 ? hits[0] : nil
+    }
+
+    /// Dove tieni già le mail di ogni mittente: se almeno due su tre stanno in una tua cartella, quella è la sua.
+    static func habits(_ messages: [MailMsg]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user }, by: \.address) where !address.isEmpty {
+            let folders = Dictionary(grouping: list, by: \.box).mapValues(\.count)
+            if let top = folders.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), top.value * 3 >= list.count * 2 { out[address] = top.key }
+        }
+        return out
+    }
+
+    private static func topicFolder(address: String, name: String, subjects: [String], bulk: Bool, tree: MailTree) -> String {
         let who = (address + " " + name).lowercased()
         let what = subjects.prefix(8).joined(separator: " · ").lowercased()
         var topic = words.first { $0.1.contains { has(who, $0) } }?.0
         // Le parole dell'oggetto contano solo se non è una newsletter («paga con PayPal» nelle offerte).
         if topic == nil && !bulk { topic = words.first { $0.1.contains { has(what, $0) } }?.0 }
         if bulk && (topic == nil || topic == .shop || topic == .travel) { topic = .news }
-        guard let topic else { return "" }
+        guard let topic, tree != .mine else { return "" }
         switch (topic, tree) {
         case (.bank, .numbered): return "4. FINANZA E FISCO/Banche"
         case (.tax, .numbered): return "4. FINANZA E FISCO/Tasse"
@@ -253,6 +283,7 @@ enum MailSorter {
         case (.social, .simple), (.news, .simple): return "Newsletter"
         case (.tech, .simple): return "Account e password"
         case (.work, .simple): return "Lavoro"
+        case (_, .mine): return ""
         }
     }
 
@@ -288,8 +319,8 @@ enum MailSorter {
         }
     }
 
-    /// Assegna ogni mail a una cartella: prima le regole (tue e di Claude), poi la proposta dell'app.
-    static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String]) -> [MailGroup] {
+    /// Assegna ogni mail a una cartella: prima le regole (tue e di Claude), poi dove tieni già quel mittente, poi la proposta dell'app.
+    static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:]) -> [MailGroup] {
         // Le regole per mittente si cercano al volo: con migliaia di mail non si può scorrerle tutte ogni volta.
         let sorted = rules.sorted { $0.weight > $1.weight }
         let exact = Dictionary(grouping: sorted.filter { !$0.mittente.hasPrefix("@") }, by: { $0.mittente.lowercased() })
@@ -302,9 +333,11 @@ enum MailSorter {
             let name = list.max { $0.date < $1.date }?.name ?? ""
             let recent = list.sorted { $0.date > $1.date }.map(\.subject)
             let bulk = list.filter(\.bulk).count * 2 > list.count
-            let fallback = localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree)
+            let fallback = habits[address] ?? localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree, existing: existing)
             for m in list {
-                let raw = candidates.first { $0.matches(address: address, subject: m.subject) }?.cartella ?? fallback
+                let raw = candidates.first { $0.matches(address: address, subject: m.subject) }?.cartella
+                    // Quello che hai già archiviato tu si sposta solo con una regola tua o di Claude, mai per idea dell'app.
+                    ?? (m.kind == .user ? "" : fallback)
                 var target = ""
                 if let clean = folder(raw) {
                     target = reused[clean] ?? reuse(clean, existing: existing)
