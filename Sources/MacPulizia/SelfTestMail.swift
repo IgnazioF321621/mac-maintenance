@@ -39,6 +39,13 @@ extension SelfTest {
           (1,'',1,\(old),1,1,1,0,1,0),(1,'',1,\(old),7,1,1,0,0,0),(4,'',1,\(old + 9),5,30,1,0,0,0);
         INSERT INTO labels VALUES (7,4),(8,6);
         """)
+        // Ogni causa ha il suo messaggio: solo il permesso negato propone i rimedi sui permessi.
+        func why(_ code: Int32) -> MailIndex.Failure { MailIndex.failure(opening: NSError(domain: NSPOSIXErrorDomain, code: Int(code))) }
+        let hidden = NSError(domain: NSCocoaErrorDomain, code: 257, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: 1)])
+        guard why(EPERM).denied, why(EACCES).denied, !why(ENOENT).denied, !why(EIO).denied, why(EIO).text != why(ENOENT).text,
+              MailIndex.failure(opening: hidden).denied, MailIndex.failure(opening: hidden).text.contains("257/1") else { fail("causa dell'errore") }
+        do { _ = try MailIndex.indexURL(in: dir.appendingPathComponent("manca")); fail("cartella inesistente accettata") }
+        catch let f as MailIndex.Failure { if f.denied { fail("cartella inesistente scambiata per permesso") } } catch { fail("\(error)") }
         guard let found = try? MailIndex.indexURL(in: dir), found.path == index.path else { fail("indice più recente") }
         let before = try? Data(contentsOf: index)
         let c: MailIndex.Content

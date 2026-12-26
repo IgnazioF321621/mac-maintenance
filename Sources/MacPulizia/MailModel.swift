@@ -40,6 +40,8 @@ final class MailModel: ObservableObject {
     @Published var error: String?
     @Published var info: String?
     @Published private(set) var needsAutomation = false
+    /// macOS nega la lettura della cartella di Mail.
+    @Published private(set) var needsDisk = false
     @Published private(set) var accounts: [MailAccount] = []
     @Published private(set) var accountID: String?
     @Published private(set) var settings = Settings()
@@ -108,8 +110,12 @@ final class MailModel: ObservableObject {
         guard !busy else { return }
         phase = .reading
         activity = "Chiedo a Mail quali caselle hai…"
-        error = nil; info = nil; needsAutomation = false
+        error = nil; info = nil; needsAutomation = false; needsDisk = false
         Task { [weak self] in await self?.reload() }
+    }
+
+    func wrongFolder(_ name: String) {
+        error = "Hai scelto «\(name)». Serve la cartella «Mail» che si apre da sola nella finestra."
     }
 
     private func reload() async {
@@ -126,8 +132,9 @@ final class MailModel: ObservableObject {
     }
 
     private func show(_ e: Error) {
+        needsAutomation = false; needsDisk = false
         if let f = e as? MailMover.Failure { error = f.text; needsAutomation = f.denied }
-        else if let f = e as? MailIndex.Failure { error = f.text }
+        else if let f = e as? MailIndex.Failure { error = f.text; needsDisk = f.denied }
         else { error = e.localizedDescription }
     }
 

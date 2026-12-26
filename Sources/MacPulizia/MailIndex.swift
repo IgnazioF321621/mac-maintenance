@@ -4,7 +4,12 @@ import SQLite3
 /// Legge l'elenco delle mail dall'indice di Mail, SEMPRE da una copia temporanea: i file di Mail non si toccano mai.
 /// Apple non documenta questo indice, quindi le colonne si controllano prima di usarle.
 enum MailIndex {
-    struct Failure: Error, Equatable { let text: String; init(_ t: String) { text = t } }
+    struct Failure: Error, Equatable {
+        let text: String
+        /// Vero solo se è macOS a negare la lettura: l'app propone allora i rimedi sui permessi.
+        let denied: Bool
+        init(_ t: String, denied: Bool = false) { text = t; self.denied = denied }
+    }
 
     struct Content {
         var messages: [MailMsg] = []
@@ -20,15 +25,36 @@ enum MailIndex {
     /// La cartella V10, V11… più recente che contiene l'indice.
     static func indexURL(in folder: URL = mailFolder) throws -> URL {
         let names: [String]
-        do { names = try FileManager.default.contentsOfDirectory(atPath: folder.path) } catch {
-            throw Failure("Non riesco ad aprire la posta. Serve l'«Accesso completo al disco» per Neatnik: lo trovi in «Sicurezza e permessi».")
-        }
+        do { names = try FileManager.default.contentsOfDirectory(atPath: folder.path) } catch { throw failure(opening: error) }
         let versions = names.compactMap { n -> Int? in n.hasPrefix("V") ? Int(n.dropFirst()) : nil }.sorted(by: >)
         for v in versions {
             let u = folder.appendingPathComponent("V\(v)/MailData/Envelope Index")
             if FileManager.default.fileExists(atPath: u.path) { return u }
         }
-        throw Failure("Non trovo la posta dell'app Mail su questo Mac.")
+        // «fileExists» risponde no anche quando la lettura è negata: si chiede il motivo vero.
+        if let v = versions.first {
+            do { _ = try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("V\(v)/MailData").path) } catch {
+                throw failure(opening: error)
+            }
+            throw Failure("Ho aperto la cartella di Mail (V\(v)), ma dentro non c'è l'indice della posta che conosco.")
+        }
+        throw Failure("Ho aperto la cartella di Mail, ma non contiene posta. Apri l'app Mail, aspetta che scarichi le mail e riprova.")
+    }
+
+    /// Dice perché la posta non si apre: permesso negato, cartella che non c'è o altro errore, con il codice di macOS.
+    static func failure(opening error: Error) -> Failure {
+        let e = error as NSError
+        let posix = e.domain == NSPOSIXErrorDomain ? e : e.userInfo[NSUnderlyingErrorKey] as? NSError
+        let code = "codice \(e.code)" + (posix.map { $0 === e ? "" : "/\($0.code)" } ?? "")
+        let cocoa = e.domain == NSCocoaErrorDomain ? e.code : 0
+        let unix = posix.map { Int32($0.code) } ?? 0
+        if cocoa == CocoaError.fileReadNoPermission.rawValue || unix == EPERM || unix == EACCES {
+            return Failure("macOS non permette a Neatnik di leggere la cartella della posta (\(code)).", denied: true)
+        }
+        if cocoa == CocoaError.fileReadNoSuchFile.rawValue || cocoa == CocoaError.fileNoSuchFile.rawValue || unix == ENOENT {
+            return Failure("Su questo Mac non trovo la cartella dell'app Mail (\(code)). Il permesso non c'entra.")
+        }
+        return Failure("Non riesco ad aprire la cartella della posta (\(code)): \(e.localizedDescription)")
     }
 
     static func read(from url: URL? = nil) throws -> Content {
@@ -47,7 +73,11 @@ enum MailIndex {
                 let wal = URL(fileURLWithPath: source.path + "-wal")
                 if fm.fileExists(atPath: wal.path) { try fm.copyItem(at: wal, to: URL(fileURLWithPath: copy.path + "-wal")) }
                 return try load(copy)
-            } catch let f as Failure { last = f } catch { last = Failure("Non riesco a copiare l'indice di Mail: \(error.localizedDescription)") }
+            } catch let f as Failure { last = f } catch {
+                let f = failure(opening: error)
+                if f.denied { throw f }
+                last = Failure("Non riesco a copiare l'indice di Mail: \(error.localizedDescription)")
+            }
         }
         throw last
     }

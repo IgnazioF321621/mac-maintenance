@@ -98,7 +98,41 @@ struct MailView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+            if mail.needsDisk { diskHelp }
         }
+    }
+
+    /// Cosa fare quando macOS nega la lettura della posta.
+    private var diskHelp: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Safety.hasFullDiskAccess()
+                 ? "L'«Accesso completo al disco» risulta attivo, ma la cartella della posta resta chiusa. Premi «Scegli la cartella Mail» e conferma."
+                 : "Per Neatnik l'«Accesso completo al disco» in questo momento non è attivo, anche se nell'elenco lo vedi acceso. In quel caso togli Neatnik dall'elenco con «−», rimettilo con «+» dalla cartella Applicazioni, poi chiudi e riapri Neatnik.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Se macOS ti fa scegliere solo alcune cartelle, scegli quella di Mail.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Apri Impostazioni") { NSWorkspace.shared.open(Safety.fullDiskAccessSettingsURL) }
+                    .buttonStyle(.borderedProminent)
+                Button("Scegli la cartella Mail") { pickMailFolder() }
+            }
+            Text("macOS \(ProcessInfo.processInfo.operatingSystemVersionString)").font(.caption).foregroundStyle(.secondary)
+        }
+        .font(.callout)
+    }
+
+    /// La finestra di scelta di macOS vale come consenso per la cartella scelta. Neatnik poi la legge soltanto.
+    private func pickMailFolder() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.allowsMultipleSelection = false
+        p.directoryURL = MailIndex.mailFolder
+        p.message = "Conferma la cartella «Mail», senza aprire quelle che contiene."
+        p.prompt = "Usa questa cartella"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        if u.standardizedFileURL.path == MailIndex.mailFolder.standardizedFileURL.path { mail.start() } else { mail.wrongFolder(u.lastPathComponent) }
     }
 
     private var progressBox: some View {
