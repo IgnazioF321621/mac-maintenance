@@ -25,7 +25,7 @@ struct MailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 InfoBox(icon: "lock.shield",
-                        text: "Neatnik legge solo mittenti, oggetti, date e pesi, sempre sul Mac. Non apre il testo delle mail, non elimina e non invia nulla. A spostare le mail è l'app Mail, solo dopo la tua conferma, e da qui puoi annullare. Le cartelle nuove compaiono anche su iPhone e iPad.",
+                        text: "Neatnik legge solo mittenti, oggetti, date e pesi, sempre sul Mac. Non apre il testo delle mail, non elimina e non invia nulla. A spostare le mail è l'app Mail, solo dopo la tua conferma o se attivi lo smistamento automatico, e da qui puoi annullare. Le cartelle nuove compaiono anche su iPhone e iPad.",
                         tint: .green)
                 if let e = mail.error { errorBox(e) }
                 if let i = mail.info { InfoBox(icon: "checkmark.circle.fill", text: i, tint: .green) }
@@ -146,6 +146,16 @@ struct MailView: View {
 
     private var settingsStep: some View {
         StepCard(n: 2, title: "Decidi come riordinare", done: true) {
+            Picker("Le mail vanno nelle cartelle di", selection: setting(\.into)) {
+                Text("\(mail.account?.name ?? "") (questa casella)").tag(String?.none)
+                ForEach(mail.accounts.filter { $0.id != mail.accountID }) { Text($0.name).tag(String?.some($0.id)) }
+            }
+            .frame(maxWidth: 460)
+            if mail.crossing {
+                note("Le mail passano da «\(mail.account?.name ?? "")» a «\(mail.target?.name ?? "")» e occupano spazio lì. Con Gmail può restarne una copia in «Tutti i messaggi».")
+                Toggle("Sposta solo i mittenti che scelgo io", isOn: setting(\.onlyRules))
+                if !mail.settings.onlyRules { Toggle("Le mail che non riconosci vanno in «\(MailSorter.tray)»", isOn: setting(\.restToTray)) }
+            }
             Picker("Cartelle", selection: setting(\.tree)) { ForEach(MailTree.allCases) { Text($0.rawValue).tag($0) } }
                 .pickerStyle(.segmented).frame(maxWidth: 460)
             note(mail.settings.tree.note)
@@ -159,7 +169,7 @@ struct MailView: View {
             }
             .frame(maxWidth: 420)
             note("Le mail che hai già messo in una tua cartella si spostano solo se scegli «\(MailScope.all.rawValue)» e dai tu, o la proposta di Claude, una cartella al mittente.")
-            if !mail.existingFolders.isEmpty { mergeBox }
+            if !mail.existingFolders.isEmpty && !mail.crossing { mergeBox }
             note("Restano sempre al loro posto le mail contrassegnate con la bandierina, quelle scritte da te, le bozze, l'indesiderata e il cestino.")
         }
         .disabled(mail.busy)
@@ -207,7 +217,7 @@ struct MailView: View {
             Text("\(mail.toMove) mail in \(mail.folders.count) cartelle. \(mail.movableCount - mail.toMove) restano dove sono.").monospacedDigit()
             if !mail.missingFolders.isEmpty {
                 InfoBox(icon: "folder.badge.plus",
-                        text: "Mail non mi ha lasciato creare queste cartelle: \(mail.missingFolders.map { "«\($0)»" }.joined(separator: ", ")). Creale tu in Mail con Casella > Nuova casella, dentro «\(mail.account?.name ?? "")», poi premi «Rileggi la posta».",
+                        text: "Mail non mi ha lasciato creare queste cartelle: \(mail.missingFolders.map { "«\($0)»" }.joined(separator: ", ")). Creale tu in Mail con Casella > Nuova casella, dentro «\(mail.target?.name ?? "")», poi premi «Rileggi la posta».",
                         tint: .orange)
             }
             HStack {
@@ -221,6 +231,13 @@ struct MailView: View {
             .disabled(mail.phase != .ready || mail.toMove == 0)
             if !mail.settings.trialOK {
                 note("Sposto al massimo \(MailModel.trialSize) mail, poi controllo che siano arrivate. Se va tutto bene si sblocca «Sposta tutte».")
+            } else {
+                Divider()
+                Toggle("Smista da sola la posta nuova di «\(mail.account?.name ?? "")»", isOn: setting(\.auto)).disabled(mail.busy)
+                Toggle("Apri Neatnik quando accendo il Mac", isOn: Binding(get: { mail.opensAtLogin }, set: { mail.setOpensAtLogin($0) }))
+                note("Ogni 15 minuti, mentre Neatnik e Mail sono aperti, con le scelte del passo 2. A Mac spento la posta aspetta e viene smistata alla riaccensione. "
+                     + (mail.crossing ? "Usa solo cartelle che ci sono già." : "Sposta solo le mail che hai già letto, in cartelle che ci sono già."))
+                if let d = mail.lastAuto { note("Ultimo passaggio: \(d.formatted(date: .omitted, time: .shortened)).") }
             }
         }
     }
@@ -235,6 +252,7 @@ struct MailView: View {
             if open.contains(f.path) { ForEach(f.groups) { groupRow($0) } }
             RowDivider()
         }
+        if mail.settings.onlyRules && !mail.staying.isEmpty { note("Apri «Restano dove sono» e premi «È mia» accanto ai mittenti che riguardano te. Tutti gli altri non si toccano.") }
         if !mail.staying.isEmpty {
             // Le barre non possono stare nel nome di una cartella: questo codice non si confonde con nessuna.
             folderRow(title: "Restano dove sono", icon: "tray", count: mail.staying.reduce(0) { $0 + $1.messages.count }, badge: nil, id: "//")
@@ -276,6 +294,9 @@ struct MailView: View {
             .help(g.messages.prefix(8).map(\.subject).joined(separator: "\n"))
             Spacer()
             Text("\(g.messages.count)").monospacedDigit().foregroundStyle(.secondary)
+            if g.folder.isEmpty && mail.settings.onlyRules {
+                Button("È mia") { mail.claim(g) }.disabled(mail.busy)
+            }
             Menu("Cambia cartella") {
                 if !g.folder.isEmpty { Button("Lascia dov'è") { mail.assign(g.address, to: "") } }
                 ForEach(choices.filter { $0 != g.folder }, id: \.self) { p in Button(p) { mail.assign(g.address, to: p) } }
@@ -330,10 +351,10 @@ struct MailView: View {
 
     @ViewBuilder private var history: some View {
         ListSectionHeader(title: "Riordini fatti")
-        ForEach(mail.runs) { r in
+        ForEach(mail.runs.prefix(30)) { r in
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(r.accountName) · \(r.date.formatted(date: .abbreviated, time: .shortened))")
+                    Text("\(r.accountName)\(r.auto == true ? " (automatico)" : "") · \(r.date.formatted(date: .abbreviated, time: .shortened))")
                     Text("\(r.movedCount) mail spostate").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()

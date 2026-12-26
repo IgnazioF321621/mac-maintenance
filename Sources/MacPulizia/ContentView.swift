@@ -241,7 +241,10 @@ struct ContentView: View {
             .sheet(isPresented: $model.showReview) {
                 ReviewSheet().environmentObject(model)
             }
-            .onAppear { model.openSaved() }
+            .onAppear {
+                model.openSaved()
+                if DashStore.live { model.mail.startAuto() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshDisk() }
             .navigationTitle((selection ?? .overview).rawValue)
             .toolbar {
@@ -296,7 +299,7 @@ struct SafetyBanner: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "checkmark.shield")
-            Text(mail ? "Nulla viene spostato senza la tua conferma. I riordini della posta si annullano in fondo a questa sezione."
+            Text(mail ? "Nulla viene spostato finché non lo decidi tu. I riordini della posta si annullano in fondo a questa sezione."
                  : photos ? "Nulla viene toccato senza la tua conferma. Le foto eliminate restano circa 30 giorni in «Eliminati di recente» dell'app Foto."
                  : "Nulla viene toccato senza la tua conferma. Ciò che scegli va nel Cestino e si può ripristinare da «Cronologia e ripristino».")
                 .font(.callout)

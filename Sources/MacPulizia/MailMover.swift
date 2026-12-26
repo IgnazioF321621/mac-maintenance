@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 /// L'unico punto dell'app che parla con Mail (2.1). Sa fare solo tre cose: elencare le caselle, creare cartelle
 /// e spostare una mail alla volta. Non elimina, non invia e non scrive nei file di Mail:
@@ -87,15 +88,15 @@ enum MailMover {
     end run
     """
 
-    /// Argomenti: account, da, a, poi coppie numero della mail + indirizzo del mittente atteso.
+    /// Argomenti: account di partenza, account di arrivo, da, a, poi coppie numero della mail + indirizzo del mittente atteso.
     /// Ogni mail si cerca per numero e si sposta da sola: spostandole a gruppi, Mail può prenderne una sbagliata.
     private static let moveScript = finder + """
     on run argv
         set idAccount to item 1 of argv
-        set origine to my trovaCasella(idAccount, item 2 of argv)
-        set destinazione to my trovaCasella(idAccount, item 3 of argv)
+        set origine to my trovaCasella(idAccount, item 3 of argv)
+        set destinazione to my trovaCasella(item 2 of argv, item 4 of argv)
         set righe to ""
-        repeat with i from 4 to (count of argv) by 2
+        repeat with i from 5 to (count of argv) by 2
             set numero to (item i of argv) as integer
             set atteso to item (i + 1) of argv
             set esito to "errore"
@@ -179,10 +180,12 @@ enum MailMover {
         return paths.enumerated().filter { !res.indices.contains($0.offset) || res[$0.offset] != "ok" }.map(\.element)
     }
 
+    static func isMailOpen() -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.mail").isEmpty }
+
     enum Outcome: String { case ok, manca, diversa, errore, incerta }
 
-    static func move(_ mails: [(row: Int64, address: String)], account: String, from: String, to: String) throws -> [Outcome] {
-        let res = try run(moveScript, [account, from, to] + mails.flatMap { ["\($0.row)", $0.address] }, limit: 60 + Double(mails.count) * 65)
+    static func move(_ mails: [(row: Int64, address: String)], account: String, into: String, from: String, to: String) throws -> [Outcome] {
+        let res = try run(moveScript, [account, into, from, to] + mails.flatMap { ["\($0.row)", $0.address] }, limit: 60 + Double(mails.count) * 65)
         return mails.indices.map { res.indices.contains($0) ? (Outcome(rawValue: res[$0]) ?? .incerta) : .incerta }
     }
 }

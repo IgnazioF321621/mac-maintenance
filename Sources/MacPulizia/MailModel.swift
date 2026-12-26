@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import ServiceManagement
 
 @MainActor
 final class MailModel: ObservableObject {
@@ -12,6 +13,14 @@ final class MailModel: ObservableObject {
         var keepDays = 30
         var rules: [MailRule] = []
         var merges: [MailMerge] = []
+        /// La casella in cui portare le mail; nil = restano in questa.
+        var into: String? = nil
+        /// Si muove solo ciò che ha una regola: per le caselle dei genitori, dove si scelgono i mittenti propri.
+        var onlyRules = false
+        /// Ciò che non si riconosce va in «1. INBOX» della casella di destinazione, invece di restare.
+        var restToTray = false
+        /// La posta nuova si smista da sola mentre Neatnik e Mail sono aperti.
+        var auto = false
         /// La prova con poche mail è riuscita: si può riordinare tutto.
         var trialOK = false
     }
@@ -75,7 +84,21 @@ final class MailModel: ObservableObject {
 
     var busy: Bool { phase == .reading || phase == .moving || phase == .undoing }
     var account: MailAccount? { accounts.first { $0.id == accountID } }
-    var existingFolders: [String] { boxes.filter { $0.account == accountID && $0.kind == .user }.map(\.path) }
+    /// La casella in cui finiscono le mail di quella scelta.
+    var target: MailAccount? { settings.into.flatMap { id in accounts.first { $0.id == id } } ?? account }
+    var crossing: Bool { target?.id != account?.id }
+    var existingFolders: [String] { Self.folders(of: target?.id, in: boxes) }
+    nonisolated private static func folders(of account: String?, in boxes: [MailBox]) -> [String] {
+        boxes.filter { $0.account == account && $0.kind == .user }.map(\.path)
+    }
+    /// La casella con più cartelle tue: è il «posto unico» proposto per le altre.
+    private var hub: String? {
+        let count = Dictionary(grouping: boxes.filter { $0.kind == .user }, by: \.account).mapValues(\.count)
+        return accounts.filter { !Self.isParent($0.name) }.max { (count[$0.id] ?? 0) < (count[$1.id] ?? 0) }.flatMap { (count[$0.id] ?? 0) > 0 ? $0.id : nil }
+    }
+    nonisolated static func isParent(_ name: String) -> Bool {
+        ["mamma", "papà", "papa", "genitori"].contains { name.lowercased().precomposedStringWithCanonicalMapping.contains($0) }
+    }
     var toMove: Int { folders.reduce(0) { $0 + $1.count } }
     var chatPhrase: String { "Leggi \(MailHandoff.inventoryName) in PuliziaMac/organizza e scrivi la proposta di cartelle per la posta «\(account?.name ?? "")»." }
 
@@ -133,12 +156,21 @@ final class MailModel: ObservableObject {
         settings = all[id] ?? Settings()
         // Chi ha già le sue cartelle parte da quelle.
         if all[id] == nil {
-            let name = account?.name.lowercased() ?? ""
-            if !existingFolders.isEmpty {
+            let own = Self.folders(of: id, in: boxes)
+            if Self.isParent(account?.name ?? "") {
+                settings.into = hub
+                settings.onlyRules = true
+                settings.tree = .numbered
+                settings.keepDays = 0
+            } else if let hub, hub != id {
+                settings.into = hub
+                settings.restToTray = true
+                settings.keepDays = 0
+            } else if !own.isEmpty {
                 // Cartelle già numerate come in Documenti («7. PERSONALE»): si completa quell'albero.
-                let numbered = existingFolders.contains { $0.range(of: #"^\d+\. "#, options: .regularExpression) != nil }
+                let numbered = own.contains { $0.range(of: #"^\d+\. "#, options: .regularExpression) != nil }
                 settings.tree = numbered ? .numbered : .mine
-            } else if ["mamma", "papà", "papa", "genitori"].contains(where: { name.contains($0) }) { settings.tree = .simple }
+            }
         }
         missingFolders = []
         info = nil; error = nil
@@ -153,16 +185,27 @@ final class MailModel: ObservableObject {
         rebuild()
     }
 
+    /// Cosa si può muovere e dove andrebbe. Vale per la proposta a schermo e per lo smistamento automatico.
+    nonisolated private static func propose(_ messages: [MailMsg], account: MailAccount, to: String, settings s: Settings, existing: [String]) -> ([MailMsg], [MailGroup]) {
+        let cross = to != account.id
+        let there = messages.filter { $0.account == to }
+        let merges = cross ? [] : s.merges
+        let movable = MailSorter.movable(messages, account: account, scope: s.scope, keepDays: s.keepDays, merges: merges,
+                                         already: cross ? Set(there.map(\.key)) : [])
+        let groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: MailSorter.habits(there), merges: merges,
+                                     cross: cross, ideas: !s.onlyRules, rest: cross && s.restToTray ? MailSorter.tray : "")
+        return (movable, groups)
+    }
+
     /// Ricalcola la proposta fuori dal filo principale; vale solo l'ultimo calcolo.
     private func rebuild() {
         guard let account else { return }
         round += 1
-        let round = self.round, messages = self.messages, s = settings, existing = existingFolders
+        let round = self.round, messages = self.messages, s = settings, existing = existingFolders, to = target?.id ?? account.id
         Task.detached(priority: .userInitiated) { [weak self] in
             let mine = messages.filter { $0.account == account.id }
             let received = mine.filter { !$0.kind.isSystem && !account.addresses.contains($0.address) }
-            let movable = MailSorter.movable(messages, account: account, scope: s.scope, keepDays: s.keepDays, merges: s.merges)
-            let groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: MailSorter.habits(mine), merges: s.merges)
+            let (movable, groups) = Self.propose(messages, account: account, to: to, settings: s, existing: existing)
             let folders = Dictionary(grouping: groups.filter { !$0.folder.isEmpty }, by: \.folder)
                 .map { Folder(path: $0.key, isNew: !existing.contains($0.key), groups: $0.value) }
                 .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
@@ -196,6 +239,14 @@ final class MailModel: ObservableObject {
         }
     }
 
+    /// «È mia»: il mittente va nella cartella che gli si adatta meglio, che poi si può cambiare.
+    func claim(_ g: MailGroup) {
+        let there = messages.filter { $0.account == target?.id }
+        let idea = MailSorter.habits(there)[g.address]
+            ?? MailSorter.localFolder(address: g.address, name: g.name, subjects: g.messages.prefix(8).map(\.subject), bulk: false, tree: settings.tree, existing: existingFolders)
+        assign(g.address, to: idea.isEmpty ? MailSorter.tray : idea)
+    }
+
     /// Tutte le mail di una cartella in un'altra (anche nuova).
     func merge(_ from: String, into to: String) {
         guard existingFolders.contains(from), let clean = MailSorter.folder(to) else { error = "Questo nome di cartella non va bene, per esempio «FINANZA/Banca X»."; return }
@@ -219,7 +270,7 @@ final class MailModel: ObservableObject {
         guard phase == .ready, let account else { return }
         do {
             try MailHandoff.write(MailHandoff.inventory(movable, account: account, tree: settings.tree, existing: existingFolders,
-                                                        habits: MailSorter.habits(messages.filter { $0.account == account.id })), to: ChatHandoff.folder)
+                                                        habits: MailSorter.habits(messages.filter { $0.account == target?.id })), to: ChatHandoff.folder)
             info = "Elenco pronto. Ora copia la frase e scrivila a Claude nella chat del progetto."
             error = nil
         } catch { self.error = "Non riesco a scrivere l'elenco: \(error.localizedDescription)" }
@@ -261,9 +312,9 @@ final class MailModel: ObservableObject {
             for f in folders { for g in f.groups { for m in g.messages { chosen.append((m, f.path)) } } }
         }
         let moves = chosen.map { m, to in
-            MailMove(id: UUID(), row: m.id, from: m.box, to: to, address: m.address, subject: m.subject, key: m.key, state: .failed)
+            MailMove(id: UUID(), row: m.id, from: m.box, to: to, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date)
         }
-        let wanted = Set(moves.map(\.to))
+        let wanted = Set(moves.map(\.to)), into = target?.id ?? account.id
         let create = MailSorter.toCreate(wanted, existing: Set(existingFolders))
         phase = .moving
         flag.reset()
@@ -273,7 +324,7 @@ final class MailModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             if !create.isEmpty {
-                let r = await Task.detached { Result { try MailMover.createFolders(create, account: account.id) } }.value
+                let r = await Task.detached { Result { try MailMover.createFolders(create, account: into) } }.value
                 switch r {
                 case .failure(let e): self.show(e); self.phase = .ready; return
                 case .success(let missing):
@@ -281,7 +332,7 @@ final class MailModel: ObservableObject {
                 }
                 self.activity = "Sposto le mail…"
             }
-            let run = MailRun(id: UUID(), date: Date(), account: account.id, accountName: account.name, moves: moves)
+            let run = MailRun(id: UUID(), date: Date(), account: account.id, accountName: account.name, into: into, moves: moves)
             let stopped = await self.perform(run)
             await self.check(run.id, trial: trial, stopped: stopped)
         }
@@ -291,7 +342,7 @@ final class MailModel: ObservableObject {
     /// anche se il Mac si spegne a metà, si può annullare. Restituisce true se si è fermato prima della fine.
     private func perform(_ run: MailRun) async -> Bool {
         runs.insert(run, at: 0)
-        let account = run.account
+        let account = run.account, into = run.target
         let batches = Dictionary(grouping: run.moves.indices, by: { run.moves[$0].from + "→" + run.moves[$0].to }).values
             .sorted { $0[0] < $1[0] }
             .flatMap { l in stride(from: 0, to: l.count, by: 10).map { Array(l[$0..<min($0 + 10, l.count)]) } }
@@ -303,7 +354,7 @@ final class MailModel: ObservableObject {
                 return true
             }
             let part = b.map { run.moves[$0] }
-            let r = await Task.detached { Result { try MailMover.move(part.map { ($0.row, $0.address) }, account: account, from: part[0].from, to: part[0].to) } }.value
+            let r = await Task.detached { Result { try MailMover.move(part.map { ($0.row, $0.address) }, account: account, into: into, from: part[0].from, to: part[0].to) } }.value
             switch r {
             case .failure(let e):
                 // Non si sa quali siano partite: restano «chiesto» e il controllo finale le cerca.
@@ -345,23 +396,106 @@ final class MailModel: ObservableObject {
         for _ in 0..<6 where !missing.isEmpty {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             content = await Task.detached { try? MailIndex.read() }.value
-            if let c = content { missing = MailUndo.find(asked, in: c.messages, account: runs[r].account).missing }
+            if let c = content { missing = MailUndo.find(asked, in: c.messages, account: runs[r].target).missing }
         }
         let lost = Set(missing.map(\.id))
         let arrived = asked.count - lost.count
         for i in runs[r].moves.indices where runs[r].moves[i].state == .asked && !lost.contains(runs[r].moves[i].id) { runs[r].moves[i].state = .moved }
         save(runs, Self.logURL)
         let failed = runs[r].moves.count - asked.count
+        // Tra caselle diverse si controllano due cose in più: la data di arrivo e le copie rimaste nella casella di partenza.
+        var redated = 0, copies = 0
+        if let c = content, runs[r].target != runs[r].account {
+            redated = MailUndo.find(asked, in: c.messages, account: runs[r].target).found.filter { f in
+                f.move.arrived.map { abs($0.timeIntervalSince(f.msg.date)) > 86_400 } ?? false
+            }.count
+            let keys = Set(asked.map(\.key))
+            copies = c.messages.filter { $0.account == runs[r].account && !$0.kind.isSystem && keys.contains($0.key) }.count
+        }
+        let extra = copies > 0 ? " Nella casella di partenza \(copies == 1 ? "ne resta una copia" : "restano \(copies) copie"): Neatnik non le porterà due volte." : ""
         if let content { show(accounts: accounts, content: content) } else { phase = .ready }
         activity = ""
         error = problem
-        if trial && arrived == runs[r].moves.count && arrived > 0 {
-            info = "Prova riuscita: \(arrived) mail al loro posto. Guardale in Mail e, se ti va bene, sposta le altre."
+        if redated > 0 {
+            info = nil
+            error = "Le mail sono arrivate, ma \(redated) hanno preso la data di oggi. Meglio non spostare le altre: annulla questo riordino, qui sotto."
+            if settings.trialOK { update { $0.trialOK = false; $0.auto = false } }
+        } else if trial && arrived == runs[r].moves.count && arrived > 0 {
+            info = "Prova riuscita: \(arrived) mail al loro posto. Guardale in Mail\(runs[r].target != runs[r].account ? ", anche su iPhone, e controlla che la data sia quella giusta" : "") e, se ti va bene, sposta le altre." + extra
             update { $0.trialOK = true }
         } else {
             info = "\(arrived) mail al loro posto"
                 + (missing.isEmpty ? "" : ", \(missing.count) che non ritrovo ancora nella cartella nuova")
-                + (failed > 0 ? ", \(failed) non spostate" : "") + (stopped ? ". Mi sono fermato prima della fine." : ".")
+                + (failed > 0 ? ", \(failed) non spostate" : "") + (stopped ? ". Mi sono fermato prima della fine." : ".") + extra
+        }
+    }
+
+    // MARK: Smistamento automatico
+
+    /// Quando è passato l'ultima volta, per mostrarlo.
+    @Published private(set) var lastAuto: Date?
+    private var autoTimer: Timer?
+
+    /// Un passaggio poco dopo l'apertura e poi ogni 15 minuti. Se Mail è chiusa non la apre: aspetta il giro dopo.
+    func startAuto() {
+        guard !demo, autoTimer == nil else { return }
+        let t = Timer(timeInterval: 900, repeats: true) { [weak self] _ in Task { @MainActor [weak self] in self?.autoSort() } }
+        RunLoop.main.add(t, forMode: .common)
+        autoTimer = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.autoSort() }
+    }
+
+    var opensAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+
+    /// Neatnik si apre da sola all'accensione del Mac: serve allo smistamento automatico.
+    func setOpensAtLogin(_ on: Bool) {
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {
+            self.error = "macOS non me lo permette da qui: aggiungi Neatnik a mano in Impostazioni di Sistema > Generali > Elementi login."
+        }
+        objectWillChange.send()
+    }
+
+    func autoSort() {
+        guard !busy, all.values.contains(where: { $0.auto && $0.trialOK }), MailMover.isMailOpen() else { return }
+        let before = phase
+        phase = .reading
+        activity = "Smisto la posta nuova…"
+        flag.reset()
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await Task.detached(priority: .utility) { () -> Result<([MailAccount], MailIndex.Content), Error> in
+                Result { (try MailMover.accounts(), try MailIndex.read()) }
+            }.value
+            // Un giro andato male non disturba: si riprova al prossimo.
+            guard case .success(let (found, content)) = result else { self.phase = before; self.activity = ""; return }
+            var last: MailIndex.Content? = content
+            for a in found {
+                guard let s = self.all[a.id], s.auto, s.trialOK, !self.flag.isCancelled else { continue }
+                let to = s.into ?? a.id
+                guard to == a.id || found.contains(where: { $0.id == to }) else { continue }
+                let existing = Self.folders(of: to, in: content.boxes)
+                let (_, groups) = await Task.detached(priority: .utility) { Self.propose(content.messages, account: a, to: to, settings: s, existing: existing) }.value
+                let known = Set(existing)
+                // Da sola usa solo cartelle che ci sono già, e nella stessa casella aspetta che la mail sia stata letta.
+                let moves = groups.filter { known.contains($0.folder) }.flatMap { g in
+                    g.messages.filter { to != a.id || $0.read }.map { m in
+                        MailMove(id: UUID(), row: m.id, from: m.box, to: g.folder, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date)
+                    }
+                }.prefix(200)
+                guard !moves.isEmpty else { continue }
+                self.phase = .moving
+                self.done = 0; self.total = moves.count
+                let run = MailRun(id: UUID(), date: Date(), account: a.id, accountName: a.name, into: to, auto: true, moves: Array(moves))
+                let stopped = await self.perform(run)
+                last = nil
+                if stopped { break }
+            }
+            self.lastAuto = Date()
+            if last == nil {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                last = await Task.detached { try? MailIndex.read() }.value
+            }
+            if let last { self.show(accounts: found, content: last) } else { self.phase = before; self.activity = "" }
         }
     }
 
@@ -375,6 +509,13 @@ final class MailModel: ObservableObject {
         error = nil; info = nil
         done = 0; total = run.undoable.count
         activity = "Cerco le mail da riportare indietro…"
+        // Altrimenti al giro dopo lo smistamento automatico le sposterebbe di nuovo.
+        if var s = all[run.account], s.auto {
+            s.auto = false
+            all[run.account] = s
+            if accountID == run.account { settings = s }
+            save(all, Self.settingsURL)
+        }
         Task { [weak self] in
             guard let self else { return }
             let read = await Task.detached { Result { try MailIndex.read() } }.value
@@ -383,7 +524,7 @@ final class MailModel: ObservableObject {
                 self.phase = self.messages.isEmpty ? .idle : .ready
                 return
             }
-            let (found, missing) = MailUndo.find(run.undoable, in: content.messages, account: run.account)
+            let (found, missing) = MailUndo.find(run.undoable, in: content.messages, account: run.target)
             self.total = found.count
             self.activity = "Riporto le mail al loro posto…"
             var back = 0
@@ -392,7 +533,7 @@ final class MailModel: ObservableObject {
                 for start in stride(from: 0, to: g.count, by: 10) {
                     if self.flag.isCancelled { break outer }
                     let part = Array(g[start..<min(start + 10, g.count)])
-                    let r = await Task.detached { Result { try MailMover.move(part.map { ($0.msg.id, $0.move.address) }, account: run.account, from: part[0].move.to, to: part[0].move.from) } }.value
+                    let r = await Task.detached { Result { try MailMover.move(part.map { ($0.msg.id, $0.move.address) }, account: run.target, into: run.account, from: part[0].move.to, to: part[0].move.from) } }.value
                     guard case .success(let list) = r else {
                         if case .failure(let e) = r { self.show(e) }
                         break outer

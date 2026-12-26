@@ -98,6 +98,10 @@ La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e d
 4. Clicca **Fai una prova con poche mail** e guardale in Mail. Poi si sblocca **Sposta tutte**.
 5. Per tornare indietro: **Annulla questo riordino**, in fondo alla sezione.
 
+**Un posto solo:** al passo 2 scegli in quali cartelle vanno le mail. Per esempio la posta di Google può finire nelle cartelle di iCloud; dalle caselle dei genitori si spostano solo i mittenti per cui premi **È mia**.
+
+**Smistamento automatico:** dopo la prova puoi attivare **Smista da sola la posta nuova**. Lavora ogni 15 minuti mentre Neatnik e Mail sono aperti.
+
 Le scelte restano salvate: la volta dopo, la posta nuova segue le stesse regole.
 
 ### Aggiornare l'app

@@ -116,6 +116,21 @@ extension SelfTest {
         guard went == [1: "FINANZA/Banca X", 2: "FINANZA/Banca X", 4: "FINANZA/Pratiche/Pratica 1", 6: "FINANZA/Banca X"] else { fail("struttura già fatta: \(went)") }
         guard MailSorter.reuse("finanza/pratiche/Nuova", existing: mine) == "FINANZA/Pratiche/Nuova", MailSorter.reuse("archivio", existing: ["ARCHIVIO/x"]) == "ARCHIVIO" else { fail("riuso su tre livelli") }
 
+        // Da una casella all'altra: abitudini e cartelle della destinazione, niente doppioni, il resto in «1. INBOX».
+        guard MailSorter.reuse("1. INBOX", existing: ["0 INBOX", "X"]) == "0 INBOX", MailSorter.folder("1. INBOX") == "1. INBOX" else { fail("inbox") }
+        let g1 = [at(11, "INBOX", "info@bancax.example"), at(12, "INBOX", "chi@boh.it"), at(13, "FINANZA/Banca X", "info@bancax.example")]
+        let hub = [at(1, "FINANZA/Banca X", "info@bancax.example"), at(12, "0 INBOX", "chi@boh.it")]
+        let keep = MailSorter.movable(g1, account: a, scope: .all, keepDays: 0, already: [g1[1].key], now: now)
+        guard keep.map(\.id) == [11, 13], MailSorter.habits(hub) == ["info@bancax.example": "FINANZA/Banca X"] else { fail("doppioni tra caselle") }
+        func across(_ ideas: Bool, _ rules: [MailRule]) -> [Int64: String] {
+            var out: [Int64: String] = [:]
+            for g in MailSorter.plan(Array(g1.prefix(2)), rules: rules, tree: .numbered, existing: ["0 INBOX", "FINANZA/Banca X"], habits: MailSorter.habits(hub),
+                                     cross: true, ideas: ideas, rest: MailSorter.tray) { for m in g.messages { out[m.id] = g.folder } }
+            return out
+        }
+        guard across(true, []) == [11: "FINANZA/Banca X", 12: "0 INBOX"], across(false, []) == [11: "", 12: ""],
+              across(false, [MailRule(mittente: "chi@boh.it", cartella: "7. PERSONALE")])[12] == "7. PERSONALE" else { fail("da una casella all'altra") }
+
         // Scambio con Claude.
         let inv = MailHandoff.inventory(list, account: a, tree: .numbered, existing: existing)
         guard (try? MailHandoff.write(inv, to: dir)) != nil, inv.mittenti.count == 3 else { fail("inventario") }

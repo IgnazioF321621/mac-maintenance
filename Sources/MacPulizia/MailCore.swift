@@ -71,9 +71,11 @@ struct MailMsg: Identifiable, Equatable {
     var bulk: Bool
     /// Tutti i posti in cui compare (Gmail può averne più di uno).
     var places: Set<String> = []
+    /// Quando è stata scritta: a differenza di quella di arrivo non cambia passando da una casella a un'altra.
+    var sent: Date? = nil
 
     /// Riconosce la stessa mail anche dopo lo spostamento, quando Mail le dà un numero nuovo.
-    var key: String { "\(address)|\(Int64(date.timeIntervalSince1970))|\(subject)" }
+    var key: String { "\(address)|\(Int64((sent ?? date).timeIntervalSince1970))|\(subject)" }
 }
 
 struct MailAccount: Identifiable, Equatable {
@@ -183,6 +185,8 @@ enum MailSorter {
     static func reuse(_ path: String, existing: [String]) -> String {
         func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
         if let e = existing.first(where: { same($0, path) }) { return e }
+        // «0 INBOX» e «1. INBOX» sono la stessa cartella.
+        if isTray(path), let e = existing.first(where: isTray) { return e }
         // Se no si riusa la parte che c'è già: «finanza/Tasse» → «FINANZA/Tasse».
         guard let cut = path.lastIndex(of: "/") else {
             return existing.lazy.compactMap { $0.split(separator: "/").first.map(String.init) }.first { same($0, path) } ?? path
@@ -254,12 +258,16 @@ enum MailSorter {
     /// Dove tieni già le mail di ogni mittente: se almeno due su tre stanno in una tua cartella, quella è la sua.
     static func habits(_ messages: [MailMsg]) -> [String: String] {
         var out: [String: String] = [:]
-        for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user }, by: \.address) where !address.isEmpty {
+        // «1. INBOX» è la cartella delle cose da guardare: non è la casa di nessuno.
+        for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user && !isTray($0.box) }, by: \.address) where !address.isEmpty {
             let folders = Dictionary(grouping: list, by: \.box).mapValues(\.count)
             if let top = folders.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), top.value * 3 >= list.count * 2 { out[address] = top.key }
         }
         return out
     }
+
+    static let tray = "1. INBOX"
+    static func isTray(_ path: String) -> Bool { path.range(of: #"^\d+\.? INBOX$"#, options: [.regularExpression, .caseInsensitive]) != nil }
 
     private static func topicFolder(address: String, name: String, subjects: [String], bulk: Bool, tree: MailTree) -> String {
         let who = (address + " " + name).lowercased()
@@ -310,10 +318,12 @@ enum MailSorter {
     // MARK: Piano
 
     /// Le mail che si possono riordinare: mai inviate, bozze, indesiderata e cestino; mai quelle contrassegnate o recenti.
-    static func movable(_ messages: [MailMsg], account: MailAccount, scope: MailScope, keepDays: Int, merges: [MailMerge] = [], now: Date = Date()) -> [MailMsg] {
+    static func movable(_ messages: [MailMsg], account: MailAccount, scope: MailScope, keepDays: Int, merges: [MailMerge] = [], already: Set<String> = [], now: Date = Date()) -> [MailMsg] {
         let whole = Set(merges.map(\.da))
         let limit = now.addingTimeInterval(-Double(keepDays) * 86_400)
         return messages.filter { m in
+            // Già arrivata nell'altra casella (Gmail può tenerne una copia): non si porta due volte.
+            if !already.isEmpty && already.contains(m.key) { return false }
             // Una cartella che si unisce a un'altra si sposta tutta, comprese le mail contrassegnate e le tue risposte.
             if m.account == account.id && m.kind == .user && whole.contains(m.box) { return !m.address.isEmpty }
             return m.account == account.id && scope.covers(m.kind) && !m.flagged && !m.address.isEmpty
@@ -323,8 +333,10 @@ enum MailSorter {
         }
     }
 
+    /// `cross`: le cartelle sono in un'altra casella. `ideas` = false: si muove solo ciò che dice una regola. `rest`: dove va ciò che non si riconosce.
     /// Assegna ogni mail a una cartella: prima le regole (tue e di Claude), poi dove tieni già quel mittente, poi la proposta dell'app.
-    static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:], merges: [MailMerge] = []) -> [MailGroup] {
+    static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:], merges: [MailMerge] = [],
+                     cross: Bool = false, ideas: Bool = true, rest: String = "") -> [MailGroup] {
         let joined = Dictionary(merges.map { ($0.da, $0.a) }, uniquingKeysWith: { _, b in b })
         // Le regole per mittente si cercano al volo: con migliaia di mail non si può scorrerle tutte ogni volta.
         let sorted = rules.sorted { $0.weight > $1.weight }
@@ -338,7 +350,11 @@ enum MailSorter {
             let name = list.max { $0.date < $1.date }?.name ?? ""
             let recent = list.sorted { $0.date > $1.date }.map(\.subject)
             let bulk = list.filter(\.bulk).count * 2 > list.count
-            let fallback = habits[address] ?? localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree, existing: existing)
+            var fallback = ""
+            if ideas {
+                fallback = habits[address] ?? localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree, existing: existing)
+                if fallback.isEmpty { fallback = rest }
+            }
             for m in list {
                 let raw = (m.kind == .user ? joined[m.box] : nil) ?? candidates.first { $0.matches(address: address, subject: m.subject) }?.cartella
                     // Quello che hai già archiviato tu si sposta solo con una regola tua o di Claude, mai per idea dell'app.
@@ -351,7 +367,7 @@ enum MailSorter {
                     target = joined[target] ?? target
                 }
                 // Una mail già in una tua cartella si muove solo se c'è una destinazione, e mai verso dove sta già.
-                if !target.isEmpty && m.places.union([m.box]).contains(target) { continue }
+                if !cross && !target.isEmpty && m.places.union([m.box]).contains(target) { continue }
                 let key = address + "→" + target
                 groups[key, default: MailGroup(address: address, name: name, folder: target, messages: [])].messages.append(m)
             }
@@ -379,6 +395,8 @@ struct MailMove: Codable, Identifiable, Equatable {
     let key: String
     var state: State
     var note: String? = nil
+    /// Data di arrivo prima dello spostamento, per accorgersi se cambia.
+    var arrived: Date? = nil
 }
 
 struct MailRun: Codable, Identifiable, Equatable {
@@ -386,7 +404,11 @@ struct MailRun: Codable, Identifiable, Equatable {
     let date: Date
     let account: String
     let accountName: String
+    /// La casella di destinazione; nil = la stessa.
+    var into: String? = nil
+    var auto: Bool? = nil
     var moves: [MailMove]
+    var target: String { into ?? account }
     var movedCount: Int { moves.filter { $0.state == .moved }.count }
     /// Quelle da cercare quando si annulla: anche le richieste rimaste senza risposta.
     var undoable: [MailMove] { moves.filter { $0.state == .moved || $0.state == .asked } }
