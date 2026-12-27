@@ -609,7 +609,7 @@ enum Compressor {
 
     /// Comprime un file: crea la versione nuova, la controlla, la mette al posto
     /// dell'originale e sposta l'originale nel Cestino (annotato nel registro).
-    static func process(_ c: CompCandidate, operationID: UUID, isCancelled: @escaping () -> Bool,
+    static func process(_ c: CompCandidate, newBase: String? = nil, operationID: UUID, isCancelled: @escaping () -> Bool,
                         progress: @escaping (Double) -> Void) async -> Outcome {
         if let why = Cleaner.refusalReason(for: c.url) { return Outcome(error: why) }
         let attrs = try? fm.attributesOfItem(atPath: c.url.path)
@@ -650,12 +650,13 @@ enum Compressor {
             return Outcome(error: "Non riesco a salvare la versione compressa: \(error.localizedDescription). L'originale resta com'era.")
         }
         defer { if ready != tmp { try? fm.removeItem(at: ready) } }   // solo se non è stata messa al suo posto
-        let base = c.url.deletingPathExtension().lastPathComponent
+        let base = newBase ?? c.url.deletingPathExtension().lastPathComponent
         let sameName = dir.appendingPathComponent(base).appendingPathExtension(outputExtension(c))
         var dest = sameName
         var entry: LogEntry
 
-        if sameName.path == c.url.path {
+        // Per il Mac «foto» e «Foto» sono lo stesso nome.
+        if sameName.path == c.url.path || (newBase != nil && Renamer.nameKey(sameName.path) == Renamer.nameKey(c.url.path)) {
             // Stesso nome: prima l'originale nel Cestino, poi la versione nuova al suo posto.
             let res = Cleaner.run([item], operationID: operationID, progress: { _, _ in })
             guard let e = res.moved.first else {
@@ -673,7 +674,7 @@ enum Compressor {
             var n = 1
             while fm.fileExists(atPath: dest.path) {
                 n += 1
-                dest = dir.appendingPathComponent(n == 2 ? "\(base) (compresso)" : "\(base) (compresso \(n - 1))")
+                dest = dir.appendingPathComponent(newBase != nil ? "\(base) \(n)" : n == 2 ? "\(base) (compresso)" : "\(base) (compresso \(n - 1))")
                     .appendingPathExtension(outputExtension(c))
             }
             do {

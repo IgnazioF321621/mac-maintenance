@@ -5,7 +5,7 @@ import SwiftUI
 final class NamingCenter: ObservableObject {
     static let shared = NamingCenter()
 
-    struct Request: Identifiable { let id = UUID(); let page: NamingSetupView.Page; let firstRun: Bool }
+    struct Request: Identifiable { let id = UUID(); let page: NamingSetupView.Page; let firstRun: Bool; var section: NamingSection? }
     @Published var request: Request?
 
     private var isNew = false
@@ -24,6 +24,15 @@ final class NamingCenter: ObservableObject {
         guard request == nil else { return }
         request = Request(page: page, firstRun: false)
     }
+
+    /// Il formato di una sezione. Dalle impostazioni prende il posto della finestra aperta.
+    func show(_ section: NamingSection) {
+        guard request?.firstRun != true, request?.section == nil else { return }
+        request = Request(page: .names, firstRun: false, section: section)
+    }
+
+    /// Un formato è cambiato: si ridisegnano le sezioni che lo mostrano.
+    func changed() { objectWillChange.send() }
 }
 
 struct NamingSheet: ViewModifier {
@@ -32,8 +41,12 @@ struct NamingSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(item: $center.request) { r in
-            NamingSetupView(model: model, page: r.page, firstRun: r.firstRun) { center.request = nil }
-                .interactiveDismissDisabled(r.firstRun)
+            if let s = r.section {
+                SectionNamesView(model: model, section: s) { center.request = nil }
+            } else {
+                NamingSetupView(model: model, page: r.page, firstRun: r.firstRun) { center.request = nil }
+                    .interactiveDismissDisabled(r.firstRun)
+            }
         }
         .onAppear { center.openIfNew() }
     }
@@ -55,7 +68,6 @@ struct NamingSetupView: View {
     @State private var usePlan: Bool
     @State private var usesClaude: Bool
     @State private var remembered: Int
-    @State private var dropTarget: NameStyle.Piece?
     /// Cartelle già presenti in Documenti: lette solo quando si preme il pulsante (macOS può chiedere il permesso).
     @State private var existing: [String]?
 
@@ -99,7 +111,9 @@ struct NamingSetupView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(page == .names ? "Come vuoi i nomi dei file?" : "In quali cartelle vuoi i tuoi file?").font(.title2.bold())
-                Text(firstRun ? "Scegli adesso, puoi cambiare idea quando vuoi da Neatnik › Impostazioni." : "Vale per i prossimi nomi: i file già sistemati cambiano solo se li rinomini di nuovo.")
+                Text(firstRun ? "Scegli adesso, puoi cambiare idea quando vuoi da Neatnik › Impostazioni."
+                              : page == .names ? "Ogni sezione ha il suo formato. I file già sistemati cambiano solo se li rinomini di nuovo."
+                              : "Vale per le prossime proposte di Organizza.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
@@ -126,65 +140,29 @@ struct NamingSetupView: View {
     }
 
     private func save() {
+        store()
+        onClose()
+    }
+
+    private func store() {
         let newPlan = usePlan ? plan : nil
         // Cartelle o aiuto diversi: la proposta già pronta in Organizza non vale più.
         let stale = newPlan != NamingPrefs.shared.plan || usesClaude != NamingPrefs.shared.usesClaude
         NamingPrefs.shared.save(style: style, plan: newPlan, usesClaude: usesClaude)
-        model.renamer.style = style
+        model.renamer.style = .of(.rename)
         if firstRun { model.organizer.alsoRename = true }
         if stale { model.organizer.reset() } else { model.organizer.refreshNames() }
-        onClose()
     }
 
     // MARK: Nomi
 
-    private static let samples: [RenParts] = [
-        NameStyle.sampleBill,
-        NameStyle.sample("Contratto affitto", "", 2, "pdf"),
-        NameStyle.sample("Foto compleanno", "Mamma", 21, "jpg"),
-    ]
-
     @ViewBuilder
     private var namesPage: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Parti da uno stile").font(.headline)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(NameStyle.presets) { p in presetCard(p.name, p.style) }
-            }
+        if firstRun {
+            NameStyleEditor(style: $style)
+        } else {
+            VStack(spacing: 8) { ForEach(NamingSection.allCases) { sectionRow($0) } }
         }
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Se vuoi, ritoccalo").font(.headline)
-            HStack(spacing: 8) {
-                Text("Ordine")
-                ForEach(style.ordine) { p in chip(p) }
-                Text("trascina i pezzi per spostarli").font(.caption).foregroundStyle(.secondary)
-            }
-            Toggle("Metti chi tra parentesi quadre", isOn: $style.parentesi)
-            Picker("Data", selection: $style.quandoData) {
-                ForEach(NameStyle.DateWhen.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented).fixedSize()
-            if style.quandoData != .mai {
-                Picker("Scritta così", selection: $style.formatoData) {
-                    ForEach(NameStyle.DateFormat.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented).fixedSize()
-            } else {
-                Text("Senza data, le bollette di mesi diversi hanno lo stesso nome e vengono numerate: 1, 2, 3…")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Verranno così").font(.headline)
-            ForEach(Self.samples.indices, id: \.self) { i in
-                Label(style.compose(Self.samples[i]), systemImage: Self.samples[i].ext == "jpg" ? "photo" : "doc.text")
-                    .font(.body.monospaced())
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.10)))
-        .animation(.easeInOut(duration: 0.2), value: style)
         if remembered > 0 {
             HStack {
                 Text("Neatnik ricorda \(remembered) tue correzioni e nomi.").font(.callout).foregroundStyle(.secondary)
@@ -193,61 +171,12 @@ struct NamingSetupView: View {
         }
     }
 
-    private func presetCard(_ name: String, _ s: NameStyle) -> some View {
-        let on = style == s
-        return Button { style = s } label: {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: on ? "largecircle.fill.circle" : "circle").foregroundStyle(on ? Color.purple : Color.secondary)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(name).fontWeight(.semibold)
-                    Text((s.example as NSString).deletingPathExtension).font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.purple : Color.primary.opacity(0.1), lineWidth: on ? 2 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+    private func sectionRow(_ s: NamingSection) -> some View {
+        let keeps = s == .organize ? !model.organizer.alsoRename : NamingPrefs.shared.names(s).originale
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(s.title).font(.headline)
+            SectionNameBar(section: s, keepsNames: keeps, busy: working, before: store)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private func chip(_ p: NameStyle.Piece) -> some View {
-        Label(p.label, systemImage: "line.3.horizontal")
-            .font(.callout)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Capsule().fill(Color.purple.opacity(dropTarget == p ? 0.35 : 0.14)))
-            .contentShape(Capsule())
-            .draggable(p.rawValue)
-            .dropDestination(for: String.self) { items, _ in
-                dropTarget = nil
-                guard let moved = items.first.flatMap(NameStyle.Piece.init(rawValue:)) else { return false }
-                move(moved, to: p)
-                return true
-            } isTargeted: { over in
-                if over { dropTarget = p } else if dropTarget == p { dropTarget = nil }
-            }
-            .contextMenu {
-                Button("Sposta a sinistra") { shift(p, by: -1) }.disabled(style.ordine.first == p)
-                Button("Sposta a destra") { shift(p, by: 1) }.disabled(style.ordine.last == p)
-            }
-            .accessibilityAction(named: "Sposta a sinistra") { shift(p, by: -1) }
-            .accessibilityAction(named: "Sposta a destra") { shift(p, by: 1) }
-    }
-
-    /// Il pezzo trascinato prende il posto di quello su cui è stato rilasciato.
-    private func move(_ p: NameStyle.Piece, to target: NameStyle.Piece) {
-        guard p != target, let to = style.ordine.firstIndex(of: target) else { return }
-        withAnimation {
-            style.ordine.removeAll { $0 == p }
-            style.ordine.insert(p, at: to)
-        }
-    }
-
-    private func shift(_ p: NameStyle.Piece, by delta: Int) {
-        guard let i = style.ordine.firstIndex(of: p), style.ordine.indices.contains(i + delta) else { return }
-        withAnimation { style.ordine.swapAt(i, i + delta) }
     }
 
     // MARK: Cartelle
@@ -314,5 +243,121 @@ struct NamingSetupView: View {
         let names = Archive.existingTopics().keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         existing = names
         plan.match(existing: names)
+    }
+}
+
+/// La scelta dello stile: quattro pronti, più ordine, parentesi e data, con l'esempio che cambia mentre si sceglie.
+struct NameStyleEditor: View {
+    @Binding var style: NameStyle
+    @State private var dropTarget: NameStyle.Piece?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) { content }
+    }
+
+    private static let samples: [RenParts] = [
+        NameStyle.sampleBill,
+        NameStyle.sample("Contratto affitto", "", 2, "pdf"),
+        NameStyle.sample("Foto compleanno", "Mamma", 21, "jpg"),
+    ]
+
+    @ViewBuilder
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Parti da uno stile").font(.headline)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(NameStyle.presets) { p in presetCard(p.name, p.style) }
+            }
+        }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Se vuoi, ritoccalo").font(.headline)
+            HStack(spacing: 8) {
+                Text("Ordine")
+                ForEach(style.ordine) { p in chip(p) }
+                Text("trascina i pezzi per spostarli").font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle("Metti chi tra parentesi quadre", isOn: $style.parentesi)
+            Picker("Data", selection: $style.quandoData) {
+                ForEach(NameStyle.DateWhen.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented).fixedSize()
+            if style.quandoData != .mai {
+                Picker("Scritta così", selection: $style.formatoData) {
+                    ForEach(NameStyle.DateFormat.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented).fixedSize()
+            } else {
+                Text("Senza data, le bollette di mesi diversi hanno lo stesso nome e vengono numerate: 1, 2, 3…")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Verranno così").font(.headline)
+            ForEach(Self.samples.indices, id: \.self) { i in
+                Label(style.compose(Self.samples[i]), systemImage: Self.samples[i].ext == "jpg" ? "photo" : "doc.text")
+                    .font(.body.monospaced())
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.10)))
+        .animation(.easeInOut(duration: 0.2), value: style)
+    }
+
+    private func presetCard(_ name: String, _ s: NameStyle) -> some View {
+        let on = style == s
+        return Button { style = s } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: on ? "largecircle.fill.circle" : "circle").foregroundStyle(on ? Color.purple : Color.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).fontWeight(.semibold)
+                    Text((s.example as NSString).deletingPathExtension).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.purple : Color.primary.opacity(0.1), lineWidth: on ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func chip(_ p: NameStyle.Piece) -> some View {
+        Label(p.label, systemImage: "line.3.horizontal")
+            .font(.callout)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Capsule().fill(Color.purple.opacity(dropTarget == p ? 0.35 : 0.14)))
+            .contentShape(Capsule())
+            .draggable(p.rawValue)
+            .dropDestination(for: String.self) { items, _ in
+                dropTarget = nil
+                guard let moved = items.first.flatMap(NameStyle.Piece.init(rawValue:)) else { return false }
+                move(moved, to: p)
+                return true
+            } isTargeted: { over in
+                if over { dropTarget = p } else if dropTarget == p { dropTarget = nil }
+            }
+            .contextMenu {
+                Button("Sposta a sinistra") { shift(p, by: -1) }.disabled(style.ordine.first == p)
+                Button("Sposta a destra") { shift(p, by: 1) }.disabled(style.ordine.last == p)
+            }
+            .accessibilityAction(named: "Sposta a sinistra") { shift(p, by: -1) }
+            .accessibilityAction(named: "Sposta a destra") { shift(p, by: 1) }
+    }
+
+    /// Il pezzo trascinato prende il posto di quello su cui è stato rilasciato.
+    private func move(_ p: NameStyle.Piece, to target: NameStyle.Piece) {
+        guard p != target, let to = style.ordine.firstIndex(of: target) else { return }
+        withAnimation {
+            style.ordine.removeAll { $0 == p }
+            style.ordine.insert(p, at: to)
+        }
+    }
+
+    private func shift(_ p: NameStyle.Piece, by delta: Int) {
+        guard let i = style.ordine.firstIndex(of: p), style.ordine.indices.contains(i + delta) else { return }
+        withAnimation { style.ordine.swapAt(i, i + delta) }
     }
 }

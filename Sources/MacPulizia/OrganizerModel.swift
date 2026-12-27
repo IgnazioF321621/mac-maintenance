@@ -370,7 +370,7 @@ final class OrganizerModel: ObservableObject {
             let topics = all ? Archive.existingTopics() : Organizer.existingTopics(in: dest)
             // Senza Claude: i documenti si leggono qui (in parallelo), poi nomi e cartelle si decidono dal testo.
             if names || NamingPrefs.shared.plan != nil {
-                LocalNaming.warm(c.files.map { ($0.url, LocalNaming.fileExt($0.url)) }) { done, n in
+                LocalNaming.warm(c.files.map { ($0.url, LocalNaming.fileExt($0.url)) }, style: .of(.organize)) { done, n in
                     Task { @MainActor [weak self] in
                         if self?.phase == .collecting { self?.progress = "Leggo i documenti: \(done) di \(n)…" }
                     }
@@ -379,7 +379,7 @@ final class OrganizerModel: ObservableObject {
             }
             if names {
                 for i in c.files.indices {
-                    c.files[i].ren = Renamer.localParts(for: c.files[i].url, modified: c.files[i].modified)
+                    c.files[i].ren = Renamer.localParts(for: c.files[i].url, modified: c.files[i].modified, style: .of(.organize))
                     c.files[i].refreshName(enabled: true)
                 }
             }
@@ -464,14 +464,14 @@ final class OrganizerModel: ObservableObject {
         progress = "Preparo i nomi nuovi…"
         Task.detached(priority: .userInitiated) {
             var parts: [Int: RenParts] = [:]
-            LocalNaming.warm(snapshot.map { ($0.1, LocalNaming.fileExt($0.1)) }) { done, n in
+            LocalNaming.warm(snapshot.map { ($0.1, LocalNaming.fileExt($0.1)) }, style: .of(.organize)) { done, n in
                 Task { @MainActor [weak self] in
                     if self?.naming == true { self?.progress = "Leggo i documenti: \(done) di \(n)…" }
                 }
             }
             for (id, url, modified, existing) in snapshot {
                 if let existing { parts[id] = existing; continue }
-                if let p = Renamer.localParts(for: url, modified: modified) { parts[id] = p }
+                if let p = Renamer.localParts(for: url, modified: modified, style: .of(.organize)) { parts[id] = p }
             }
             let result = parts
             await MainActor.run { [weak self] in
@@ -504,7 +504,7 @@ final class OrganizerModel: ObservableObject {
                 ente = String(stem[g]).trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
                 stem = String(stem[g.upperBound...])
             }
-            let s = NameStyle.current.split(stem: stem, ext: r.ext)
+            let s = NameStyle.of(.organize).split(stem: stem, ext: r.ext)
             let desc = (s?.rest ?? Renamer.parse(stem: stem).rest).trimmingCharacters(in: .whitespaces)
             if ente.isEmpty { ente = s?.ente ?? "" }
             return .init(localDesc: r.desc, localEnte: r.ente, desc: desc, ente: ente, corrected: true)
@@ -520,7 +520,7 @@ final class OrganizerModel: ObservableObject {
             let ente = Renamer.clean(String(text[text.index(after: text.startIndex)..<close]))
             let rest = Renamer.clean(String(text[text.index(after: close)...]))
             t = ente.isEmpty ? rest : "[\(ente)] \(rest)"
-        } else if NameStyle.current.parentesi, !NameStyle.current.isOriginal,
+        } else if NameStyle.of(.organize).parentesi, !NameStyle.of(.organize).isOriginal,
                   let open = text.firstIndex(of: "["), let close = text[open...].firstIndex(of: "]") {
             // Stili con chi in mezzo o in fondo: «2026-03 [Enel] Bolletta luce».
             t = [Renamer.clean(String(text[..<open])), "[" + Renamer.clean(String(text[text.index(after: open)..<close])) + "]",
@@ -665,11 +665,12 @@ final class OrganizerModel: ObservableObject {
     }
 
     /// Regole automatiche (1.10), senza bisogno di chiederle a Claude:
-    /// 1. le cartelle NUOVE hanno solo l'iniziale maiuscola (quelle che esistono già tengono il loro nome);
+    /// 1. le cartelle NUOVE hanno le maiuscole del formato scelto (quelle che esistono già tengono il loro nome);
     /// 2. con 5 o più video nella stessa cartella insieme ad altri file, i video vanno in «Video» (e le immagini in «Immagini»).
     private func applyAutoRules() {
         let topics = diskTopics
         let fold = OrgRules.fold
+        let folderStyle = NamingPrefs.shared.names(.organize).cartelle
         let existingMacros = Set(topics.keys.map(fold))
         let ownMacros = Set((NamingPrefs.shared.plan?.folderNames ?? []).map(fold))
         let check = WordCheck.checker
@@ -679,13 +680,13 @@ final class OrganizerModel: ObservableObject {
             let macro = files[i].macro
             // I nomi scelti nelle impostazioni restano come li ha scritti la persona.
             if !existingMacros.contains(fold(macro)), !ownMacros.contains(fold(macro)) {
-                files[i].macro = Organizer.sentenceCase(macro, keep: enti, isCommon: check)
+                files[i].macro = folderStyle.apply(macro, keep: enti, isCommon: check)
             }
             let mini = files[i].mini
             let minis = Set((topics.first { fold($0.key) == fold(files[i].macro) }?.value ?? []).map(fold))
             if !mini.isEmpty, !minis.contains(fold(mini)), !Organizer.peopleParents.contains(fold(files[i].macro)) {
                 let own = Set((files[i].ren?.ente ?? "").components(separatedBy: " "))
-                files[i].mini = Organizer.sentenceCase(mini, keep: enti.union(own), isCommon: check)
+                files[i].mini = folderStyle.apply(mini, keep: enti.union(own), isCommon: check)
             }
         }
         // Video e immagini (1.10.5): la sottocartella «Video» (e «Immagini») serve solo se nella stessa cartella

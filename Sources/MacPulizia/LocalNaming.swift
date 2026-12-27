@@ -85,9 +85,9 @@ enum LocalNaming {
     static func readable(_ ext: String) -> Bool { ["pdf", "doc", "docx", "rtf", "odt", "txt"].contains(ext) }
 
     /// Le scansioni si leggono col riconoscimento del testo (1-2 secondi l'una) solo se il nome non dice niente.
-    private static func wantsOCR(_ url: URL, ext: String) -> Bool {
+    private static func wantsOCR(_ url: URL, ext: String, style: NameStyle) -> Bool {
         let stem = Renamer.stem(url)
-        let rest = NameStyle.current.split(stem: stem, ext: ext)?.rest ?? Renamer.parse(stem: stem).rest
+        let rest = style.split(stem: stem, ext: ext)?.rest ?? Renamer.parse(stem: stem).rest
         return isGeneric(Renamer.describe(rest, ext: ext))
     }
 
@@ -96,18 +96,18 @@ enum LocalNaming {
     }
 
     /// L'inizio di un documento; "" se non è un documento leggibile.
-    static func text(_ url: URL, ext: String) -> String {
+    static func text(_ url: URL, ext: String, style: NameStyle) -> String {
         guard readable(ext) else { return "" }
-        let ocr = wantsOCR(url, ext: ext)
+        let ocr = wantsOCR(url, ext: ext, style: style)
         if let c = ExcerptCache.shared.get([cacheKey(url, ext: ext, ocr: ocr)])[0] { return c }
         return Organizer.excerpt(for: url, maxChars: maxChars, ext: ext, ocr: ocr)
     }
 
     /// Legge i documenti in parallelo e mette da parte i testi: poi `text` risponde subito.
-    static func warm(_ files: [(url: URL, ext: String)], progress: @escaping (Int, Int) -> Void) {
+    static func warm(_ files: [(url: URL, ext: String)], style: NameStyle, progress: @escaping (Int, Int) -> Void) {
         guard active else { return }
         let docs = files.filter { readable($0.ext) }.prefix(maxFiles)
-            .map { (url: $0.url, ext: $0.ext, key: cacheKey($0.url, ext: $0.ext, ocr: wantsOCR($0.url, ext: $0.ext))) }
+            .map { (url: $0.url, ext: $0.ext, key: cacheKey($0.url, ext: $0.ext, ocr: wantsOCR($0.url, ext: $0.ext, style: style))) }
         let known = ExcerptCache.shared.get(docs.map(\.key))
         let todo = docs.indices.filter { known[$0] == nil && docs[$0].key != nil }.map { docs[$0] }
         guard !todo.isEmpty else { return }
@@ -115,7 +115,7 @@ enum LocalNaming {
         let box = Box()
         progress(0, todo.count)
         DispatchQueue.concurrentPerform(iterations: todo.count) { i in
-            let t = autoreleasepool { text(todo[i].url, ext: todo[i].ext) }
+            let t = autoreleasepool { text(todo[i].url, ext: todo[i].ext, style: style) }
             box.lock.lock()
             box.pairs.append((todo[i].key!, t))
             let n = box.pairs.count
@@ -137,7 +137,8 @@ enum LocalNaming {
     }
 
     /// Completa la proposta ricavata dal nome: prima le correzioni ricordate, poi il testo del documento.
-    static func improve(_ p: RenParts, date origin: DateOrigin, text: @autoclosure () -> String) -> Result {
+    static func improve(_ p: RenParts, date origin: DateOrigin, text: @autoclosure () -> String,
+                        style: NameStyle = .current) -> Result {
         var r = Result(parts: p, base: p)
         let t = text()
         if r.parts.ente.isEmpty, let e = Renamer.findEnte(in: t) {
@@ -156,7 +157,7 @@ enum LocalNaming {
                 r.parts.date = d
                 r.parts.precisione = .giorno
                 r.dateFromText = true
-            } else if origin == .file && NameStyle.current.quandoData == .documenti {
+            } else if origin == .file && style.quandoData == .documenti {
                 // «Solo quando serve»: il giorno in cui il file è stato scaricato non è la data del documento.
                 r.parts.date = nil
                 r.dateDropped = true
@@ -166,13 +167,13 @@ enum LocalNaming {
     }
 
     /// Rinomina: completa le proposte dell'elenco.
-    static func improve(_ files: inout [RenFile], progress: @escaping (Int, Int) -> Void) {
+    static func improve(_ files: inout [RenFile], style: NameStyle, progress: @escaping (Int, Int) -> Void) {
         guard active else { return }
-        warm(files.map { ($0.url, $0.ext) }, progress: progress)
+        warm(files.map { ($0.url, $0.ext) }, style: style, progress: progress)
         for i in files.indices {
             let f = files[i]
             let origin: DateOrigin = f.dateSource == "dal nome" ? .name : (f.dateSource == "dalla creazione del file" ? .file : .inside)
-            let r = improve(f.parts, date: origin, text: text(f.url, ext: f.ext))
+            let r = improve(f.parts, date: origin, text: text(f.url, ext: f.ext, style: style), style: style)
             files[i].desc = r.parts.desc
             files[i].ente = r.parts.ente
             files[i].date = r.parts.date
@@ -190,7 +191,7 @@ enum LocalNaming {
         guard active, let plan = NamingPrefs.shared.plan else { return }
         let other = OrgRules.fold(plan.name(.altro))
         for i in files.indices where files[i].dirID == nil && OrgRules.fold(files[i].macro) == other && files[i].mini == files[i].kind {
-            guard let g = guess(text(files[i].url, ext: fileExt(files[i].url))) else { continue }
+            guard let g = guess(text(files[i].url, ext: fileExt(files[i].url), style: .of(.organize))) else { continue }
             let p = plan.place(g.topic, g.mini)
             (files[i].macro, files[i].mini) = Archive.matchExisting(p.macro, p.mini, topics)
         }

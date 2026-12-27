@@ -13,6 +13,8 @@ struct CompressView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     InfoBox(icon: "arrow.down.right.and.arrow.up.left",
                             text: "Riduce lo spazio di video, foto, immagini, audio, presentazioni, documenti e PDF pesanti. «Senza perdita»: il file resta identico (l'app lo controlla). «Perdita invisibile»: il file cambia, ma a occhio e orecchio non si nota. «Perdita leggera»: per file già compressi (video MP4 e dell'iPhone, foto dentro PowerPoint, Keynote e Word, PDF scansionati) si abbassa un po' la qualità; guardando da vicino si può notare, quindi lo scegli tu file per file. Prima di decidere puoi vedere un'anteprima. Ogni originale va nel Cestino e si ripristina da «Cronologia e ripristino». La libreria Foto non viene mai toccata.")
+                    SectionNameBar(section: .compress, keepsNames: NamingPrefs.shared.names(.compress).originale,
+                                   busy: comp.busy, preparing: comp.names.preparing)
                     controls
                     if let m = comp.message { InfoBox(icon: "info.circle", text: m, tint: .orange) }
                     if let s = comp.summary { summaryBox(s) }
@@ -25,6 +27,7 @@ struct CompressView: View {
                 bottomBar
             }
         }
+        .asksNames(.compress, busy: comp.busy)
         .alert("Comprimere \(comp.selected.count) file?", isPresented: $comp.showConfirm) {
             Button("Annulla", role: .cancel) {}
             Button("Comprimi") { comp.compress(into: model) }
@@ -224,6 +227,7 @@ struct CompRow: View {
             FileIcon(url: c.url)
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.name).lineLimit(1).truncationMode(.middle)
+                if let n = comp.names.names[c.url] { NewNameLine(name: n + "." + Compressor.outputExtension(c)) }
                 Text("\(c.detail) · \(c.folder)")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }

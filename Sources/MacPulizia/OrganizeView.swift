@@ -80,6 +80,9 @@ struct OrganizeView: View {
             LazyList {
                 VStack(alignment: .leading, spacing: 14) {
                     hero
+                    if tab == .riordina {
+                        SectionNameBar(section: .organize, keepsNames: !org.alsoRename, busy: busy)
+                    }
                     if tab == .riordina, !org.zipsFound.isEmpty {
                         ZipBanner(zips: org.zipsFound, busy: busy || !org.progress.isEmpty,
                                   open: { org.openZips(into: model) }, skip: { org.zipsSkipped = true })
@@ -123,18 +126,19 @@ struct OrganizeView: View {
                 }
             }
         )
+        .asksNames(.organize, busy: busy)
         .background(
             Color.clear.sheet(item: $ruleDraft) { d in
                 RuleEditor(org: org, rule: d.rule, isNew: d.isNew)
             }
         )
         .alert("Nome nuovo", isPresented: Binding(get: { renamingID != nil }, set: { if !$0 { renamingID = nil } })) {
-            TextField(NameStyle.current.pattern, text: $renameText)
+            TextField(NameStyle.of(.organize).pattern, text: $renameText)
             Button("Salva") { if let id = renamingID { org.setName(id: id, to: renameText) }; renamingID = nil }
             Button("Torna alla proposta") { if let id = renamingID { org.setName(id: id, to: "") }; renamingID = nil }
             Button("Annulla", role: .cancel) { renamingID = nil }
         } message: {
-            Text("Scrivi il nome come preferisci, per esempio «\((NameStyle.current.example as NSString).deletingPathExtension)». L'estensione si aggiunge da sola.")
+            Text("Scrivi il nome come preferisci, per esempio «\((NameStyle.of(.organize).example as NSString).deletingPathExtension)». L'estensione si aggiunge da sola.")
         }
         .alert(confirmTitle, isPresented: $org.showApplyConfirm) {
             Button("Annulla", role: .cancel) {}
@@ -362,12 +366,12 @@ struct OrganizeView: View {
             Toggle(isOn: $org.alsoRename) {
                 Label("Proponi anche il nome nuovo", systemImage: "character.cursor.ibeam")
             }
-            .help("Riordino + Rinomina insieme: «\(NameStyle.current.pattern)», come nella sezione Rinomina")
+            .help("Riordino + Rinomina insieme: «\(NameStyle.of(.organize).pattern)», come nella sezione Rinomina")
             .disabled(busy)
-            Button { NamingCenter.shared.show(.names) } label: { Label("Stile e cartelle", systemImage: "slider.horizontal.3") }
+            Button { NamingCenter.shared.show(.folders) } label: { Label("Cartelle di partenza", systemImage: "folder.badge.gearshape") }
                 .buttonStyle(.link)
                 .disabled(busy)
-                .help("Scegli come vuoi i nomi dei file e le cartelle di partenza")
+                .help("Scegli le cartelle in cui Neatnik propone di mettere i file")
             if org.usesRecent {
                 Picker(selection: $org.recentDays) {
                     Text("nessuno").tag(0)
