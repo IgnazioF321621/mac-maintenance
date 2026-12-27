@@ -468,6 +468,27 @@ enum SelfTest {
         let work = fm.temporaryDirectory.appendingPathComponent("neatnik-dischi-\(UUID().uuidString)")
         try? fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
+        /// Il dispositivo («/dev/disk4s1») del disco montato in quel punto, nil se non è montato.
+        func device(of disk: URL) -> String? {
+            var info = statfs()
+            guard statfs(disk.path, &info) == 0 else { return nil }
+            let mount = withUnsafeBytes(of: &info.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            guard mount == disk.path else { return nil }
+            return withUnsafeBytes(of: &info.f_mntfromname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        }
+        /// macOS può tenere occupato per un attimo il disco appena usato («Resource busy»): il volume si smonta ma il
+        /// dispositivo resta. Si riprova per circa 20 secondi, finché non è staccato davvero.
+        func detach(_ disk: URL) -> Bool {
+            guard let node = device(of: disk) else { return false }
+            for attempt in 1...10 {
+                let mounted = device(of: disk) != nil
+                if hdiutil(["detach", mounted ? disk.path : node, "-force"]) { return true }
+                if device(of: disk) == nil, !fm.fileExists(atPath: node) { return true }
+                print("Dischi esterni: \(disk.lastPathComponent) ancora occupato (tentativo \(attempt))")
+                Thread.sleep(forTimeInterval: 2)
+            }
+            return false
+        }
         func hdiutil(_ args: [String]) -> Bool {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
@@ -484,7 +505,7 @@ enum SelfTest {
             let disk = URL(fileURLWithPath: "/Volumes/\(name)", isDirectory: true).standardizedFileURL
             guard hdiutil(["create", "-size", "80m", "-fs", format, "-volname", name, image]),
                   hdiutil(["attach", image]) else { fail("\(format): il disco di prova non si crea") }
-            func stop(_ m: String) -> Never { _ = hdiutil(["detach", disk.path, "-force"]); fail("\(format): \(m)") }
+            func stop(_ m: String) -> Never { _ = detach(disk); fail("\(format): \(m)") }
             if let why = Renamer.refusal(forRoot: disk) { stop("disco rifiutato: \(why)") }
             guard Cleaner.refusalReason(for: disk) != nil, FolderIcons.refusal(disk) != nil else { stop("il disco intero non è protetto") }
 
@@ -503,7 +524,7 @@ enum SelfTest {
             write(backups.appendingPathComponent("vecchio.txt"), "stesso contenuto")
             write(disk.appendingPathComponent("tmbootpicker.efi"), "residuo di Time Machine")
             // Il disco si ricollega, così lo stato si rilegge da capo con i residui presenti.
-            guard hdiutil(["detach", disk.path, "-force"]), hdiutil(["attach", image]) else { stop("non si ricollega") }
+            guard detach(disk), hdiutil(["attach", image]) else { stop("non si ricollega") }
             ExternalDisk.forget()
             guard Renamer.refusal(forRoot: disk) == nil, Renamer.refusal(forRoot: backups) != nil,
                   Cleaner.refusalReason(for: backups.deletingLastPathComponent()) != nil,
@@ -555,11 +576,11 @@ enum SelfTest {
             try? fm.removeItem(at: staged)
 
             // Staccato: niente ripristino, con il motivo. In sola lettura: rifiutato.
-            guard hdiutil(["detach", disk.path, "-force"]) else { stop("non si stacca") }
+            guard detach(disk) else { stop("non si stacca") }
             guard Cleaner.restore(entry)?.contains("non è collegato") == true else { stop("disco staccato non riconosciuto") }
             guard hdiutil(["attach", "-readonly", image]) else { fail("\(format): non si ricollega") }
             guard Renamer.refusal(forRoot: disk)?.contains("solo leggere") == true else { stop("sola lettura non riconosciuta") }
-            _ = hdiutil(["detach", disk.path, "-force"])
+            _ = detach(disk)
             print("Dischi esterni (\(format)): doppioni, Cestino, ripristino, riordino, disco staccato e sola lettura ok")
         }
     }
@@ -697,6 +718,17 @@ enum SelfTest {
         let json = Data(#"{"name":"Neatnik 1.8.4 – ultima versione","body":"Versione 1.8.4, compilata automaticamente"}"#.utf8)
         guard UpdateLogic.version(fromReleaseJSON: json) == "1.8.4" else { fail("versione dal titolo della release") }
         guard UpdateLogic.currentBuild > 0, Bundle.main.bundleIdentifier != nil || CommandLine.arguments.contains("--self-test") else { fail("versione in uso") }
+        // «Aggiorna» compare da solo: cosa mostra ogni controllo, in silenzio o chiesto a mano.
+        func next(_ s: Updater.State, _ found: String?, silent: Bool) -> Updater.State {
+            Updater.next(after: s, found: found, current: "2.4.0", silent: silent)
+        }
+        guard next(.upToDate, "2.4.1", silent: true) == .available("2.4.1"),
+              next(.idle, "2.4.1", silent: true) == .available("2.4.1"),
+              next(.available("2.4.1"), "2.4.2", silent: true) == .available("2.4.2"),
+              next(.available("2.4.1"), nil, silent: true) == .available("2.4.1"),
+              next(.idle, nil, silent: true) == .idle, next(.upToDate, "2.4.0", silent: true) == .upToDate,
+              next(.checking, "2.4.0", silent: false) == .upToDate else { fail("comparsa automatica") }
+        if case .failed = next(.checking, nil, silent: false) {} else { fail("errore del controllo a mano") }
         print("Aggiorna: confronto versioni e titolo della release ok (in uso \(UpdateLogic.currentVersion) build \(UpdateLogic.currentBuild))")
     }
 
