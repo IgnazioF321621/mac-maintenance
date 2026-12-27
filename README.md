@@ -108,6 +108,8 @@ La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e d
 Le scelte restano salvate: la volta dopo, la posta nuova segue le stesse regole.
 
 ### Aggiornare l'app
+Neatnik controlla da solo se c'è una versione nuova: all'apertura, ogni 15 minuti e quando torni sull'app. Quando c'è, in fondo alla barra laterale compare **Aggiorna alla …**: un clic e si aggiorna e si riapre da solo. Se non ci riesce, segui la strada a mano qui sotto.
+
 Dalla versione 0.8.0 l'app si chiama **Neatnik**: dopo averla installata, metti nel Cestino la vecchia **Pulizia Mac** da Applicazioni (cronologia, ripristino e cartella PuliziaMac/organizza restano uguali) e in «Accesso completo al disco» attiva Neatnik.
 
 Scarica di nuovo **Neatnik.zip** dalla stessa pagina Releases e sostituisci l'app in Applicazioni. Potrebbe servire ripetere «Apri comunque» e riattivare l'«Accesso completo al disco».

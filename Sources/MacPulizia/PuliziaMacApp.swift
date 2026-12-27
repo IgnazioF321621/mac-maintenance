@@ -697,6 +697,17 @@ enum SelfTest {
         let json = Data(#"{"name":"Neatnik 1.8.4 – ultima versione","body":"Versione 1.8.4, compilata automaticamente"}"#.utf8)
         guard UpdateLogic.version(fromReleaseJSON: json) == "1.8.4" else { fail("versione dal titolo della release") }
         guard UpdateLogic.currentBuild > 0, Bundle.main.bundleIdentifier != nil || CommandLine.arguments.contains("--self-test") else { fail("versione in uso") }
+        // «Aggiorna» compare da solo: cosa mostra ogni controllo, in silenzio o chiesto a mano.
+        func next(_ s: Updater.State, _ found: String?, silent: Bool) -> Updater.State {
+            Updater.next(after: s, found: found, current: "2.4.0", silent: silent)
+        }
+        guard next(.upToDate, "2.4.1", silent: true) == .available("2.4.1"),
+              next(.idle, "2.4.1", silent: true) == .available("2.4.1"),
+              next(.available("2.4.1"), "2.4.2", silent: true) == .available("2.4.2"),
+              next(.available("2.4.1"), nil, silent: true) == .available("2.4.1"),
+              next(.idle, nil, silent: true) == .idle, next(.upToDate, "2.4.0", silent: true) == .upToDate,
+              next(.checking, "2.4.0", silent: false) == .upToDate else { fail("comparsa automatica") }
+        if case .failed = next(.checking, nil, silent: false) {} else { fail("errore del controllo a mano") }
         print("Aggiorna: confronto versioni e titolo della release ok (in uso \(UpdateLogic.currentVersion) build \(UpdateLogic.currentBuild))")
     }
 

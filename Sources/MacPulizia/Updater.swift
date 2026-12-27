@@ -123,25 +123,69 @@ final class Updater: ObservableObject {
     static let shared = Updater()
     enum State: Equatable { case idle, checking, upToDate, available(String), working, failed(String) }
     @Published var state: State = .idle
-    private var checkedAtLaunch = false
+    /// Ogni quanto guardare da solo mentre l'app resta aperta.
+    private static let every: TimeInterval = 15 * 60
+    /// Tornando sull'app si ricontrolla subito, ma non più spesso di così (GitHub accetta 60 richieste l'ora).
+    private static let minGap: TimeInterval = 3 * 60
+    private var watching = false
+    private var lastCheck = Date.distantPast
+    private var checkNumber = 0
+    /// Il motivo di un'installazione non riuscita resta visibile finché non si preme «Riprova».
+    private var installFailed = false
+
+    /// Controlla all'avvio, poi ogni 15 minuti e quando si torna su Neatnik: «Aggiorna» compare senza riaprire l'app.
+    func startWatching() {
+        guard !watching else { return }
+        watching = true
+        check(silent: true)
+        let timer = Timer(timeInterval: Self.every, repeats: true) { _ in
+            Task { @MainActor in Updater.shared.check(silent: true) }
+        }
+        timer.tolerance = 60
+        RunLoop.main.add(timer, forMode: .common)
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in Updater.shared.checkOnReturn() }
+        }
+    }
+
+    private func checkOnReturn() {
+        if Date().timeIntervalSince(lastCheck) >= Self.minGap { check(silent: true) }
+    }
 
     /// Guarda su GitHub se c'è una versione più nuova (senza scaricare l'app).
+    /// In silenzio non mostra né «Controllo…» né errori: cambia qualcosa solo se trova una novità.
     func check(silent: Bool) {
-        if silent { guard !checkedAtLaunch else { return }; checkedAtLaunch = true }
-        if state == .working { return }
-        state = .checking
+        if state == .working || state == .checking { return }
+        if silent && installFailed { return }
+        if !silent { installFailed = false; state = .checking }
+        lastCheck = Date()
+        checkNumber += 1
+        let number = checkNumber
         Task {
-            var req = URLRequest(url: UpdateLogic.releaseAPI)
+            // Sempre la risposta fresca di GitHub, mai quella tenuta in memoria dal controllo di prima.
+            var req = URLRequest(url: UpdateLogic.releaseAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
             req.setValue("Neatnik", forHTTPHeaderField: "User-Agent")
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             let result = try? await URLSession.shared.data(for: req)
-            guard let data = result?.0, (result?.1 as? HTTPURLResponse)?.statusCode == 200,
-                  let v = UpdateLogic.version(fromReleaseJSON: data) else {
-                state = silent ? .idle : .failed("Non riesco a controllare gli aggiornamenti: sei collegato a internet?")
-                return
+            // Nel frattempo è partito un altro controllo o l'installazione: questa risposta non serve più.
+            guard number == checkNumber, state != .working else { return }
+            var found: String?
+            if let data = result?.0, (result?.1 as? HTTPURLResponse)?.statusCode == 200 {
+                found = UpdateLogic.version(fromReleaseJSON: data)
             }
-            state = UpdateLogic.isNewer(v, than: UpdateLogic.currentVersion) ? .available(v) : (silent ? .idle : .upToDate)
+            let next = Self.next(after: state, found: found, current: UpdateLogic.currentVersion, silent: silent)
+            if next != state { state = next }
         }
+    }
+
+    /// Cosa mostrare dopo un controllo (`found` = versione su GitHub, nil se il controllo non è riuscito).
+    nonisolated static func next(after state: State, found: String?, current: String, silent: Bool) -> State {
+        guard let found else {
+            return silent ? state : .failed("Non riesco a controllare gli aggiornamenti: sei collegato a internet?")
+        }
+        if UpdateLogic.isNewer(found, than: current) { return .available(found) }
+        if silent { return state == .upToDate ? .upToDate : .idle }
+        return .upToDate
     }
 
     func install() {
@@ -152,8 +196,10 @@ final class Updater: ObservableObject {
                 let installed = try UpdateLogic.install(app)
                 UpdateLogic.relaunch(installed)
             } catch let f as UpdateLogic.Failure {
+                installFailed = true
                 state = .failed(f.text)
             } catch {
+                installFailed = true
                 state = .failed("Aggiornamento non riuscito: \(error.localizedDescription)")
             }
         }
@@ -181,6 +227,7 @@ struct UpdateFooter: View {
                 HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Scarico e installo…").font(.caption2) }
             case .upToDate:
                 Text("Hai l'ultima versione.").font(.caption2).foregroundStyle(.secondary)
+                Button("Controlla di nuovo") { up.check(silent: false) }.buttonStyle(.link).font(.caption2)
             case .failed(let t):
                 Text(t).font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 Button("Riprova") { up.check(silent: false) }.buttonStyle(.link).font(.caption2)
@@ -188,7 +235,7 @@ struct UpdateFooter: View {
                 Button("Cerca aggiornamenti") { up.check(silent: false) }.buttonStyle(.link).font(.caption2)
             }
         }
-        .task { up.check(silent: true) }
+        .task { up.startWatching() }
         .confirmationDialog("Installare la nuova versione di Neatnik?", isPresented: $confirm) {
             Button("Aggiorna e riavvia") { up.install() }
             Button("Annulla", role: .cancel) {}
