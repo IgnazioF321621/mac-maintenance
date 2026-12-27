@@ -60,6 +60,8 @@ final class MailModel: ObservableObject {
     @Published private(set) var senders: [MailSender] = []
     @Published private(set) var heavy: [MailMsg] = []
     @Published private(set) var oldUnread = 0
+    /// Copie in più della stessa mail nella stessa cartella.
+    @Published private(set) var copies: [MailMsg] = []
     /// Cartelle che Mail non ha creato: vanno fatte a mano.
     @Published private(set) var missingFolders: [String] = []
     @Published private(set) var runs: [MailRun] = []
@@ -74,6 +76,8 @@ final class MailModel: ObservableObject {
     private let demo: Bool
 
     static let trialSize = 5
+    /// Le copie si mettono da parte a gruppi, così Mail ha il tempo di mandarle al server.
+    static let copiesSize = 100
 
     nonisolated static var support: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pulizia Mac", isDirectory: true)
@@ -186,7 +190,7 @@ final class MailModel: ObservableObject {
         phase = .ready
         activity = ""
         if accounts.isEmpty { error = "Non trovo mail di iCloud o Gmail nell'app Mail." }
-        if account == nil { accountID = nil; folders = []; staying = []; senders = []; heavy = [] } else { rebuild() }
+        if account == nil { accountID = nil; folders = []; staying = []; senders = []; heavy = []; copies = [] } else { rebuild() }
     }
 
     func choose(_ id: String) {
@@ -257,6 +261,7 @@ final class MailModel: ObservableObject {
                 .map { Folder(path: $0.key, isNew: !existing.contains($0.key), groups: $0.value) }
                 .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
             let senders = MailSorter.senders(received)
+            let copies = MailSorter.copies(mine, account: account)
             let heavy = Array(received.filter { $0.size >= 5_000_000 }.sorted { $0.size > $1.size }.prefix(100))
             let limit = Date().addingTimeInterval(-365 * 86_400)
             let unread = received.filter { !$0.read && $0.date < limit }.count
@@ -267,6 +272,7 @@ final class MailModel: ObservableObject {
                 self.folders = folders
                 self.staying = groups.filter { $0.folder.isEmpty }
                 self.senders = senders
+                self.copies = copies
                 self.heavy = heavy
                 self.oldUnread = unread
             }
@@ -418,6 +424,37 @@ final class MailModel: ObservableObject {
         }
     }
 
+    /// La prima volta se ne spostano poche, per guardarle insieme.
+    var nextCopies: Int { min(copies.count, runs.contains { $0.copies == true && $0.account == accountID && $0.movedCount > 0 } ? Self.copiesSize : Self.trialSize) }
+
+    /// Mette le copie doppie in «Da eliminare». Non elimina nulla e lascia sempre una mail al suo posto.
+    func setAsideCopies() {
+        guard phase == .ready, let account, nextCopies > 0 else { return }
+        let own = Self.folders(of: account.id, in: boxes)
+        let to = MailSorter.reuse(MailSorter.bin, existing: own)
+        let moves = copies.prefix(nextCopies).map { m in
+            MailMove(id: UUID(), row: m.id, from: m.box, to: to, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date, name: Self.shown(m))
+        }
+        phase = .moving
+        flag.reset()
+        error = nil; info = nil; missingFolders = []
+        done = 0; total = moves.count
+        activity = "Metto da parte le copie…"
+        Task { [weak self] in
+            guard let self else { return }
+            if !own.contains(to) {
+                switch await Task.detached(operation: { Result { try MailMover.createFolders([to], account: account.id) } }).value {
+                case .failure(let e): self.show(e); self.phase = .ready; return
+                case .success(let missing):
+                    if !missing.isEmpty { self.missingFolders = missing; self.phase = .ready; return }
+                }
+            }
+            let run = MailRun(id: UUID(), date: Date(), account: account.id, accountName: account.name, into: account.id, copies: true, moves: moves)
+            let stopped = await self.perform(run)
+            await self.check(run.id, trial: false, stopped: stopped)
+        }
+    }
+
     /// Sposta a piccoli gruppi. Prima di ogni gruppo il registro dice già cosa sta per succedere:
     /// anche se il Mac si spegne a metà, si può annullare. Restituisce true se si è fermato prima della fine.
     private func perform(_ run: MailRun) async -> Bool {
@@ -476,7 +513,7 @@ final class MailModel: ObservableObject {
         for _ in 0..<6 where !missing.isEmpty {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             content = await Task.detached { try? MailIndex.read() }.value
-            if let c = content { missing = MailUndo.find(asked, in: c.messages, account: runs[r].target).missing }
+            if let c = content { missing = MailUndo.find(asked, in: c.messages, account: runs[r].target, copies: runs[r].copies == true).missing }
         }
         let lost = Set(missing.map(\.id))
         let arrived = asked.count - lost.count
@@ -504,7 +541,7 @@ final class MailModel: ObservableObject {
             info = "Prova riuscita: \(arrived) mail al loro posto. Sono elencate al passo «Riordina»: guardale in Mail\(runs[r].target != runs[r].account ? ", anche su iPhone, e controlla che la data sia quella giusta" : "") e, se ti va bene, sposta le altre." + extra
             update { $0.trialOK = true }
         } else {
-            info = "\(arrived) mail al loro posto"
+            info = (runs[r].copies == true ? "\(arrived) copie messe in «\(MailSorter.bin)»" : "\(arrived) mail al loro posto")
                 + (missing.isEmpty ? "" : ", \(missing.count) che non ritrovo ancora nella cartella nuova")
                 + (failed > 0 ? ", \(failed) non spostate" : "") + (stopped ? ". Mi sono fermato prima della fine." : ".") + extra
         }
@@ -606,7 +643,7 @@ final class MailModel: ObservableObject {
                 self.phase = self.messages.isEmpty ? .idle : .ready
                 return
             }
-            let (found, missing) = MailUndo.find(run.undoable, in: content.messages, account: run.target)
+            let (found, missing) = MailUndo.find(run.undoable, in: content.messages, account: run.target, copies: run.copies == true)
             self.total = found.count
             self.activity = "Riporto le mail al loro posto…"
             var back = 0

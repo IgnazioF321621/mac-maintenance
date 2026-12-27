@@ -35,6 +35,8 @@ struct MailView: View {
                 if !mail.accounts.isEmpty {
                     accountsStep
                     if mail.account != nil {
+                        // Prima di riordinare: altrimenti si spostano anche le copie.
+                        if !mail.copies.isEmpty && !mail.crossing { copiesBox }
                         settingsStep
                         if usesClaude { claudeStep }
                         moveStep
@@ -250,6 +252,29 @@ struct MailView: View {
         }
         .labelsHidden()
         .frame(maxWidth: 460, alignment: .leading)
+    }
+
+    /// La stessa mail due volte nella stessa cartella: si mette da parte la copia, l'altra resta.
+    private var copiesBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Mail doppie").font(.headline)
+            Text(mail.copies.count == 1 ? "1 mail è una copia di un'altra nella stessa cartella." : "\(mail.copies.count) mail sono copie di altre nella stessa cartella.").monospacedDigit()
+            ForEach(copyFolders.prefix(6), id: \.0) { f in
+                HStack { Text(f.0).lineLimit(1).truncationMode(.middle); Spacer(); Text("\(f.1)").monospacedDigit() }
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if copyFolders.count > 6 { note("E altre \(copyFolders.count - 6) cartelle.") }
+            Button(mail.nextCopies == 1 ? "Metti da parte 1 copia" : "Metti da parte \(mail.nextCopies) copie") { mail.setAsideCopies() }.buttonStyle(.borderedProminent)
+            note("Vanno nella cartella «\(MailSorter.bin)» di Mail. Una resta sempre al suo posto e Neatnik non elimina nulla: le guardi e le elimini tu. Prima ne sposto poche, poi a gruppi di \(MailModel.copiesSize).")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .disabled(mail.phase != .ready)
+    }
+
+    private var copyFolders: [(String, Int)] {
+        Dictionary(grouping: mail.copies, by: \.box).map { ($0.key, $0.value.count) }.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
     }
 
     /// Un lavoro a parte, sotto i passi: una cartella intera in un'altra.

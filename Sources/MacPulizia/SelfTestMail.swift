@@ -191,6 +191,24 @@ extension SelfTest {
                                size: t.size, read: t.read, flagged: t.flagged, bulk: t.bulk, places: ["Casa"])
         guard MailUndo.find([mv], in: [t], account: "AAA").found.first?.msg.id == 99, MailUndo.find([mv], in: [s], account: "AAA").missing.count == 1,
               MailUndo.find([mv], in: [t, t], account: "AAA").found.isEmpty else { fail("annulla") }
+        // Mail doppie: se ne mette da parte una sola volta la copia, mai l'originale, mai nel dubbio e mai dalle «Rate in corso».
+        func dup(_ id: Int64, _ path: String, code: Int64 = 7, size: Int64 = 10, subject: String = "Ricevuta", flagged: Bool = false, read: Bool = true, places: Set<String>? = nil) -> MailMsg {
+            MailMsg(id: id, account: "AAA", box: path, kind: MailBoxKind.of(path: path), address: "info@negozio.it", name: "", subject: subject, date: now, size: size, read: read,
+                    flagged: flagged, bulk: false, places: places ?? [path], sent: now, code: code)
+        }
+        func extra(_ l: [MailMsg]) -> [Int64] { MailSorter.copies(l, account: a).map(\.id) }
+        guard extra([dup(1, "Casa"), dup(2, "Casa"), dup(3, "Casa")]) == [2, 3], extra([dup(1, "Casa", read: false), dup(2, "Casa")]) == [1],
+              extra([dup(1, "Casa"), dup(2, "Casa", flagged: true)]) == [1], extra([dup(1, "Casa", flagged: true), dup(2, "Casa", flagged: true)]) == [],
+              extra([dup(1, "Casa"), dup(2, "Altro")]) == [], extra([dup(1, "Casa"), dup(2, "Casa", code: 8)]) == [], extra([dup(1, "Casa"), dup(2, "Casa", subject: "Altra")]) == [],
+              extra([dup(1, "Casa", code: 0), dup(2, "Casa", code: 0)]) == [2], extra([dup(1, "Casa", code: 0), dup(2, "Casa", code: 0, size: 11)]) == [],
+              extra([dup(1, casa), dup(2, casa)]) == [], extra([dup(1, MailSorter.bin), dup(2, MailSorter.bin)]) == [], extra([dup(1, "Sent Messages"), dup(2, "Sent Messages")]) == [],
+              extra([dup(1, "Casa", places: ["Casa", "Altro"]), dup(2, "Casa", places: ["Casa", "Altro"])]) == [] else { fail("mail doppie") }
+        // Le copie messe da parte non si riprendono e non fanno da casa al mittente; se si annulla, ognuna si riporta una volta sola.
+        let parte = [dup(1, "Casa"), dup(2, MailSorter.bin), dup(3, MailSorter.bin), dup(4, MailSorter.bin)]
+        let via = [2, 3].map { MailMove(id: UUID(), row: Int64($0), from: "Casa", to: MailSorter.bin, address: "info@negozio.it", subject: "Ricevuta", key: parte[0].key, state: .moved) }
+        guard MailSorter.habits(parte) == ["info@negozio.it": "Casa"], MailSorter.movable(parte, account: a, scope: .all, keepDays: 0, now: now).map(\.id) == [1],
+              MailUndo.find(via, in: parte, account: "AAA", copies: true).found.map(\.msg.id) == [2, 3],
+              MailUndo.find(via, in: Array(parte.prefix(2)), account: "AAA", copies: true).missing.count == 1 else { fail("copie da parte") }
         print("Posta ok: \(c.messages.count) mail finte, \(MailSorter.plan(list, rules: rules, tree: .numbered, existing: existing).count) gruppi")
     }
 }

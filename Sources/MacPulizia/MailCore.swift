@@ -75,6 +75,8 @@ struct MailMsg: Identifiable, Equatable {
     var sent: Date? = nil
     /// A chi è indirizzata: si legge solo per la posta inviata.
     var to: [String] = []
+    /// Il codice che la mail porta con sé (Message-ID), uguale in tutte le sue copie. 0 = Mail non lo dice.
+    var code: Int64 = 0
 
     /// Riconosce la stessa mail anche dopo lo spostamento, quando Mail le dà un numero nuovo.
     var key: String { "\(address)|\(Int64((sent ?? date).timeIntervalSince1970))|\(subject)" }
@@ -272,7 +274,7 @@ enum MailSorter {
         // Chi scrive per una pratica in corso può averne molte: la cartella non si indovina dal mittente.
         let cases = Set(messages.filter { $0.kind == .user && isLocked($0.box) }.map(\.address))
         // «1. INBOX» è la cartella delle cose da guardare: non è la casa di nessuno.
-        for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user && !isTray($0.box) }, by: \.address) where !address.isEmpty {
+        for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user && !isTray($0.box) && !isBin($0.box) }, by: \.address) where !address.isEmpty {
             let folders = Dictionary(grouping: list, by: \.box).mapValues(\.count)
             if let top = folders.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), top.value * 3 >= list.count * 2 { out[address] = top.key }
         }
@@ -287,6 +289,27 @@ enum MailSorter {
 
     static let tray = "1. INBOX"
     static func isTray(_ path: String) -> Bool { path.range(of: #"^\d+\.? INBOX$"#, options: [.regularExpression, .caseInsensitive]) != nil }
+
+    /// Dove finiscono le copie doppie: le guardi e le elimini tu. Neatnik non le riprende e non la conta come casa di nessuno.
+    static let bin = "Da eliminare"
+    static func isBin(_ path: String) -> Bool { path.compare(bin, options: .caseInsensitive) == .orderedSame }
+
+    /// Le copie in più della stessa mail nella stessa cartella. Una resta sempre al suo posto.
+    /// Devono coincidere mittente, data, oggetto e codice della mail; senza codice, anche la dimensione. Nel dubbio non è una copia.
+    static func copies(_ messages: [MailMsg], account: MailAccount) -> [MailMsg] {
+        let mine = messages.filter { m in
+            m.account == account.id && !m.kind.isSystem && !m.address.isEmpty && !isLocked(m.box) && !isBin(m.box)
+                // Con Gmail la stessa mail può stare sotto più etichette: non è una copia.
+                && m.places.count <= 1 && m.sent != nil
+        }
+        var out: [MailMsg] = []
+        for list in Dictionary(grouping: mine, by: { "\($0.box)|\($0.code != 0 ? "c\($0.code)" : "d\($0.size)")|\($0.key)" }).values where list.count > 1 {
+            // Resta quella con la bandierina, poi quella già letta, poi la più vecchia. Le altre con la bandierina non si toccano.
+            func rank(_ m: MailMsg) -> (Int, Int, Int64) { (m.flagged ? 0 : 1, m.read ? 0 : 1, m.id) }
+            out += list.sorted { rank($0) < rank($1) }.dropFirst().filter { !$0.flagged }
+        }
+        return out.sorted { ($0.box, $0.id) < ($1.box, $1.id) }
+    }
 
     private static func topicFolder(address: String, name: String, subjects: [String], bulk: Bool, tree: MailTree) -> String {
         let who = (address + " " + name).lowercased()
@@ -349,7 +372,7 @@ enum MailSorter {
         return messages.filter { m in
             // Già arrivata nell'altra casella (Gmail può tenerne una copia): non si porta due volte.
             if !already.isEmpty && already.contains(m.key) { return false }
-            if m.kind == .user && isLocked(m.box) { return false }
+            if m.kind == .user && (isLocked(m.box) || isBin(m.box)) { return false }
             // Una cartella che si unisce a un'altra si sposta tutta, comprese le mail contrassegnate e le tue risposte.
             if m.account == account.id && m.kind == .user && whole.contains(m.box) { return !m.address.isEmpty }
             return m.account == account.id && scope.covers(m.kind) && !m.flagged && !m.address.isEmpty
@@ -470,6 +493,8 @@ struct MailRun: Codable, Identifiable, Equatable {
     /// La casella di destinazione; nil = la stessa.
     var into: String? = nil
     var auto: Bool? = nil
+    /// Copie doppie messe da parte: hanno tutte gli stessi dati, quindi una vale l'altra.
+    var copies: Bool? = nil
     var moves: [MailMove]
     var target: String { into ?? account }
     var movedCount: Int { moves.filter { $0.state == .moved }.count }
@@ -479,12 +504,16 @@ struct MailRun: Codable, Identifiable, Equatable {
 
 enum MailUndo {
     /// Cerca dove si trovano ora le mail spostate. Se due mail sono indistinguibili non si indovina: restano dove sono.
-    static func find(_ moves: [MailMove], in messages: [MailMsg], account: String) -> (found: [(move: MailMove, msg: MailMsg)], missing: [MailMove]) {
+    static func find(_ moves: [MailMove], in messages: [MailMsg], account: String, copies: Bool = false) -> (found: [(move: MailMove, msg: MailMsg)], missing: [MailMove]) {
         let byKey = Dictionary(grouping: messages.filter { $0.account == account }, by: \.key)
         var found: [(move: MailMove, msg: MailMsg)] = [], missing: [MailMove] = []
+        var used = Set<Int64>()
         for v in moves {
             let here = (byKey[v.key] ?? []).filter { $0.box == v.to || $0.places.contains(v.to) }
-            if here.count == 1 { found.append((v, here[0])) } else { missing.append(v) }
+            if copies {
+                // Copie della stessa mail: a ogni spostamento ne corrisponde una, mai due volte la stessa.
+                if let m = here.first(where: { !used.contains($0.id) }) { used.insert(m.id); found.append((v, m)) } else { missing.append(v) }
+            } else if here.count == 1 { found.append((v, here[0])) } else { missing.append(v) }
         }
         return (found, missing)
     }

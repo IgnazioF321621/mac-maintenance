@@ -150,9 +150,10 @@ enum MailIndex {
         let size = m.contains("size") ? "m.size" : "0"
         let bulk = m.contains("unsubscribe_type") ? "m.unsubscribe_type" : "0"
         let sent = m.contains("date_sent") ? "m.date_sent" : "0"
+        let code = m.contains("message_id") ? "m.message_id" : "0"
         let comment = try columns(db, "addresses").contains("comment") ? "a.comment" : "''"
         let sql = """
-        SELECT m.ROWID, m.mailbox, a.address, \(comment), \(prefix), s.subject, m.date_received, \(size), m.read, m.flagged, \(bulk), \(sent)
+        SELECT m.ROWID, m.mailbox, a.address, \(comment), \(prefix), s.subject, m.date_received, \(size), m.read, m.flagged, \(bulk), \(sent), \(code)
         FROM messages m LEFT JOIN addresses a ON a.ROWID = m.sender LEFT JOIN subjects s ON s.ROWID = m.subject
         WHERE m.deleted = 0
         """
@@ -173,7 +174,8 @@ enum MailIndex {
                 date: Date(timeIntervalSince1970: sqlite3_column_double(st, 6) + offset),
                 size: max(0, sqlite3_column_int64(st, 7)), read: sqlite3_column_int64(st, 8) != 0, flagged: sqlite3_column_int64(st, 9) != 0,
                 bulk: sqlite3_column_int64(st, 10) != 0, places: Set(places.map(\.path)),
-                sent: sqlite3_column_int64(st, 11) > 0 ? Date(timeIntervalSince1970: sqlite3_column_double(st, 11) + offset) : nil))
+                sent: sqlite3_column_int64(st, 11) > 0 ? Date(timeIntervalSince1970: sqlite3_column_double(st, 11) + offset) : nil,
+                code: sqlite3_column_int64(st, 12)))
         }
         // I destinatari servono solo per la posta inviata. Se la tabella è diversa da quella conosciuta si fa senza: quelle mail restano in «Inviati».
         let r = try columns(db, "recipients")
