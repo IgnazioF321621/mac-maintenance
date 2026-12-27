@@ -218,6 +218,16 @@ struct MailView: View {
                     Picker("", selection: setting(\.scope)) { ForEach(MailScope.allCases) { Text($0.rawValue).tag($0) } }
                     if mail.settings.scope == .all { note("Le mail già in una tua cartella si spostano solo se tu, o la proposta di Claude, avete scelto una cartella per quel mittente.") }
                 }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Quanto divido?").font(.callout.bold())
+                    Toggle("Una cartella per ogni mittente", isOn: Binding(get: { mail.settings.perSender == true }, set: { mail.choosePerSender($0) }))
+                    note("Come in Documenti: chi ha almeno 2 mail ha la sua cartella dentro la categoria. Le cartelle le propone Claude: prepara l'elenco al passo 3.")
+                    if !mail.settings.onlyRules {
+                        Toggle("Dentro anche le mail che ho inviato", isOn: Binding(get: { mail.settings.withSent == true }, set: { mail.chooseSent($0) }))
+                        note("Spariscono da «Inviati», anche su iPhone e iPad, e le trovi nella cartella di chi le ha ricevute. Se i destinatari stanno in cartelle diverse, restano in «Inviati».")
+                    }
+                }
+                .frame(maxWidth: 460, alignment: .leading)
                 question("Lascio in arrivo le più recenti?") {
                     Picker("", selection: setting(\.keepDays)) {
                         Text("No, le riordino tutte").tag(0)
@@ -228,7 +238,7 @@ struct MailView: View {
                 }
             }
             Button(changing ? "Fatto" : "Cambia") { changing.toggle() }
-            note("Restano sempre al loro posto le mail con la bandierina, quelle scritte da te, le bozze, l'indesiderata, il cestino e le cartelle dentro «Rate in corso».")
+            note("Restano sempre al loro posto le mail con la bandierina, \(mail.settings.withSent == true ? "" : "quelle scritte da te, ")le bozze, l'indesiderata, il cestino e le cartelle dentro «Rate in corso».")
         }
         .disabled(mail.busy)
     }
@@ -400,7 +410,7 @@ struct MailView: View {
     private func groupRow(_ g: MailGroup) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(g.name.isEmpty ? g.address : g.name).lineLimit(1)
+                Text(g.sent ? "Inviate a \(g.address)" : g.name.isEmpty ? g.address : g.name).lineLimit(1)
                 Text(g.name.isEmpty ? (g.messages.first?.subject ?? "") : g.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             .help(g.messages.prefix(8).map(\.subject).joined(separator: "\n"))

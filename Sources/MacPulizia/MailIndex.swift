@@ -175,6 +175,18 @@ enum MailIndex {
                 bulk: sqlite3_column_int64(st, 10) != 0, places: Set(places.map(\.path)),
                 sent: sqlite3_column_int64(st, 11) > 0 ? Date(timeIntervalSince1970: sqlite3_column_double(st, 11) + offset) : nil))
         }
+        // I destinatari servono solo per la posta inviata. Se la tabella è diversa da quella conosciuta si fa senza: quelle mail restano in «Inviati».
+        let r = try columns(db, "recipients")
+        if let message = ["message", "message_id"].first(where: r.contains), let address = ["address", "address_id"].first(where: r.contains) {
+            let place = Dictionary(out.messages.indices.filter { out.messages[$0].kind == .sent }.map { (out.messages[$0].id, $0) }, uniquingKeysWith: { a, _ in a })
+            if !place.isEmpty {
+                try rows(db, "SELECT r.\(message), a.address FROM recipients r JOIN addresses a ON a.ROWID = r.\(address) ORDER BY r.ROWID") { st in
+                    guard let i = place[sqlite3_column_int64(st, 0)] else { return }
+                    let who = text(st, 1).lowercased().trimmingCharacters(in: .whitespaces)
+                    if !who.isEmpty && !out.messages[i].to.contains(who) { out.messages[i].to.append(who) }
+                }
+            }
+        }
         return out
     }
 }

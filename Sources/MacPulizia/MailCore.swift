@@ -73,6 +73,8 @@ struct MailMsg: Identifiable, Equatable {
     var places: Set<String> = []
     /// Quando è stata scritta: a differenza di quella di arrivo non cambia passando da una casella a un'altra.
     var sent: Date? = nil
+    /// A chi è indirizzata: si legge solo per la posta inviata.
+    var to: [String] = []
 
     /// Riconosce la stessa mail anche dopo lo spostamento, quando Mail le dà un numero nuovo.
     var key: String { "\(address)|\(Int64((sent ?? date).timeIntervalSince1970))|\(subject)" }
@@ -145,11 +147,13 @@ struct MailMerge: Codable, Equatable {
 
 /// Le mail di un mittente che vanno nella stessa cartella.
 struct MailGroup: Identifiable, Equatable {
-    var id: String { address + "→" + folder }
+    var id: String { address + "→" + folder + (sent ? "→inviate" : "") }
     let address: String
     let name: String
     let folder: String
     var messages: [MailMsg]
+    /// Mail scritte da te a `address`.
+    var sent = false
     var bytes: Int64 { messages.reduce(0) { $0 + $1.size } }
 }
 
@@ -394,6 +398,31 @@ enum MailSorter {
                 let key = address + "→" + target
                 groups[key, default: MailGroup(address: address, name: name, folder: target, messages: [])].messages.append(m)
             }
+        }
+        return groups.values.sorted { $0.messages.count != $1.messages.count ? $0.messages.count > $1.messages.count : $0.id < $1.id }
+    }
+}
+
+extension MailSorter {
+    /// Le mail che hai scritto tu, nella cartella della persona o dell'ente a cui scrivi.
+    /// Solo se la cartella è una sola: se i destinatari stanno in cartelle diverse, o una mail riguarda le «Rate in corso», resta in «Inviati».
+    static func sentPlan(_ messages: [MailMsg], account: MailAccount, rules: [MailRule], habits: [String: String], existing: [String],
+                         keepDays: Int, already: Set<String> = [], now: Date = Date()) -> [MailGroup] {
+        let limit = now.addingTimeInterval(-Double(keepDays) * 86_400)
+        let sorted = rules.sorted { $0.weight > $1.weight }
+        var groups: [String: MailGroup] = [:]
+        for m in messages where m.account == account.id && m.kind == .sent && !m.flagged && !m.address.isEmpty
+            && (keepDays == 0 || m.date < limit) && !already.contains(m.key) {
+            var folders = Set<String>(), who = ""
+            for r in m.to where !account.addresses.contains(r) && r != m.address {
+                guard let raw = sorted.first(where: { $0.matches(address: r, subject: m.subject) })?.cartella ?? habits[r] else { continue }
+                // Regola vuota o cartella protetta: la mail non si tocca.
+                let f = folder(raw).map { reuse($0, existing: existing) } ?? ""
+                folders.insert(f.isEmpty || isLocked(f) || isTray(f) ? "" : f)
+                if who.isEmpty { who = r }
+            }
+            guard folders.count == 1, let f = folders.first, !f.isEmpty else { continue }
+            groups[who + "→" + f, default: MailGroup(address: who, name: "", folder: f, messages: [], sent: true)].messages.append(m)
         }
         return groups.values.sorted { $0.messages.count != $1.messages.count ? $0.messages.count > $1.messages.count : $0.id < $1.id }
     }

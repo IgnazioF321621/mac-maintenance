@@ -23,6 +23,10 @@ final class MailModel: ObservableObject {
         var auto = false
         /// Da sola sposta anche le mail non lette. Facoltativo: le scelte salvate prima non ce l'hanno.
         var autoUnread: Bool? = nil
+        /// Una cartella per ogni mittente: rientrano anche le mail già in cartella, se una regola dice dove vanno.
+        var perSender: Bool? = nil
+        /// Anche le mail inviate vanno nella cartella del destinatario.
+        var withSent: Bool? = nil
         /// La prova con poche mail è riuscita: si può riordinare tutto.
         var trialOK = false
     }
@@ -105,6 +109,8 @@ final class MailModel: ObservableObject {
         case .simple: "in due cartelle, «Documenti» e «Newsletter»"
         }
         var out = "Riordino \(what), \(folders)" + (crossing ? " di «\(target?.name ?? "")»." : ".")
+        if s.perSender == true { out += " Ogni mittente ha la sua cartella, con la proposta di Claude." }
+        if s.withSent == true && !s.onlyRules { out += " Le mail che hai inviato vanno nella cartella di chi le ha ricevute." }
         if s.keepDays > 0 { out += " Gli ultimi \(s.keepDays) giorni restano in arrivo." }
         if crossing && s.onlyRules { out += " Sposto solo i mittenti che scegli tu." }
         else if crossing && s.restToTray { out += " Le mail che non riconosco vanno in «\(MailSorter.tray)»." }
@@ -219,14 +225,22 @@ final class MailModel: ObservableObject {
     }
 
     /// Cosa si può muovere e dove andrebbe. Vale per la proposta a schermo e per lo smistamento automatico.
-    nonisolated private static func propose(_ messages: [MailMsg], account: MailAccount, to: String, settings s: Settings, existing: [String]) -> ([MailMsg], [MailGroup]) {
+    nonisolated private static func propose(_ messages: [MailMsg], account: MailAccount, to: String, settings s: Settings, existing: [String], auto: Bool = false) -> ([MailMsg], [MailGroup]) {
         let cross = to != account.id
         let there = messages.filter { $0.account == to }
         let merges = cross ? [] : s.merges
-        let movable = MailSorter.movable(messages, account: account, scope: s.scope, keepDays: s.keepDays, merges: merges,
-                                         already: cross ? Set(there.map(\.key)) : [])
-        let groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: MailSorter.habits(there), merges: merges,
+        let already = cross ? Set(there.map(\.key)) : []
+        // Da sola non tocca mai ciò che è già in cartella: se sposti una mail a mano, resta dove l'hai messa.
+        let scope: MailScope = auto ? (s.scope == .all ? .inboxArchive : s.scope) : s.perSender == true ? .all : s.scope
+        var movable = MailSorter.movable(messages, account: account, scope: scope, keepDays: s.keepDays, merges: merges, already: already)
+        let habits = MailSorter.habits(there)
+        var groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: habits, merges: merges,
                                      cross: cross, ideas: !s.onlyRules, rest: cross && s.restToTray ? MailSorter.tray : "")
+        if s.withSent == true && !s.onlyRules {
+            let sent = MailSorter.sentPlan(messages, account: account, rules: s.rules, habits: habits, existing: existing, keepDays: s.keepDays, already: already)
+            movable += sent.flatMap(\.messages)
+            groups += sent
+        }
         return (movable, groups)
     }
 
@@ -306,8 +320,13 @@ final class MailModel: ObservableObject {
     func export() {
         guard phase == .ready, let account else { return }
         do {
-            try MailHandoff.write(MailHandoff.inventory(movable, account: account, tree: settings.tree, existing: existingFolders,
-                                                        habits: MailSorter.habits(messages.filter { $0.account == target?.id })), to: ChatHandoff.folder)
+            var inv = MailHandoff.inventory(movable.filter { $0.kind != .sent }, account: account, tree: settings.tree, existing: existingFolders,
+                                            habits: MailSorter.habits(messages.filter { $0.account == target?.id }))
+            if settings.perSender == true {
+                inv.istruzioni += MailHandoff.perSender
+                inv.cartelleDocumenti = MailHandoff.documentFolders()
+            }
+            try MailHandoff.write(inv, to: ChatHandoff.folder)
             info = "Elenco pronto. Ora copia la frase e scrivila a Claude nella chat del progetto."
             error = nil
         } catch { self.error = "Non riesco a scrivere l'elenco: \(error.localizedDescription)" }
@@ -340,18 +359,30 @@ final class MailModel: ObservableObject {
 
     func stop() { flag.cancel() }
 
+    /// Il nome nell'elenco delle mail spostate: per quelle inviate conta a chi hai scritto.
+    private static func shown(_ m: MailMsg) -> String? {
+        m.kind == .sent ? "Inviata a \(m.to.first ?? "?")" : m.name.isEmpty ? nil : m.name
+    }
+
+    /// Cartella per mittente e posta inviata cambiano molto: prima di «Sposta tutte» e dello smistamento automatico si rifà la prova.
+    func choosePerSender(_ on: Bool) { update { $0.perSender = on; if on { $0.trialOK = false } } }
+    func chooseSent(_ on: Bool) { update { $0.withSent = on; if on { $0.trialOK = false } } }
+
     /// `trial`: solo poche mail, per controllare insieme che tutto vada bene.
     func move(trial: Bool) {
         guard phase == .ready, let account, !folders.isEmpty, trial || settings.trialOK else { return }
         var chosen: [(MailMsg, String)] = []
         // La prova prende una mail per cartella, così si controllano più destinazioni.
         if trial {
-            for f in folders.prefix(Self.trialSize) { if let m = f.groups.first?.messages.first { chosen.append((m, f.path)) } }
+            // Se ci sono mail inviate, una si prova sempre.
+            let sent = folders.lazy.compactMap { f in f.groups.first { $0.sent }?.messages.first.map { ($0, f.path) } }.first
+            for f in folders.prefix(Self.trialSize - (sent == nil ? 0 : 1)) { if let m = f.groups.first(where: { !$0.sent })?.messages.first { chosen.append((m, f.path)) } }
+            if let sent { chosen.append(sent) }
         } else {
             for f in folders { for g in f.groups { for m in g.messages { chosen.append((m, f.path)) } } }
         }
         let moves = chosen.map { m, to in
-            MailMove(id: UUID(), row: m.id, from: m.box, to: to, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date, name: m.name.isEmpty ? nil : m.name)
+            MailMove(id: UUID(), row: m.id, from: m.box, to: to, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date, name: Self.shown(m))
         }
         let wanted = Set(moves.map(\.to)), into = target?.id ?? account.id
         let create = MailSorter.toCreate(wanted, existing: Set(existingFolders))
@@ -525,12 +556,12 @@ final class MailModel: ObservableObject {
                 let to = s.into ?? a.id
                 guard to == a.id || found.contains(where: { $0.id == to }) else { continue }
                 let existing = Self.folders(of: to, in: content.boxes)
-                let (_, groups) = await Task.detached(priority: .utility) { Self.propose(content.messages, account: a, to: to, settings: s, existing: existing) }.value
+                let (_, groups) = await Task.detached(priority: .utility) { Self.propose(content.messages, account: a, to: to, settings: s, existing: existing, auto: true) }.value
                 let known = Set(existing)
                 // Da sola usa solo cartelle che ci sono già, e nella stessa casella aspetta che la mail sia stata letta.
                 let moves = groups.filter { known.contains($0.folder) }.flatMap { g in
                     g.messages.filter { to != a.id || $0.read || s.autoUnread == true }.map { m in
-                        MailMove(id: UUID(), row: m.id, from: m.box, to: g.folder, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date)
+                        MailMove(id: UUID(), row: m.id, from: m.box, to: g.folder, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date, name: Self.shown(m))
                     }
                 }.prefix(200)
                 guard !moves.isEmpty else { continue }

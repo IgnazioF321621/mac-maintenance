@@ -27,6 +27,8 @@ extension SelfTest {
         CREATE TABLE addresses(address TEXT, comment TEXT);
         CREATE TABLE subjects(subject TEXT);
         CREATE TABLE labels(message_id INTEGER, mailbox_id INTEGER);
+        CREATE TABLE recipients(message INTEGER, type INTEGER, address INTEGER, position INTEGER);
+        INSERT INTO recipients VALUES (4,0,4,0),(4,1,1,1),(1,0,3,0);
         CREATE TABLE messages(sender INTEGER, subject_prefix TEXT, subject INTEGER, date_received INTEGER, mailbox INTEGER,
           size INTEGER, read INTEGER, flagged INTEGER, deleted INTEGER, unsubscribe_type INTEGER);
         INSERT INTO mailboxes VALUES ('imap://AAA/INBOX'),('imap://AAA/Sent%20Messages'),('imap://AAA/4.%20FINANZA%20E%20FISCO/Banche'),
@@ -164,6 +166,24 @@ extension SelfTest {
         }
         guard free.map(\.id) == [1], goes([]) == [""], goes([MailRule(mittente: "@paypal.it", cartella: casa)]) == [""],
               goes([MailRule(mittente: "@paypal.it", cartella: "Acquisti")]) == ["Acquisti"], !MailSorter.isLocked("Rate in corso vecchie") else { fail("rate in corso \(free.map(\.id)) \(goes([])) \(goes([MailRule(mittente: "@paypal.it", cartella: casa)])) \(goes([MailRule(mittente: "@paypal.it", cartella: "Acquisti")]))") }
+        // Le mail inviate seguono il destinatario, ma solo se la cartella è una e non riguarda le rate.
+        guard msg(4).to == ["amico@example.com", "info@enel.it"], msg(1).to.isEmpty else { fail("destinatari \(msg(4).to)") }
+        func inviata(_ id: Int64, _ to: [String], flagged: Bool = false) -> MailMsg {
+            var m = at(id, "Sent Messages", "me@icloud.com", flagged: flagged); m.to = to; return m
+        }
+        let scritte = [inviata(1, ["amico@example.com"]), inviata(2, ["amico@example.com", "info@enel.it"]), inviata(3, ["amico@example.com", "boh@boh.it"]),
+                       inviata(4, ["rate@paypal.it"]), inviata(5, ["boh@boh.it"]), inviata(6, ["amico@example.com", "rate@paypal.it"]),
+                       inviata(7, ["amico@example.com"], flagged: true), inviata(8, ["me@icloud.com"]), inviata(9, ["x@no.it"]), at(10, "INBOX", "amico@example.com")]
+        func seguono(_ days: Int) -> [Int64: String] {
+            var out: [Int64: String] = [:]
+            for g in MailSorter.sentPlan(scritte, account: a, rules: [MailRule(mittente: "@example.com", cartella: "3. BUSINESS/Amico"), MailRule(mittente: "@no.it", cartella: "")],
+                                         habits: ["info@enel.it": "Casa", "rate@paypal.it": "", "x@no.it": "Casa"], existing: [], keepDays: days, now: now) {
+                if !g.sent { fail("gruppo delle inviate") }
+                for m in g.messages { out[m.id] = g.folder }
+            }
+            return out
+        }
+        guard seguono(0) == [1: "3. BUSINESS/Amico", 3: "3. BUSINESS/Amico"], seguono(60).isEmpty else { fail("mail inviate \(seguono(0))") }
         // I registri della 2.1.0 non hanno il nome del mittente: si devono leggere lo stesso.
         guard mv.outcome.contains("Casa"), let raw = try? JSONEncoder().encode(mv), !String(decoding: raw, as: UTF8.self).contains("\"name\""),
               (try? JSONDecoder().decode(MailMove.self, from: raw)) == mv else { fail("registro delle mail spostate") }
