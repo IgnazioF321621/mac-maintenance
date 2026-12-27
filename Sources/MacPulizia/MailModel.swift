@@ -21,6 +21,8 @@ final class MailModel: ObservableObject {
         var restToTray = false
         /// La posta nuova si smista da sola mentre Neatnik e Mail sono aperti.
         var auto = false
+        /// Da sola sposta anche le mail non lette. Facoltativo: le scelte salvate prima non ce l'hanno.
+        var autoUnread: Bool? = nil
         /// La prova con poche mail è riuscita: si può riordinare tutto.
         var trialOK = false
     }
@@ -527,7 +529,7 @@ final class MailModel: ObservableObject {
                 let known = Set(existing)
                 // Da sola usa solo cartelle che ci sono già, e nella stessa casella aspetta che la mail sia stata letta.
                 let moves = groups.filter { known.contains($0.folder) }.flatMap { g in
-                    g.messages.filter { to != a.id || $0.read }.map { m in
+                    g.messages.filter { to != a.id || $0.read || s.autoUnread == true }.map { m in
                         MailMove(id: UUID(), row: m.id, from: m.box, to: g.folder, address: m.address, subject: m.subject, key: m.key, state: .failed, arrived: m.date)
                     }
                 }.prefix(200)

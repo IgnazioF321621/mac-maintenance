@@ -313,9 +313,13 @@ struct MailView: View {
             } else {
                 Divider()
                 Toggle("Smista da sola la posta nuova di «\(mail.account?.name ?? "")»", isOn: setting(\.auto)).disabled(mail.busy)
+                if mail.settings.auto && !mail.crossing {
+                    Toggle("Anche le mail che non ho ancora letto", isOn: Binding(get: { mail.settings.autoUnread == true }, set: { v in mail.update { $0.autoUnread = v } }))
+                }
                 Toggle("Apri Neatnik quando accendo il Mac", isOn: Binding(get: { mail.opensAtLogin }, set: { mail.setOpensAtLogin($0) }))
                 note("Ogni 15 minuti, mentre Neatnik e Mail sono aperti, con le scelte del passo 2. A Mac spento la posta aspetta e viene smistata alla riaccensione. "
-                     + (mail.crossing ? "Usa solo cartelle che ci sono già." : "Sposta solo le mail che hai già letto, in cartelle che ci sono già."))
+                     + (mail.crossing ? "Usa solo cartelle che ci sono già." : mail.settings.autoUnread == true ? "Usa solo cartelle che ci sono già. Le mail non lette restano non lette, nella loro cartella."
+                                    : "Sposta solo le mail che hai già letto, in cartelle che ci sono già."))
                 if let d = mail.lastAuto { note("Ultimo passaggio: \(d.formatted(date: .omitted, time: .shortened)).") }
             }
         }
