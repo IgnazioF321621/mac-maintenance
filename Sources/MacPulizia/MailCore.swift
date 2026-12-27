@@ -73,6 +73,8 @@ struct MailMsg: Identifiable, Equatable {
     var places: Set<String> = []
     /// Quando è stata scritta: a differenza di quella di arrivo non cambia passando da una casella a un'altra.
     var sent: Date? = nil
+    /// A chi è indirizzata: si legge solo per la posta inviata.
+    var to: [String] = []
 
     /// Riconosce la stessa mail anche dopo lo spostamento, quando Mail le dà un numero nuovo.
     var key: String { "\(address)|\(Int64((sent ?? date).timeIntervalSince1970))|\(subject)" }
@@ -145,11 +147,13 @@ struct MailMerge: Codable, Equatable {
 
 /// Le mail di un mittente che vanno nella stessa cartella.
 struct MailGroup: Identifiable, Equatable {
-    var id: String { address + "→" + folder }
+    var id: String { address + "→" + folder + (sent ? "→inviate" : "") }
     let address: String
     let name: String
     let folder: String
     var messages: [MailMsg]
+    /// Mail scritte da te a `address`.
+    var sent = false
     var bytes: Int64 { messages.reduce(0) { $0 + $1.size } }
 }
 
@@ -204,6 +208,12 @@ enum MailSorter {
         return out.subtracting(existing).sorted { ($0.split(separator: "/").count, $0) < ($1.split(separator: "/").count, $1) }
     }
 
+    /// Fra le cartelle da creare, quelle che Mail non dovrebbe conoscere: se le conosce, il suo indice è rimasto indietro.
+    /// Una cartella che ne contiene di già note può mancare dall'indice senza che sia un problema.
+    static func unexpected(_ create: [String], existing: [String]) -> [String] {
+        create.filter { c in !existing.contains { $0.hasPrefix(c + "/") } }
+    }
+
     // MARK: Proposta senza Claude
 
     private enum Topic { case bank, tax, utility, shop, travel, health, social, tech, work, family, news }
@@ -256,14 +266,23 @@ enum MailSorter {
     }
 
     /// Dove tieni già le mail di ogni mittente: se almeno due su tre stanno in una tua cartella, quella è la sua.
+    /// Vuota = il mittente scrive per le «Rate in corso»: le sue mail nuove le sistemi tu.
     static func habits(_ messages: [MailMsg]) -> [String: String] {
         var out: [String: String] = [:]
+        // Chi scrive per una pratica in corso può averne molte: la cartella non si indovina dal mittente.
+        let cases = Set(messages.filter { $0.kind == .user && isLocked($0.box) }.map(\.address))
         // «1. INBOX» è la cartella delle cose da guardare: non è la casa di nessuno.
         for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user && !isTray($0.box) }, by: \.address) where !address.isEmpty {
             let folders = Dictionary(grouping: list, by: \.box).mapValues(\.count)
             if let top = folders.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), top.value * 3 >= list.count * 2 { out[address] = top.key }
         }
+        for address in cases where !address.isEmpty { out[address] = "" }
         return out
+    }
+
+    /// «Rate in corso»: dentro c'è una cartella per pratica, con nomi scelti a mano. Neatnik non ci mette e non ci toglie nulla.
+    static func isLocked(_ path: String) -> Bool {
+        path.split(separator: "/").contains { $0.range(of: #"^(\d+\. ?)?rate in corso$"#, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 
     static let tray = "1. INBOX"
@@ -298,6 +317,12 @@ enum MailSorter {
 
     // MARK: Analisi
 
+    /// I tuoi indirizzi, letti dalla posta inviata: Mail non sempre li dice. Chi vi compare di rado non conta.
+    static func writers(_ messages: [MailMsg]) -> Set<String> {
+        let sent = messages.filter { $0.kind == .sent && !$0.address.isEmpty }
+        return Set(Dictionary(grouping: sent, by: \.address).filter { $0.value.count * 10 >= sent.count }.keys)
+    }
+
     static func senders(_ messages: [MailMsg]) -> [MailSender] {
         var out: [MailSender] = []
         for (address, list) in Dictionary(grouping: messages, by: \.address) where !address.isEmpty {
@@ -324,6 +349,7 @@ enum MailSorter {
         return messages.filter { m in
             // Già arrivata nell'altra casella (Gmail può tenerne una copia): non si porta due volte.
             if !already.isEmpty && already.contains(m.key) { return false }
+            if m.kind == .user && isLocked(m.box) { return false }
             // Una cartella che si unisce a un'altra si sposta tutta, comprese le mail contrassegnate e le tue risposte.
             if m.account == account.id && m.kind == .user && whole.contains(m.box) { return !m.address.isEmpty }
             return m.account == account.id && scope.covers(m.kind) && !m.flagged && !m.address.isEmpty
@@ -337,7 +363,7 @@ enum MailSorter {
     /// Assegna ogni mail a una cartella: prima le regole (tue e di Claude), poi dove tieni già quel mittente, poi la proposta dell'app.
     static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:], merges: [MailMerge] = [],
                      cross: Bool = false, ideas: Bool = true, rest: String = "") -> [MailGroup] {
-        let joined = Dictionary(merges.map { ($0.da, $0.a) }, uniquingKeysWith: { _, b in b })
+        let joined = Dictionary(merges.filter { !isLocked($0.da) && !isLocked($0.a) }.map { ($0.da, $0.a) }, uniquingKeysWith: { _, b in b })
         // Le regole per mittente si cercano al volo: con migliaia di mail non si può scorrerle tutte ogni volta.
         let sorted = rules.sorted { $0.weight > $1.weight }
         let exact = Dictionary(grouping: sorted.filter { !$0.mittente.hasPrefix("@") }, by: { $0.mittente.lowercased() })
@@ -366,11 +392,37 @@ enum MailSorter {
                     // La posta nuova segue la cartella dove si è trasferita.
                     target = joined[target] ?? target
                 }
+                if isLocked(target) { target = "" }
                 // Una mail già in una tua cartella si muove solo se c'è una destinazione, e mai verso dove sta già.
                 if !cross && !target.isEmpty && m.places.union([m.box]).contains(target) { continue }
                 let key = address + "→" + target
                 groups[key, default: MailGroup(address: address, name: name, folder: target, messages: [])].messages.append(m)
             }
+        }
+        return groups.values.sorted { $0.messages.count != $1.messages.count ? $0.messages.count > $1.messages.count : $0.id < $1.id }
+    }
+}
+
+extension MailSorter {
+    /// Le mail che hai scritto tu, nella cartella della persona o dell'ente a cui scrivi.
+    /// Solo se la cartella è una sola: se i destinatari stanno in cartelle diverse, o una mail riguarda le «Rate in corso», resta in «Inviati».
+    static func sentPlan(_ messages: [MailMsg], account: MailAccount, rules: [MailRule], habits: [String: String], existing: [String],
+                         keepDays: Int, already: Set<String> = [], now: Date = Date()) -> [MailGroup] {
+        let limit = now.addingTimeInterval(-Double(keepDays) * 86_400)
+        let sorted = rules.sorted { $0.weight > $1.weight }
+        var groups: [String: MailGroup] = [:]
+        for m in messages where m.account == account.id && m.kind == .sent && !m.flagged && !m.address.isEmpty
+            && (keepDays == 0 || m.date < limit) && !already.contains(m.key) {
+            var folders = Set<String>(), who = ""
+            for r in m.to where !account.addresses.contains(r) && r != m.address {
+                guard let raw = sorted.first(where: { $0.matches(address: r, subject: m.subject) })?.cartella ?? habits[r] else { continue }
+                // Regola vuota o cartella protetta: la mail non si tocca.
+                let f = folder(raw).map { reuse($0, existing: existing) } ?? ""
+                folders.insert(f.isEmpty || isLocked(f) || isTray(f) ? "" : f)
+                if who.isEmpty { who = r }
+            }
+            guard folders.count == 1, let f = folders.first, !f.isEmpty else { continue }
+            groups[who + "→" + f, default: MailGroup(address: who, name: "", folder: f, messages: [], sent: true)].messages.append(m)
         }
         return groups.values.sorted { $0.messages.count != $1.messages.count ? $0.messages.count > $1.messages.count : $0.id < $1.id }
     }
@@ -397,6 +449,17 @@ struct MailMove: Codable, Identifiable, Equatable {
     var note: String? = nil
     /// Data di arrivo prima dello spostamento, per accorgersi se cambia.
     var arrived: Date? = nil
+    /// Nome del mittente (dalla 2.2.1: nei registri più vecchi c'è solo l'indirizzo).
+    var name: String? = nil
+
+    var outcome: String {
+        switch state {
+        case .asked: return "Non la ritrovo ancora: cercala in «\(to)» o in «\(from)»"
+        case .moved: return "Ora è in «\(to)»"
+        case .failed: return "È rimasta in «\(from)»" + (note.map { ". \($0)" } ?? "")
+        case .restored: return "Riportata in «\(from)»"
+        }
+    }
 }
 
 struct MailRun: Codable, Identifiable, Equatable {

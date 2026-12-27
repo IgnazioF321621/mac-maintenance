@@ -101,6 +101,8 @@ La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e d
 
 **Un posto solo:** al passo 2 scegli in quali cartelle vanno le mail. Per esempio la posta di Google può finire nelle cartelle di iCloud; dalle caselle dei genitori si spostano solo i mittenti per cui premi **È mia**.
 
+**Una cartella per ogni mittente:** al passo 2 premi **Cambia**. Puoi dare una cartella a ogni persona o ente con almeno 2 mail, con gli stessi nomi di Documenti, e metterci anche le mail che hai inviato: spariscono da «Inviati» e si trovano nella cartella di chi le ha ricevute. Le cartelle «Rate in corso» non si toccano mai.
+
 **Smistamento automatico:** dopo la prova puoi attivare **Smista da sola la posta nuova**. Lavora ogni 15 minuti mentre Neatnik e Mail sono aperti.
 
 Le scelte restano salvate: la volta dopo, la posta nuova segue le stesse regole.

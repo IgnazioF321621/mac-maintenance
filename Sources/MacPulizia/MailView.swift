@@ -12,6 +12,8 @@ struct MailView: View {
     /// Mittente per cui si scrive una cartella nuova.
     @State private var naming: MailGroup?
     @State private var newName = ""
+    @State private var changing = false
+    @State private var showsMerges = false
     @State private var mergeFrom = ""
     @State private var mergeTo = ""
 
@@ -36,6 +38,7 @@ struct MailView: View {
                         settingsStep
                         if usesClaude { claudeStep }
                         moveStep
+                        if !mail.existingFolders.isEmpty && !mail.crossing { mergeBox }
                     }
                 }
             }
@@ -98,7 +101,41 @@ struct MailView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+            if mail.needsDisk { diskHelp }
         }
+    }
+
+    /// Cosa fare quando macOS nega la lettura della posta.
+    private var diskHelp: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Safety.hasFullDiskAccess()
+                 ? "L'«Accesso completo al disco» risulta attivo, ma la cartella della posta resta chiusa. Premi «Scegli la cartella Mail» e conferma."
+                 : "Per Neatnik l'«Accesso completo al disco» in questo momento non è attivo, anche se nell'elenco lo vedi acceso. In quel caso togli Neatnik dall'elenco con «−», rimettilo con «+» dalla cartella Applicazioni, poi chiudi e riapri Neatnik.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Se macOS ti fa scegliere solo alcune cartelle, scegli quella di Mail.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Apri Impostazioni") { NSWorkspace.shared.open(Safety.fullDiskAccessSettingsURL) }
+                    .buttonStyle(.borderedProminent)
+                Button("Scegli la cartella Mail") { pickMailFolder() }
+            }
+            Text("macOS \(ProcessInfo.processInfo.operatingSystemVersionString)").font(.caption).foregroundStyle(.secondary)
+        }
+        .font(.callout)
+    }
+
+    /// La finestra di scelta di macOS vale come consenso per la cartella scelta. Neatnik poi la legge soltanto.
+    private func pickMailFolder() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.allowsMultipleSelection = false
+        p.directoryURL = MailIndex.mailFolder
+        p.message = "Conferma la cartella «Mail», senza aprire quelle che contiene."
+        p.prompt = "Usa questa cartella"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        if u.standardizedFileURL.path == MailIndex.mailFolder.standardizedFileURL.path { mail.start() } else { mail.wrongFolder(u.lastPathComponent) }
     }
 
     private var progressBox: some View {
@@ -144,42 +181,89 @@ struct MailView: View {
         Binding(get: { mail.settings[keyPath: key] }, set: { v in mail.update { $0[keyPath: key] = v } })
     }
 
+    /// Una frase dice che cosa succederà. Le scelte sono già pronte e si aprono solo con «Cambia».
     private var settingsStep: some View {
-        StepCard(n: 2, title: "Decidi come riordinare", done: true) {
-            Picker("Le mail vanno nelle cartelle di", selection: setting(\.into)) {
-                Text("\(mail.account?.name ?? "") (questa casella)").tag(String?.none)
-                ForEach(mail.accounts.filter { $0.id != mail.accountID }) { Text($0.name).tag(String?.some($0.id)) }
+        StepCard(n: 2, title: "Controlla come le riordino", done: true) {
+            Text(mail.summary).fixedSize(horizontal: false, vertical: true)
+            if changing {
+                Divider()
+                question("Dove metto le mail?") {
+                    Picker("", selection: setting(\.into)) {
+                        Text("Nelle cartelle di «\(mail.account?.name ?? "")»").tag(String?.none)
+                        ForEach(mail.accounts.filter { $0.id != mail.accountID }) { Text("Nelle cartelle di «\($0.name)»").tag(String?.some($0.id)) }
+                    }
+                    if mail.crossing { note("Occuperanno spazio in «\(mail.target?.name ?? "")». Con Gmail può restarne una copia in «Tutti i messaggi».") }
+                }
+                question("Con quali cartelle?") {
+                    Picker("", selection: setting(\.tree)) { ForEach(MailTree.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
+                    note(mail.settings.tree.note)
+                }
+                if mail.crossing {
+                    question("Quali mittenti?") {
+                        Picker("", selection: setting(\.onlyRules)) {
+                            Text("Tutti").tag(false)
+                            Text("Solo quelli che scelgo io").tag(true)
+                        }
+                    }
+                    if !mail.settings.onlyRules {
+                        question("E le mail che non riconosco?") {
+                            Picker("", selection: setting(\.restToTray)) {
+                                Text("Restano dove sono").tag(false)
+                                Text("Vanno in «\(MailSorter.tray)»").tag(true)
+                            }
+                        }
+                    }
+                }
+                question("Quali mail riordino?") {
+                    Picker("", selection: setting(\.scope)) { ForEach(MailScope.allCases) { Text($0.rawValue).tag($0) } }
+                    if mail.settings.scope == .all { note("Le mail già in una tua cartella si spostano solo se tu, o la proposta di Claude, avete scelto una cartella per quel mittente.") }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Quanto divido?").font(.callout.bold())
+                    Toggle("Una cartella per ogni mittente", isOn: Binding(get: { mail.settings.perSender == true }, set: { mail.choosePerSender($0) }))
+                    note("Come in Documenti: chi ha almeno 2 mail ha la sua cartella dentro la categoria. Le cartelle le propone Claude: prepara l'elenco al passo 3.")
+                    if !mail.settings.onlyRules {
+                        Toggle("Dentro anche le mail che ho inviato", isOn: Binding(get: { mail.settings.withSent == true }, set: { mail.chooseSent($0) }))
+                        note("Spariscono da «Inviati», anche su iPhone e iPad, e le trovi nella cartella di chi le ha ricevute. Se i destinatari stanno in cartelle diverse, restano in «Inviati».")
+                    }
+                }
+                .frame(maxWidth: 460, alignment: .leading)
+                question("Lascio in arrivo le più recenti?") {
+                    Picker("", selection: setting(\.keepDays)) {
+                        Text("No, le riordino tutte").tag(0)
+                        Text("Sì, gli ultimi 7 giorni").tag(7)
+                        Text("Sì, gli ultimi 30 giorni").tag(30)
+                        Text("Sì, gli ultimi 90 giorni").tag(90)
+                    }
+                }
             }
-            .frame(maxWidth: 460)
-            if mail.crossing {
-                note("Le mail passano da «\(mail.account?.name ?? "")» a «\(mail.target?.name ?? "")» e occupano spazio lì. Con Gmail può restarne una copia in «Tutti i messaggi».")
-                Toggle("Sposta solo i mittenti che scelgo io", isOn: setting(\.onlyRules))
-                if !mail.settings.onlyRules { Toggle("Le mail che non riconosci vanno in «\(MailSorter.tray)»", isOn: setting(\.restToTray)) }
-            }
-            Picker("Cartelle", selection: setting(\.tree)) { ForEach(MailTree.allCases) { Text($0.rawValue).tag($0) } }
-                .pickerStyle(.segmented).frame(maxWidth: 460)
-            note(mail.settings.tree.note)
-            Picker("Quali mail", selection: setting(\.scope)) { ForEach(MailScope.allCases) { Text($0.rawValue).tag($0) } }
-                .frame(maxWidth: 420)
-            Picker("In Posta in arrivo restano", selection: setting(\.keepDays)) {
-                Text("gli ultimi 7 giorni").tag(7)
-                Text("gli ultimi 30 giorni").tag(30)
-                Text("gli ultimi 90 giorni").tag(90)
-                Text("solo le mail senza una cartella").tag(0)
-            }
-            .frame(maxWidth: 420)
-            note("Le mail che hai già messo in una tua cartella si spostano solo se scegli «\(MailScope.all.rawValue)» e dai tu, o la proposta di Claude, una cartella al mittente.")
-            if !mail.existingFolders.isEmpty && !mail.crossing { mergeBox }
-            note("Restano sempre al loro posto le mail contrassegnate con la bandierina, quelle scritte da te, le bozze, l'indesiderata e il cestino.")
+            Button(changing ? "Fatto" : "Cambia") { changing.toggle() }
+            note("Restano sempre al loro posto le mail con la bandierina, \(mail.settings.withSent == true ? "" : "quelle scritte da te, ")le bozze, l'indesiderata, il cestino e le cartelle dentro «Rate in corso».")
         }
         .disabled(mail.busy)
     }
 
-    /// Dentro il passo 2: una cartella intera in un'altra.
+    private func question<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout.bold())
+            content()
+        }
+        .labelsHidden()
+        .frame(maxWidth: 460, alignment: .leading)
+    }
+
+    /// Un lavoro a parte, sotto i passi: una cartella intera in un'altra.
     private var mergeBox: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Unisci o sposta una cartella intera").font(.callout.bold())
-            ForEach(mail.settings.merges, id: \.da) { m in
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Vuoi unire o spostare una cartella intera?").font(.headline)
+            note("È un lavoro a parte: serve solo se due cartelle parlano della stessa cosa.")
+            if !mail.settings.merges.isEmpty {
+                HStack {
+                    Text(mail.settings.merges.count == 1 ? "1 cartella intera già decisa." : "\(mail.settings.merges.count) cartelle intere già decise.").font(.callout)
+                    Button(showsMerges ? "Nascondi" : "Mostra") { showsMerges.toggle() }.buttonStyle(.link)
+                }
+            }
+            ForEach(showsMerges ? mail.settings.merges : [], id: \.da) { m in
                 HStack {
                     Text("\(m.da) → \(m.a)").font(.callout)
                     Button { mail.removeMerge(m) } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless).help("Togli")
@@ -188,7 +272,7 @@ struct MailView: View {
             HStack {
                 Picker("", selection: $mergeFrom) {
                     Text("Scegli la cartella").tag("")
-                    ForEach(mail.existingFolders, id: \.self) { Text($0).tag($0) }
+                    ForEach(mail.existingFolders.filter { !MailSorter.isLocked($0) }, id: \.self) { Text($0).tag($0) }
                 }
                 .labelsHidden().frame(maxWidth: 240)
                 Image(systemName: "arrow.right")
@@ -196,8 +280,12 @@ struct MailView: View {
                 Button("Aggiungi") { mail.merge(mergeFrom, into: mergeTo); if mail.error == nil { mergeFrom = ""; mergeTo = "" } }
                     .disabled(mergeFrom.isEmpty || mergeTo.isEmpty)
             }
-            note("Si spostano tutte le mail, anche quelle con la bandierina. La cartella vuota resta in Mail e la togli tu.")
+            note("Si spostano tutte le mail, anche quelle con la bandierina. La cartella vuota resta in Mail e la togli tu. Succede quando premi i pulsanti del passo «Riordina».")
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .disabled(mail.busy)
     }
 
     private var claudeStep: some View {
@@ -229,17 +317,51 @@ struct MailView: View {
                 }
             }
             .disabled(mail.phase != .ready || mail.toMove == 0)
+            if let r = mail.lastRun, mail.phase != .moving { lastRunBox(r) }
             if !mail.settings.trialOK {
                 note("Sposto al massimo \(MailModel.trialSize) mail, poi controllo che siano arrivate. Se va tutto bene si sblocca «Sposta tutte».")
             } else {
                 Divider()
                 Toggle("Smista da sola la posta nuova di «\(mail.account?.name ?? "")»", isOn: setting(\.auto)).disabled(mail.busy)
+                if mail.settings.auto && !mail.crossing {
+                    Toggle("Anche le mail che non ho ancora letto", isOn: Binding(get: { mail.settings.autoUnread == true }, set: { v in mail.update { $0.autoUnread = v } }))
+                }
                 Toggle("Apri Neatnik quando accendo il Mac", isOn: Binding(get: { mail.opensAtLogin }, set: { mail.setOpensAtLogin($0) }))
                 note("Ogni 15 minuti, mentre Neatnik e Mail sono aperti, con le scelte del passo 2. A Mac spento la posta aspetta e viene smistata alla riaccensione. "
-                     + (mail.crossing ? "Usa solo cartelle che ci sono già." : "Sposta solo le mail che hai già letto, in cartelle che ci sono già."))
+                     + (mail.crossing ? "Usa solo cartelle che ci sono già." : mail.settings.autoUnread == true ? "Usa solo cartelle che ci sono già. Le mail non lette restano non lette, nella loro cartella."
+                                    : "Sposta solo le mail che hai già letto, in cartelle che ci sono già."))
                 if let d = mail.lastAuto { note("Ultimo passaggio: \(d.formatted(date: .omitted, time: .shortened)).") }
             }
         }
+    }
+
+    /// Che cosa ha fatto l'ultimo riordino, mail per mail.
+    private func lastRunBox(_ r: MailRun) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Ultimo riordino · \(r.date.formatted(date: .abbreviated, time: .shortened))").font(.callout.bold())
+            ForEach(r.moves.prefix(10)) { moveRow($0) }
+            if r.moves.count > 10 { note("E altre \(r.moves.count - 10): l'elenco completo è in fondo, in «Riordini fatti».") }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+    }
+
+    private func moveRow(_ m: MailMove) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: m.state == .moved ? "checkmark.circle.fill" : m.state == .restored ? "arrow.uturn.backward.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(m.state == .moved ? Color.green : m.state == .restored ? Color.secondary : Color.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(m.name ?? m.address).font(.callout.bold()).lineLimit(1).help(m.address)
+                    Spacer()
+                    if let d = m.arrived { Text(d.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
+                }
+                Text(m.subject.isEmpty ? "(senza oggetto)" : m.subject).font(.callout).lineLimit(1)
+                Text(m.outcome).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .textSelection(.enabled)
     }
 
     // MARK: Proposta
@@ -288,7 +410,7 @@ struct MailView: View {
     private func groupRow(_ g: MailGroup) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(g.name.isEmpty ? g.address : g.name).lineLimit(1)
+                Text(g.sent ? "Inviate a \(g.address)" : g.name.isEmpty ? g.address : g.name).lineLimit(1)
                 Text(g.name.isEmpty ? (g.messages.first?.subject ?? "") : g.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             .help(g.messages.prefix(8).map(\.subject).joined(separator: "\n"))
@@ -358,6 +480,9 @@ struct MailView: View {
                     Text("\(r.movedCount) mail spostate").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button(open.contains(r.id.uuidString) ? "Nascondi le mail" : "Mostra le mail") {
+                    if open.contains(r.id.uuidString) { open.remove(r.id.uuidString) } else { open.insert(r.id.uuidString) }
+                }
                 if r.undoable.isEmpty {
                     Text("Niente da annullare").font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -365,6 +490,7 @@ struct MailView: View {
                 }
             }
             .padding(.vertical, 4)
+            if open.contains(r.id.uuidString) { ForEach(r.moves) { moveRow($0).padding(.leading, 22).padding(.vertical, 3) } }
         }
     }
 

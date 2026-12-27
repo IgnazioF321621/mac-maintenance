@@ -27,6 +27,8 @@ extension SelfTest {
         CREATE TABLE addresses(address TEXT, comment TEXT);
         CREATE TABLE subjects(subject TEXT);
         CREATE TABLE labels(message_id INTEGER, mailbox_id INTEGER);
+        CREATE TABLE recipients(message INTEGER, type INTEGER, address INTEGER, position INTEGER);
+        INSERT INTO recipients VALUES (4,0,4,0),(4,1,1,1),(1,0,3,0);
         CREATE TABLE messages(sender INTEGER, subject_prefix TEXT, subject INTEGER, date_received INTEGER, mailbox INTEGER,
           size INTEGER, read INTEGER, flagged INTEGER, deleted INTEGER, unsubscribe_type INTEGER);
         INSERT INTO mailboxes VALUES ('imap://AAA/INBOX'),('imap://AAA/Sent%20Messages'),('imap://AAA/4.%20FINANZA%20E%20FISCO/Banche'),
@@ -39,6 +41,13 @@ extension SelfTest {
           (1,'',1,\(old),1,1,1,0,1,0),(1,'',1,\(old),7,1,1,0,0,0),(4,'',1,\(old + 9),5,30,1,0,0,0);
         INSERT INTO labels VALUES (7,4),(8,6);
         """)
+        // Ogni causa ha il suo messaggio: solo il permesso negato propone i rimedi sui permessi.
+        func why(_ code: Int32) -> MailIndex.Failure { MailIndex.failure(opening: NSError(domain: NSPOSIXErrorDomain, code: Int(code))) }
+        let hidden = NSError(domain: NSCocoaErrorDomain, code: 257, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: 1)])
+        guard why(EPERM).denied, why(EACCES).denied, !why(ENOENT).denied, !why(EIO).denied, why(EIO).text != why(ENOENT).text,
+              MailIndex.failure(opening: hidden).denied, MailIndex.failure(opening: hidden).text.contains("257/1") else { fail("causa dell'errore") }
+        do { _ = try MailIndex.indexURL(in: dir.appendingPathComponent("manca")); fail("cartella inesistente accettata") }
+        catch let f as MailIndex.Failure { if f.denied { fail("cartella inesistente scambiata per permesso") } } catch { fail("\(error)") }
         guard let found = try? MailIndex.indexURL(in: dir), found.path == index.path else { fail("indice più recente") }
         let before = try? Data(contentsOf: index)
         let c: MailIndex.Content
@@ -141,6 +150,43 @@ extension SelfTest {
         // Annulla: ritrova la mail anche con un numero nuovo; due mail indistinguibili non si toccano.
         let s = msg(1)
         let mv = MailMove(id: UUID(), row: s.id, from: "INBOX", to: "Casa", address: s.address, subject: s.subject, key: s.key, state: .moved)
+        let written = c.messages.filter { $0.account == "AAA" }
+        guard MailSorter.writers(written) == ["me@icloud.com"] else { fail("indirizzi propri \(MailSorter.writers(written))") }
+        guard MailSorter.unexpected(["4. FINANZA", "4. FINANZA/Banche", "7. PERSONALE"], existing: ["4  FINANZA/Rate", "7. PERSONALE/Viaggi"]) == ["4. FINANZA", "4. FINANZA/Banche"] else { fail("indice rimasto indietro") }
+        // «Rate in corso»: niente entra, niente esce, e la posta nuova di quei mittenti resta in arrivo.
+        func box(_ id: Int64, _ path: String) -> MailMsg {
+            MailMsg(id: id, account: "AAA", box: path, kind: path == "INBOX" ? .inbox : .user, address: "rate@paypal.it", name: "PayPal", subject: "Rata \(id)", date: Date(timeIntervalSince1970: 1_700_000_000), size: 1, read: true, flagged: false, bulk: false, places: [])
+        }
+        let casa = "4. FINANZA E FISCO/Rate in corso/PRATICA 1"
+        let pratiche = [box(1, "INBOX"), box(2, casa), box(3, casa), box(4, casa)]
+        let out = [MailMerge(da: casa, a: "Altro")]
+        let free = MailSorter.movable(pratiche, account: a, scope: .all, keepDays: 0, merges: out, now: now)
+        func goes(_ r: [MailRule]) -> [String] {
+            MailSorter.plan(free, rules: r, tree: .numbered, existing: [casa], habits: MailSorter.habits(pratiche), merges: out).map(\.folder)
+        }
+        guard free.map(\.id) == [1], goes([]) == [""], goes([MailRule(mittente: "@paypal.it", cartella: casa)]) == [""],
+              goes([MailRule(mittente: "@paypal.it", cartella: "Acquisti")]) == ["Acquisti"], !MailSorter.isLocked("Rate in corso vecchie") else { fail("rate in corso \(free.map(\.id)) \(goes([])) \(goes([MailRule(mittente: "@paypal.it", cartella: casa)])) \(goes([MailRule(mittente: "@paypal.it", cartella: "Acquisti")]))") }
+        // Le mail inviate seguono il destinatario, ma solo se la cartella è una e non riguarda le rate.
+        guard msg(4).to == ["amico@example.com", "info@enel.it"], msg(1).to.isEmpty else { fail("destinatari \(msg(4).to)") }
+        func inviata(_ id: Int64, _ to: [String], flagged: Bool = false) -> MailMsg {
+            var m = at(id, "Sent Messages", "me@icloud.com", flagged: flagged); m.to = to; return m
+        }
+        let scritte = [inviata(1, ["amico@example.com"]), inviata(2, ["amico@example.com", "info@enel.it"]), inviata(3, ["amico@example.com", "boh@boh.it"]),
+                       inviata(4, ["rate@paypal.it"]), inviata(5, ["boh@boh.it"]), inviata(6, ["amico@example.com", "rate@paypal.it"]),
+                       inviata(7, ["amico@example.com"], flagged: true), inviata(8, ["me@icloud.com"]), inviata(9, ["x@no.it"]), at(10, "INBOX", "amico@example.com")]
+        func seguono(_ days: Int) -> [Int64: String] {
+            var out: [Int64: String] = [:]
+            for g in MailSorter.sentPlan(scritte, account: a, rules: [MailRule(mittente: "@example.com", cartella: "3. BUSINESS/Amico"), MailRule(mittente: "@no.it", cartella: "")],
+                                         habits: ["info@enel.it": "Casa", "rate@paypal.it": "", "x@no.it": "Casa"], existing: [], keepDays: days, now: now) {
+                if !g.sent { fail("gruppo delle inviate") }
+                for m in g.messages { out[m.id] = g.folder }
+            }
+            return out
+        }
+        guard seguono(0) == [1: "3. BUSINESS/Amico", 3: "3. BUSINESS/Amico"], seguono(60).isEmpty else { fail("mail inviate \(seguono(0))") }
+        // I registri della 2.1.0 non hanno il nome del mittente: si devono leggere lo stesso.
+        guard mv.outcome.contains("Casa"), let raw = try? JSONEncoder().encode(mv), !String(decoding: raw, as: UTF8.self).contains("\"name\""),
+              (try? JSONDecoder().decode(MailMove.self, from: raw)) == mv else { fail("registro delle mail spostate") }
         var t = s; t = MailMsg(id: 99, account: t.account, box: "Casa", kind: .user, address: t.address, name: t.name, subject: t.subject, date: t.date,
                                size: t.size, read: t.read, flagged: t.flagged, bulk: t.bulk, places: ["Casa"])
         guard MailUndo.find([mv], in: [t], account: "AAA").found.first?.msg.id == 99, MailUndo.find([mv], in: [s], account: "AAA").missing.count == 1,

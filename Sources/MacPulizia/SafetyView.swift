@@ -28,11 +28,12 @@ struct SafetyView: View {
                         .font(.title2)
                     Text(model.fullDiskAccess ? "Attivo: l'analisi può vedere tutto." : "Non attivo: l'analisi funziona, ma alcune parti (Cestino, backup di iPhone, alcune cache) restano escluse.")
                 }
-                Text("È facoltativo. Serve solo a leggere alcune cartelle che macOS protegge. Per attivarlo:")
+                Text("È facoltativo, tranne che per la sezione «Mail». Serve solo a leggere alcune cartelle che macOS protegge. Per attivarlo:")
                 VStack(alignment: .leading, spacing: 6) {
                     Text("1. Clicca «Apri Impostazioni» qui sotto.")
                     Text("2. Nell'elenco «Accesso completo al disco» attiva l'interruttore accanto a «Neatnik» (se non c'è, clicca «+» e scegli Neatnik dalla cartella Applicazioni).")
                     Text("3. macOS ti chiederà di chiudere e riaprire l'app: fallo, poi torna qui e clicca «Ricontrolla».")
+                    Text("Se resta «Non attivo» ma nell'elenco l'interruttore è acceso, togli Neatnik con «−» e rimettilo con «+». Dalla versione 27.3 macOS può farti scegliere solo alcune cartelle: per la sezione «Mail» serve almeno quella di Mail.")
                 }
                 .font(.callout)
                 HStack {
