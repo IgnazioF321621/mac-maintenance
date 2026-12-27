@@ -218,18 +218,20 @@ enum MailSorter {
 
     // MARK: Proposta senza Claude
 
-    private enum Topic { case bank, tax, utility, shop, travel, health, social, tech, work, family, news }
+    private enum Topic { case bank, tax, utility, shop, travel, health, social, tech, work, learn, family, news }
 
     private static let words: [(Topic, [String])] = [
         (.tax, ["agenziaentrate", "agenzia entrate", "inps", "inail", "f24", "commercialista", "dichiarazione dei redditi", "730", "fattura elettronica"]),
         (.bank, ["banca", "bank", "bapr", "unicredit", "intesa sanpaolo", "intesasanpaolo", "fineco", "paypal", "nexi", "postepay", "poste italiane", "findomestic", "santander",
-                 "compass", "american express", "satispay", "revolut", "estratto conto", "bonifico", "assicurazion", "unipol", "generali"]),
+                 "compass", "american express", "satispay", "revolut", "n26", "hype", "scalapay", "klarna", "estratto conto", "bonifico", "assicurazion", "unipol", "generali"]),
         (.utility, ["enel", "enegan", "eni plenite", "plenitude", "a2a", "lifegate", "acea", "bolletta", "telecom", "vodafone", "windtre", "fastweb", "iliad", "sky italia", "edison"]),
-        (.shop, ["amazon", "ebay", "zalando", "ikea", "vinted", "subito", "mediaworld", "unieuro", "decathlon", "ordine", "spedizione", "consegna", "bartolini", "gls", "dhl", "corriere"]),
-        (.travel, ["booking.com", "airbnb", "ryanair", "easyjet", "trenitalia", "italotreno", "ita airways", "check-in", "carta d'imbarco", "prenotazione"]),
+        (.shop, ["amazon", "ebay", "zalando", "ikea", "vinted", "subito", "mediaworld", "unieuro", "temu", "shein", "swappie", "refurbed", "glovo", "poste.it", "decathlon", "ordine", "spedizione", "consegna", "bartolini", "gls", "dhl", "corriere"]),
+        (.travel, ["booking.com", "airbnb", "ryanair", "easyjet", "volotea", "trainline", "skyscanner", "expedia", "flixbus", "trenitalia", "italotreno", "ita airways", "check-in", "carta d'imbarco", "prenotazione"]),
         (.health, ["ospedale", "farmacia", "referto", "medico", "fascicolo sanitario", "ambulatorio", "clinica", "dentist"]),
         (.social, ["facebook", "facebookmail", "instagram", "linkedin", "twitter", "x.com", "tiktok", "pinterest", "youtube"]),
-        (.tech, ["apple", "icloud", "google", "microsoft", "github", "dropbox", "adobe", "anthropic", "openai", "aruba", "password", "codice di verifica", "nuovo accesso"]),
+        (.tech, ["apple", "icloud", "google", "microsoft", "github", "dropbox", "adobe", "anthropic", "openai", "aruba", "password", "codice di verifica", "nuovo accesso",
+                 "zoom", "canva", "evernote", "setapp", "spotify", "netflix", "mega.nz", "notion", "supabase"]),
+        (.learn, ["udemy", "coursera", "duolingo", "babbel", "mindvalley", "academy", "accademia"]),
         (.work, ["amway", "sikla", "n21", "network 21", "espring", "coni", "cud", "busta paga"]),
     ]
 
@@ -329,6 +331,7 @@ enum MailSorter {
         case (.family, .numbered): return "7. PERSONALE"
         case (.tech, .numbered): return "8. TECNOLOGIA"
         case (.work, .numbered): return "3. BUSINESS"
+        case (.learn, .numbered): return "5. FORMAZIONE"
         case (.social, .numbered), (.news, .numbered): return "9. NEWSLETTER"
         case (.social, .simple), (.news, .simple): return "Newsletter"
         // Le mail di famiglia e gli avvisi di accesso si lasciano in vista.
@@ -382,10 +385,11 @@ enum MailSorter {
         }
     }
 
+    /// `own`: la cartella di ogni mittente; chi sta in una cartella generale passa nella sua, chi ne ha una scelta da te resta lì.
     /// `cross`: le cartelle sono in un'altra casella. `ideas` = false: si muove solo ciò che dice una regola. `rest`: dove va ciò che non si riconosce.
     /// Assegna ogni mail a una cartella: prima le regole (tue e di Claude), poi dove tieni già quel mittente, poi la proposta dell'app.
     static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:], merges: [MailMerge] = [],
-                     cross: Bool = false, ideas: Bool = true, rest: String = "") -> [MailGroup] {
+                     own: [String: String] = [:], cross: Bool = false, ideas: Bool = true, rest: String = "") -> [MailGroup] {
         let joined = Dictionary(merges.filter { !isLocked($0.da) && !isLocked($0.a) }.map { ($0.da, $0.a) }, uniquingKeysWith: { _, b in b })
         // Le regole per mittente si cercano al volo: con migliaia di mail non si può scorrerle tutte ogni volta.
         let sorted = rules.sorted { $0.weight > $1.weight }
@@ -401,13 +405,13 @@ enum MailSorter {
             let bulk = list.filter(\.bulk).count * 2 > list.count
             var fallback = ""
             if ideas {
-                fallback = habits[address] ?? localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree, existing: existing)
+                fallback = own[address] ?? habits[address] ?? localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree, existing: existing)
                 if fallback.isEmpty { fallback = rest }
             }
             for m in list {
                 let raw = (m.kind == .user ? joined[m.box] : nil) ?? candidates.first { $0.matches(address: address, subject: m.subject) }?.cartella
                     // Quello che hai già archiviato tu si sposta solo con una regola tua o di Claude, mai per idea dell'app.
-                    ?? (m.kind == .user ? "" : fallback)
+                    ?? (m.kind != .user ? fallback : ideas && own[address]?.hasPrefix(m.box + "/") == true ? own[address]! : "")
                 var target = ""
                 if let clean = folder(raw) {
                     target = reused[clean] ?? reuse(clean, existing: existing)

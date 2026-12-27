@@ -209,6 +209,25 @@ extension SelfTest {
         guard MailSorter.habits(parte) == ["info@negozio.it": "Casa"], MailSorter.movable(parte, account: a, scope: .all, keepDays: 0, now: now).map(\.id) == [1],
               MailUndo.find(via, in: parte, account: "AAA", copies: true).found.map(\.msg.id) == [2, 3],
               MailUndo.find(via, in: Array(parte.prefix(2)), account: "AAA", copies: true).missing.count == 1 else { fail("copie da parte") }
+        // Il nome di aziende e persone si ricava da solo.
+        for (who, n, want) in [("no-reply@mail.negozio.co.uk", "", "Negozio"), ("hello@quadlockx.com", "Quad Lock® Europe", "Quad Lock"), ("info_at_bottega_com_ab12_cd34@icloud.com", "Bottega", "Bottega"),
+                               ("giulia.r@gmail.com", "GIULIA ROSSI", "Giulia Rossi"), ("x77@libero.it", "", ""), ("offerte@gmail.com", "Super Offerte", ""), ("a@g.shopifyemail.com", "Bottega Blu tramite Shop", "Bottega Blu"),
+                               ("info@enel.it", "Enel/../Energia: tua", "Enel"), ("avvisi@fisco.gov.it", "", "Fisco")] where MailSorter.senderName(address: who, name: n) != want {
+            fail("nome di \(who): «\(MailSorter.senderName(address: who, name: n))»")
+        }
+        func da(_ id: Int64, _ who: String, _ n: String, _ path: String = "INBOX", bulk: Bool = false) -> MailMsg {
+            MailMsg(id: id, account: "AAA", box: path, kind: MailBoxKind.of(path: path), address: who, name: n, subject: "x", date: now, size: 1, read: true, flagged: false, bulk: bulk, places: [path])
+        }
+        let varie = [da(1, "info@enel.it", "Enel"), da(2, "bolletta@casa.enel.it", "Enel Energia"), da(3, "giulia.r@gmail.com", "Giulia Rossi"), da(4, "giulia.r@gmail.com", "Giulia Rossi"),
+                     da(5, "ciao@udemy.com", "Udemy"), da(6, "chi@boh.example", ""), da(7, "news@bottega.example", "Bottega", bulk: true), da(8, "news@bottega.example", "Bottega", bulk: true),
+                     da(9, "ciao@zoom.us", "Zoom", "8. TECNOLOGIA"), da(10, "ciao@zoom.us", "Zoom", "8. TECNOLOGIA"), da(11, "mio@amici.example", "Mio", "Le mie cose"), da(12, "rate@paypal.it", "PayPal")]
+        let solite = MailSorter.habits(varie).merging(["rate@paypal.it": ""]) { a, _ in a }
+        let own1 = MailSorter.ownFolders(varie, habits: solite, existing: ["8. TECNOLOGIA", "Le mie cose"])
+        var fine: [Int64: String] = [:]
+        for g in MailSorter.plan(varie, rules: [], tree: .numbered, existing: ["8. TECNOLOGIA", "Le mie cose"], habits: solite, own: own1) { for m in g.messages { fine[m.id] = g.folder } }
+        let attese: [Int64: String] = [1: "4. FINANZA E FISCO/Utenze/Enel", 2: "4. FINANZA E FISCO/Utenze/Enel", 3: "7. PERSONALE/Persone/Giulia Rossi", 4: "7. PERSONALE/Persone/Giulia Rossi", 5: "5. FORMAZIONE", 6: "",
+                                      7: "9. NEWSLETTER/Bottega", 8: "9. NEWSLETTER/Bottega", 9: "8. TECNOLOGIA/Zoom", 10: "8. TECNOLOGIA/Zoom", 11: "", 12: ""]
+        guard fine == attese else { fail("cartella per mittente \(fine)") }
         print("Posta ok: \(c.messages.count) mail finte, \(MailSorter.plan(list, rules: rules, tree: .numbered, existing: existing).count) gruppi")
     }
 }

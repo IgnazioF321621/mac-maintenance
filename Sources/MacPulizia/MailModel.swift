@@ -113,7 +113,7 @@ final class MailModel: ObservableObject {
         case .simple: "in due cartelle, «Documenti» e «Newsletter»"
         }
         var out = "Riordino \(what), \(folders)" + (crossing ? " di «\(target?.name ?? "")»." : ".")
-        if s.perSender == true { out += " Ogni mittente ha la sua cartella, con la proposta di Claude." }
+        if s.perSender == true { out += " Chi ti ha scritto almeno due volte ha la sua cartella." }
         if s.withSent == true && !s.onlyRules { out += " Le mail che hai inviato vanno nella cartella di chi le ha ricevute." }
         if s.keepDays > 0 { out += " Gli ultimi \(s.keepDays) giorni restano in arrivo." }
         if crossing && s.onlyRules { out += " Sposto solo i mittenti che scegli tu." }
@@ -228,17 +228,26 @@ final class MailModel: ObservableObject {
         rebuild()
     }
 
+    /// Le mail già portate da una casella all'altra, secondo il registro. Quelle riportate indietro si possono portare di nuovo.
+    nonisolated private static func gone(_ runs: [MailRun], from: String, to: String) -> Set<String> {
+        guard from != to else { return [] }
+        return Set(runs.filter { $0.account == from && $0.target == to }.flatMap { $0.undoable.map(\.key) })
+    }
+
     /// Cosa si può muovere e dove andrebbe. Vale per la proposta a schermo e per lo smistamento automatico.
-    nonisolated private static func propose(_ messages: [MailMsg], account: MailAccount, to: String, settings s: Settings, existing: [String], auto: Bool = false) -> ([MailMsg], [MailGroup]) {
+    nonisolated private static func propose(_ messages: [MailMsg], account: MailAccount, to: String, settings s: Settings, existing: [String], gone: Set<String> = [], auto: Bool = false) -> ([MailMsg], [MailGroup]) {
         let cross = to != account.id
         let there = messages.filter { $0.account == to }
         let merges = cross ? [] : s.merges
-        let already = cross ? Set(there.map(\.key)) : []
+        // Ciò che Neatnik ha già portato di là non si porta di nuovo, anche se l'indice di Mail non lo mostra ancora.
+        let already = cross ? gone.union(there.map(\.key)) : []
         // Da sola non tocca mai ciò che è già in cartella: se sposti una mail a mano, resta dove l'hai messa.
         let scope: MailScope = auto ? (s.scope == .all ? .inboxArchive : s.scope) : s.perSender == true ? .all : s.scope
         var movable = MailSorter.movable(messages, account: account, scope: scope, keepDays: s.keepDays, merges: merges, already: already)
         let habits = MailSorter.habits(there)
-        var groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: habits, merges: merges,
+        let own = s.perSender == true && s.tree == .numbered && !s.onlyRules
+            ? MailSorter.ownFolders(there.filter { !$0.kind.isSystem } + (cross ? movable : []), habits: habits, existing: existing, mine: account.addresses) : [:]
+        var groups = MailSorter.plan(movable, rules: s.rules, tree: s.tree, existing: existing, habits: habits, merges: merges, own: own,
                                      cross: cross, ideas: !s.onlyRules, rest: cross && s.restToTray ? MailSorter.tray : "")
         if s.withSent == true && !s.onlyRules {
             let sent = MailSorter.sentPlan(messages, account: account, rules: s.rules, habits: habits, existing: existing, keepDays: s.keepDays, already: already)
@@ -252,11 +261,12 @@ final class MailModel: ObservableObject {
     private func rebuild() {
         guard let account else { return }
         round += 1
+        let gone = Self.gone(runs, from: account.id, to: target?.id ?? account.id)
         let round = self.round, messages = self.messages, s = settings, existing = existingFolders, to = target?.id ?? account.id
         Task.detached(priority: .userInitiated) { [weak self] in
             let mine = messages.filter { $0.account == account.id }
             let received = mine.filter { !$0.kind.isSystem && !account.addresses.contains($0.address) }
-            let (movable, groups) = Self.propose(messages, account: account, to: to, settings: s, existing: existing)
+            let (movable, groups) = Self.propose(messages, account: account, to: to, settings: s, existing: existing, gone: gone)
             let folders = Dictionary(grouping: groups.filter { !$0.folder.isEmpty }, by: \.folder)
                 .map { Folder(path: $0.key, isNew: !existing.contains($0.key), groups: $0.value) }
                 .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
@@ -592,8 +602,8 @@ final class MailModel: ObservableObject {
                 guard let s = self.all[a.id], s.auto, s.trialOK, !self.flag.isCancelled else { continue }
                 let to = s.into ?? a.id
                 guard to == a.id || found.contains(where: { $0.id == to }) else { continue }
-                let existing = Self.folders(of: to, in: content.boxes)
-                let (_, groups) = await Task.detached(priority: .utility) { Self.propose(content.messages, account: a, to: to, settings: s, existing: existing, auto: true) }.value
+                let existing = Self.folders(of: to, in: content.boxes), gone = Self.gone(self.runs, from: a.id, to: to)
+                let (_, groups) = await Task.detached(priority: .utility) { Self.propose(content.messages, account: a, to: to, settings: s, existing: existing, gone: gone, auto: true) }.value
                 let known = Set(existing)
                 // Da sola usa solo cartelle che ci sono già, e nella stessa casella aspetta che la mail sia stata letta.
                 let moves = groups.filter { known.contains($0.folder) }.flatMap { g in
