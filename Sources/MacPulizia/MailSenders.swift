@@ -74,12 +74,13 @@ extension MailSorter {
         return words.map { $0.prefix(1).uppercased() + ($0.dropFirst().contains(where: \.isLowercase) ? String($0.dropFirst()) : $0.dropFirst().lowercased()) }.joined(separator: " ")
     }
 
+    /// `refile` = false: chi ha già un posto, anche in una cartella generale, resta lì.
     /// La cartella di ogni mittente. Chi ne ha già una sua ci resta; chi non si riconosce non compare e la sua posta rimane dov'è.
-    static func ownFolders(_ messages: [MailMsg], habits: [String: String], existing: [String], mine: Set<String> = []) -> [String: String] {
+    static func ownFolders(_ messages: [MailMsg], habits: [String: String], existing: [String], mine: Set<String> = [], refile: Bool = true) -> [String: String] {
         var base: [String: (category: String, name: String, count: Int)] = [:], out: [String: String] = [:]
         for (address, list) in Dictionary(grouping: messages, by: \.address) where !address.isEmpty && !mine.contains(address) {
             let habit = habits[address]
-            if let habit, !general.contains(habit) { out[address] = habit; continue }
+            if let habit, !refile || !general.contains(habit) { out[address] = habit; continue }
             let latest = list.max { $0.date < $1.date }?.name ?? ""
             let who = senderName(address: address, name: latest)
             let bulk = list.filter(\.bulk).count * 2 > list.count

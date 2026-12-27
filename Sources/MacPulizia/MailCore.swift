@@ -507,6 +507,13 @@ struct MailRun: Codable, Identifiable, Equatable {
 }
 
 enum MailUndo {
+    /// Le mail che non si vedono ancora nella cartella nuova.
+    static func waiting(_ moves: [MailMove], in messages: [MailMsg], account: String) -> [MailMove] {
+        var there = Set<String>()
+        for m in messages where m.account == account { for p in m.places.union([m.box]) { there.insert(p + "\n" + m.key) } }
+        return moves.filter { !there.contains($0.to + "\n" + $0.key) }
+    }
+
     /// Cerca dove si trovano ora le mail spostate. Se due mail sono indistinguibili non si indovina: restano dove sono.
     static func find(_ moves: [MailMove], in messages: [MailMsg], account: String, copies: Bool = false) -> (found: [(move: MailMove, msg: MailMsg)], missing: [MailMove]) {
         let byKey = Dictionary(grouping: messages.filter { $0.account == account }, by: \.key)

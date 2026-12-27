@@ -16,6 +16,8 @@ enum MailIndex {
         var boxes: [MailBox] = []
         /// Mail in caselle «Sul mio Mac» o non riconosciute: non si riordinano.
         var skipped = 0
+        /// Lavori che Mail non ha ancora mandato al server. nil = questa versione non lo dice.
+        var pending: Int?
     }
 
     static var mailFolder: URL {
@@ -176,6 +178,12 @@ enum MailIndex {
                 bulk: sqlite3_column_int64(st, 10) != 0, places: Set(places.map(\.path)),
                 sent: sqlite3_column_int64(st, 11) > 0 ? Date(timeIntervalSince1970: sqlite3_column_double(st, 11) + offset) : nil,
                 code: sqlite3_column_int64(st, 12)))
+        }
+        // Il codice serve a riconoscere le copie: se è diverso per ogni riga è solo un numero progressivo, e non dice niente.
+        if Set(out.messages.map(\.code)).count == out.messages.count { for i in out.messages.indices { out.messages[i].code = 0 } }
+        // La coda di Mail. La tabella non è documentata: se manca se ne fa a meno.
+        if try !columns(db, "local_message_actions").isEmpty {
+            try rows(db, "SELECT COUNT(*) FROM local_message_actions") { out.pending = Int(sqlite3_column_int64($0, 0)) }
         }
         // I destinatari servono solo per la posta inviata. Se la tabella è diversa da quella conosciuta si fa senza: quelle mail restano in «Inviati».
         let r = try columns(db, "recipients")

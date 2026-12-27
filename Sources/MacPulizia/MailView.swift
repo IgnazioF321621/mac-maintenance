@@ -7,12 +7,14 @@ struct MailView: View {
     @AppStorage(NamingPrefs.claudeKey) private var usesClaude = true
     @State private var open: Set<String> = []
     @State private var tab: Tab = .senders
-    @State private var confirming = false
+    /// Le scelte avanzate, l'elenco completo e i riordini fatti: chi non li cerca non li vede.
+    @State private var options: Bool
+    @State private var showsAll = false
+    @State private var choosing = false
     @State private var undoing: MailRun?
     /// Mittente per cui si scrive una cartella nuova.
     @State private var naming: MailGroup?
     @State private var newName = ""
-    @State private var changing = false
     @State private var showsMerges = false
     @State private var mergeFrom = ""
     @State private var mergeTo = ""
@@ -22,41 +24,31 @@ struct MailView: View {
         var id: String { rawValue }
     }
 
+    init(mail: MailModel, options: Bool = false) {
+        _mail = ObservedObject(wrappedValue: mail)
+        _options = State(initialValue: options)
+    }
+
     var body: some View {
         LazyList {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                InfoBox(icon: "lock.shield",
-                        text: "Neatnik legge solo mittenti, oggetti, date e pesi, sempre sul Mac. Non apre il testo delle mail, non elimina e non invia nulla. A spostare le mail è l'app Mail, solo dopo la tua conferma o se attivi lo smistamento automatico, e da qui puoi annullare. Le cartelle nuove compaiono anche su iPhone e iPad.",
-                        tint: .green)
-                if let e = mail.error { errorBox(e) }
-                if let i = mail.info { InfoBox(icon: "checkmark.circle.fill", text: i, tint: .green) }
-                if mail.busy { progressBox }
-                if !mail.accounts.isEmpty {
-                    accountsStep
-                    if mail.account != nil {
-                        // Prima di riordinare: altrimenti si spostano anche le copie.
-                        if !mail.copies.isEmpty && !mail.crossing { copiesBox }
-                        settingsStep
-                        if usesClaude { claudeStep }
-                        moveStep
-                        if !mail.existingFolders.isEmpty && !mail.crossing { mergeBox }
+            VStack(spacing: 18) {
+                if !mail.accounts.isEmpty { boxes }
+                card
+                if ready && !mail.folders.isEmpty { preview }
+                if !mail.accounts.isEmpty && !mail.busy {
+                    HStack {
+                        Spacer()
+                        Button(options ? "Chiudi le opzioni" : "Opzioni") { options.toggle() }.buttonStyle(.link)
                     }
                 }
             }
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 14)
             .padding(.bottom, 12)
-            if mail.account != nil {
-                proposal
-                analysis
-            }
-            if !mail.runs.isEmpty { history }
+            if options && !mail.accounts.isEmpty { advanced }
         }
-        .confirmationDialog("Spostare \(mail.toMove) mail in \(mail.folders.count) cartelle?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Sposta le mail") { mail.move(trial: false) }
-            Button("Annulla", role: .cancel) {}
-        } message: {
-            Text("Le sposta l'app Mail, poche alla volta: con molte mail può volerci parecchio. Lascia Mail aperta. Puoi fermarti e annullare quando vuoi.")
-        }
+        .task { mail.startIfKnown() }
         .confirmationDialog("Riportare le mail dove stavano?", isPresented: Binding(get: { undoing != nil }, set: { if !$0 { undoing = nil } }), titleVisibility: .visible) {
             Button("Riporta le mail") { if let r = undoing { mail.undo(r) }; undoing = nil }
             Button("Annulla", role: .cancel) { undoing = nil }
@@ -72,39 +64,249 @@ struct MailView: View {
         }
     }
 
-    // MARK: Intestazione
+    // MARK: Schermata
 
-    private var header: some View {
-        HStack(spacing: 16) {
-            Image(systemName: SidebarItem.mail.icon).font(.system(size: 34)).foregroundStyle(.white)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Mail").font(.title2.bold()).foregroundStyle(.white)
-                Text("Riordina la posta in cartelle, una casella alla volta.").foregroundStyle(.white.opacity(0.95))
+    private var ready: Bool { mail.phase == .ready && mail.outcome == nil && mail.error == nil }
+
+    /// «Tutte le caselle» o una sola.
+    private var boxes: some View {
+        VStack(spacing: 8) {
+            Picker("", selection: Binding(get: { mail.accountID }, set: { mail.choose($0) })) {
+                Text("Tutte le caselle").tag(String?.none)
+                ForEach(mail.accounts) { Text($0.name).tag(String?.some($0.id)) }
             }
-            Spacer()
-            if mail.phase == .moving || mail.phase == .undoing {
-                Button("Fermati") { mail.stop() }.controlSize(.large)
-            } else {
-                Button(mail.accounts.isEmpty ? "Leggi la posta" : "Rileggi la posta") { mail.start() }
-                    .controlSize(.large)
-                    .disabled(mail.busy)
+            .labelsHidden()
+            .modifier(BoxPickerStyle(segmented: mail.accounts.count <= 5))
+            .controlSize(.large)
+            if mail.everything && !mail.busy && mail.accounts.count > 1 {
+                HStack(spacing: 6) {
+                    Text(exclusion).font(.callout).foregroundStyle(.secondary)
+                    Button(choosing ? "Fatto" : "Cambia") { choosing.toggle() }.buttonStyle(.link)
+                }
+                if choosing {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(mail.accounts) { a in
+                            Toggle(a.name, isOn: Binding(get: { mail.isIncluded(a) }, set: { mail.include(a, $0) }))
+                        }
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+                }
             }
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(SidebarItem.mail.heroGradient))
+        .disabled(mail.busy)
     }
 
-    private func errorBox(_ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            InfoBox(icon: "exclamationmark.triangle.fill", text: text, tint: .orange)
-            if mail.needsAutomation {
-                Button("Apri Impostazioni") {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+    private var exclusion: String {
+        let out = mail.excluded
+        if out.isEmpty { return "Metto in ordine tutte le tue caselle." }
+        let names = out.map { "«\($0.name)»" }.formatted(.list(type: .and).locale(Locale(identifier: "it")))
+        let chosen = out.contains { a in mail.jobs.contains { $0.account.id == a.id } }
+        return (out.count == 1 ? "\(names) è esclusa" : "\(names) sono escluse") + (chosen ? ", tranne i mittenti che hai scelto tu." : ".")
+    }
+
+    /// Una cosa alla volta: che cosa succede adesso e l'unico pulsante che serve.
+    @ViewBuilder private var card: some View {
+        if mail.phase == .moving || mail.phase == .undoing {
+            if mail.waiting {
+                hero("pause", .orange, "Aspetto l'app Mail", "È rimasta indietro, quindi mi sono fermata. Riparto da sola appena ha finito: tu non devi fare niente.") {
+                    bar(.orange, "\(mail.done.formatted(Self.number)) mail su \(mail.total.formatted(Self.number)) già a posto")
+                    HStack {
+                        Button("Riprova adesso") { mail.retry() }
+                        Button("Fermati") { mail.stop() }
+                    }
+                    .controlSize(.large)
                 }
-                .buttonStyle(.borderedProminent)
+            } else {
+                hero("envelope", SidebarItem.mail.color, mail.phase == .undoing ? "Rimetto com'era" : "Sto mettendo in ordine",
+                     "\(mail.done.formatted(Self.number)) mail su \(mail.total.formatted(Self.number)). Intanto puoi usare il Mac: lascia solo aperta l'app Mail.") {
+                    bar(SidebarItem.mail.color, mail.activity)
+                    Button("Fermati") { mail.stop() }.controlSize(.large)
+                }
             }
-            if mail.needsDisk { diskHelp }
+        } else if mail.phase == .reading {
+            hero("envelope", SidebarItem.mail.color, "Un momento", mail.activity) { ProgressView().controlSize(.small) }
+        } else if let e = mail.error {
+            trouble(e)
+        } else if let o = mail.outcome {
+            finished(o)
+        } else if mail.accounts.isEmpty {
+            hero("envelope", SidebarItem.mail.color, "Metti in ordine la posta", "Guardo chi ti scrive e ti mostro dove andrebbe ogni mail. Leggo solo mittenti, oggetti e date, sul tuo Mac. Finché non lo dici tu non sposto niente.") {
+                bigButton("Guarda la mia posta") { mail.start() }
+                note("La prima volta macOS ti chiede se Neatnik può usare l'app Mail: rispondi di sì.")
+            }
+        } else if mail.toMove + mail.copies == 0 {
+            if !mail.everything && mail.settings.onlyRules {
+                hero("person.crop.circle.badge.checkmark", SidebarItem.mail.color, "Scegli chi ti riguarda", mail.summary) {
+                    bigButton("Scegli i mittenti") { options = true; open.insert("//") }
+                }
+            } else {
+                hero("checkmark", .green, "È già tutto in ordine", mail.info ?? "Non c'è nessuna mail da spostare.") {
+                    autoRow
+                    Button("Guarda di nuovo") { mail.start() }.controlSize(.large)
+                }
+            }
+        } else {
+            hero("envelope", SidebarItem.mail.color, title, mail.summary + doubles) {
+                bigButton("Metti in ordine") { mail.tidy() }
+                note("Puoi fermarti e tornare indietro quando vuoi.")
+            }
+            if let i = mail.info { InfoBox(icon: "checkmark.circle.fill", text: i, tint: .green) }
         }
+    }
+
+    static let number = IntegerFormatStyle<Int>(locale: Locale(identifier: "it"))
+
+    private var title: String {
+        let n = mail.toMove > 0 ? mail.toMove : mail.copies
+        let what = mail.toMove > 0 ? (n == 1 ? "mail da mettere in ordine" : "mail da mettere in ordine") : (n == 1 ? "mail doppia" : "mail doppie")
+        return "\(n.formatted(Self.number)) \(what)"
+    }
+    private var doubles: String {
+        guard mail.copies > 0 else { return "" }
+        return mail.copies == 1 ? " 1 mail è doppia: metto la copia in «\(MailSorter.bin)» e la guardi tu." : " \(mail.copies.formatted(Self.number)) mail sono doppie: metto le copie in «\(MailSorter.bin)» e le guardi tu."
+    }
+
+    private func finished(_ o: MailModel.Outcome) -> some View {
+        var parts: [String] = []
+        if o.moved > 0 { parts.append(o.moved == 1 ? "1 mail è nella sua cartella." : "\(o.moved.formatted(Self.number)) mail sono nelle loro \(o.folders) cartelle.") }
+        if o.copies > 0 { parts.append(o.copies == 1 ? "1 era doppia: è in «\(MailSorter.bin)», guardala quando vuoi." : "\(o.copies.formatted(Self.number)) erano doppie: sono in «\(MailSorter.bin)», guardale quando vuoi.") }
+        if o.left > 0 { parts.append(o.left == 1 ? "1 è rimasta dov'era." : "\(o.left.formatted(Self.number)) sono rimaste dov'erano.") }
+        return hero(o.stopped ? "pause" : "checkmark", o.stopped ? .orange : .green, o.stopped ? "Mi sono fermata" : "Tutto in ordine", parts.joined(separator: " ")) {
+            if o.stopped { bigButton("Riprendi") { mail.tidy() } } else { autoRow }
+            HStack(spacing: 22) {
+                Button("Apri Mail") { openMail() }
+                Button("Rimetti com'era") { mail.undoOutcome() }
+            }
+            .buttonStyle(.link)
+        }
+    }
+
+    private func trouble(_ text: String) -> some View {
+        hero("exclamationmark", .orange, "Non posso andare avanti", text) {
+            if mail.needsAutomation {
+                bigButton("Apri Impostazioni") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!) }
+            } else if mail.needsDisk { diskHelp }
+            if !mail.missingFolders.isEmpty {
+                note("Creale tu in Mail con Casella > Nuova casella: \(mail.missingFolders.map { "«\($0)»" }.joined(separator: ", ")).")
+            }
+            Button("Riprova") { if mail.halted { mail.tidy() } else { mail.start() } }.controlSize(.large)
+            if mail.outcome != nil { Button("Rimetti com'era") { mail.undoOutcome() }.buttonStyle(.link) }
+        }
+    }
+
+    private func openMail() {
+        if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.mail") { NSWorkspace.shared.open(u) }
+    }
+
+    private func hero<C: View>(_ icon: String, _ tint: Color, _ title: String, _ text: String, @ViewBuilder _ actions: () -> C) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 34, weight: .medium)).foregroundStyle(tint)
+                .frame(width: 78, height: 78)
+                .background(RoundedRectangle(cornerRadius: 22).fill(tint.opacity(0.14)))
+                .accessibilityHidden(true)
+            Text(title).font(.largeTitle.bold()).monospacedDigit().multilineTextAlignment(.center)
+            Text(text).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                // Larghezza minima: senza, macOS calcola altezze enormi con il testo a capo ogni lettera.
+                .frame(minWidth: 380, maxWidth: 500)
+            actions()
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func bigButton(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).font(.title3.bold()).padding(.horizontal, 16).padding(.vertical, 4) }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(SidebarItem.mail.color)
+    }
+
+    private func bar(_ tint: Color, _ text: String) -> some View {
+        VStack(spacing: 6) {
+            ProgressView(value: Double(min(mail.done, mail.total)), total: Double(max(1, mail.total))).tint(tint)
+            Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        }
+        .frame(maxWidth: 420)
+    }
+
+    private var autoRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Metti in ordine da sola la posta nuova", isOn: Binding(get: { mail.autoOn }, set: { mail.setAuto($0) })).toggleStyle(.switch)
+            note("Mentre Neatnik e Mail sono aperti, nelle cartelle che ci sono già.")
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+    }
+
+    /// Le cartelle più piene; tutte, se lo chiedi.
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Dove andranno").font(.headline)
+            VStack(spacing: 0) {
+                ForEach(showsAll ? mail.folders : Array(mail.folders.sorted { $0.count > $1.count }.prefix(4))) { f in
+                    let parts = f.path.split(separator: "/").map(String.init)
+                    HStack(spacing: 10) {
+                        Image(systemName: "folder").foregroundStyle(SidebarItem.mail.color).frame(width: 22)
+                        Text(Self.plain(parts.last ?? f.path)).lineLimit(1)
+                        Spacer()
+                        if parts.count > 1 { Text(Self.plain(parts[parts.count - 2])).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                        Text("\(f.count.formatted(Self.number)) mail").font(.callout).foregroundStyle(.secondary).monospacedDigit().frame(minWidth: 70, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .help(f.path)
+                    Divider()
+                }
+                if mail.folders.count > 4 {
+                    Button { showsAll.toggle() } label: {
+                        HStack {
+                            Text(showsAll ? "Mostra solo le più piene" : "Vedi tutte le \(mail.folders.count) cartelle")
+                            Spacer()
+                            Image(systemName: showsAll ? "chevron.up" : "chevron.down").font(.caption)
+                        }
+                        .foregroundStyle(SidebarItem.mail.color)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.12)))
+        }
+    }
+
+    /// «4. FINANZA E FISCO» → «Finanza e fisco»: qui il numero non serve.
+    static func plain(_ s: String) -> String {
+        guard let r = s.range(of: #"^\d+\. "#, options: .regularExpression) else { return s }
+        let t = s[r.upperBound...]
+        return t == t.uppercased() ? t.prefix(1) + t.dropFirst().lowercased() : String(t)
+    }
+
+    // MARK: Opzioni
+
+    @ViewBuilder private var advanced: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let n = mail.notice { InfoBox(icon: "info.circle", text: n) }
+            if mail.account != nil {
+                settingsStep
+                if usesClaude { claudeStep }
+                if !mail.existingFolders.isEmpty && !mail.crossing { mergeBox }
+            } else {
+                note("Scegli una casella qui sopra per cambiare le sue scelte: dove vanno le mail, quali restano in arrivo, quali cartelle unire.")
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Apri Neatnik quando accendo il Mac", isOn: Binding(get: { mail.opensAtLogin }, set: { mail.setOpensAtLogin($0) }))
+                if let d = mail.lastAuto { note("Ultimo passaggio da sola: \(d.formatted(date: .omitted, time: .shortened)).") }
+                if mail.skipped > 0 { note("\(mail.skipped) mail sono in caselle «Sul mio Mac»: non le tocco.") }
+                Button("Guarda di nuovo la posta") { mail.start() }
+            }
+            .disabled(mail.busy)
+        }
+        .padding(.bottom, 12)
+        proposal
+        analysis
+        if !mail.runs.isEmpty { history }
     }
 
     /// Cosa fare quando macOS nega la lettura della posta.
@@ -140,55 +342,14 @@ struct MailView: View {
         if u.standardizedFileURL.path == MailIndex.mailFolder.standardizedFileURL.path { mail.start() } else { mail.wrongFolder(u.lastPathComponent) }
     }
 
-    private var progressBox: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text(mail.activity).font(.callout.bold()) }
-            if mail.total > 0 && (mail.phase == .moving || mail.phase == .undoing) {
-                ProgressView(value: Double(min(mail.done, mail.total)), total: Double(mail.total))
-                Text("\(mail.done) di \(mail.total)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
-    }
-
-    // MARK: Passi
-
-    private var accountsStep: some View {
-        StepCard(n: 1, title: "Scegli la casella", note: "ognuna si riordina da sola", done: mail.account != nil) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], alignment: .leading, spacing: 10) {
-                ForEach(mail.accounts) { a in
-                    Button { mail.choose(a.id) } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(a.name).font(.callout.bold()).lineLimit(1)
-                            Text(a.addresses.sorted().first ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Text("\(a.count) mail · circa \(Fmt.bytes(a.bytes))").font(.caption).monospacedDigit()
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(mail.accountID == a.id ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.04)))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(mail.accountID == a.id ? Color.accentColor : Color.primary.opacity(0.1)))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(mail.busy)
-                }
-            }
-            if mail.skipped > 0 { note("\(mail.skipped) mail sono in caselle «Sul mio Mac»: non le tocco.") }
-        }
-    }
+    // MARK: Scelte di una casella
 
     private func setting<T>(_ key: WritableKeyPath<MailModel.Settings, T>) -> Binding<T> {
         Binding(get: { mail.settings[keyPath: key] }, set: { v in mail.update { $0[keyPath: key] = v } })
     }
 
-    /// Una frase dice che cosa succederà. Le scelte sono già pronte e si aprono solo con «Cambia».
     private var settingsStep: some View {
-        StepCard(n: 2, title: "Controlla come le riordino", done: true) {
-            Text(mail.summary).fixedSize(horizontal: false, vertical: true)
-            if changing {
-                Divider()
+        StepCard(n: 1, title: "Le scelte per «\(mail.account?.name ?? "")»", done: true) {
                 question("Dove metto le mail?") {
                     Picker("", selection: setting(\.into)) {
                         Text("Nelle cartelle di «\(mail.account?.name ?? "")»").tag(String?.none)
@@ -222,11 +383,14 @@ struct MailView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Quanto divido?").font(.callout.bold())
-                    Toggle("Una cartella per ogni mittente", isOn: Binding(get: { mail.settings.perSender == true }, set: { mail.choosePerSender($0) }))
-                    note("Come in Documenti: chi ha almeno 2 mail ha la sua cartella dentro la categoria. Le cartelle le propone Claude: prepara l'elenco al passo 3.")
+                    Toggle("Dividi per mittente anche le mail già in cartella", isOn: Binding(get: { mail.settings.refile == true }, set: { mail.chooseRefile($0) }))
+                    note("Chi ti ha scritto almeno due volte passa dalla cartella generale a una sua. Le cartelle che hai scelto tu non cambiano.")
                     if !mail.settings.onlyRules {
                         Toggle("Dentro anche le mail che ho inviato", isOn: Binding(get: { mail.settings.withSent == true }, set: { mail.chooseSent($0) }))
                         note("Spariscono da «Inviati», anche su iPhone e iPad, e le trovi nella cartella di chi le ha ricevute. Se i destinatari stanno in cartelle diverse, restano in «Inviati».")
+                    }
+                    if mail.settings.auto && !mail.crossing {
+                        Toggle("Smista da sola anche le mail che non ho ancora letto", isOn: Binding(get: { mail.settings.autoUnread == true }, set: { v in mail.update { $0.autoUnread = v } }))
                     }
                 }
                 .frame(maxWidth: 460, alignment: .leading)
@@ -238,8 +402,6 @@ struct MailView: View {
                         Text("Sì, gli ultimi 90 giorni").tag(90)
                     }
                 }
-            }
-            Button(changing ? "Fatto" : "Cambia") { changing.toggle() }
             note("Restano sempre al loro posto le mail con la bandierina, \(mail.settings.withSent == true ? "" : "quelle scritte da te, ")le bozze, l'indesiderata, il cestino e le cartelle dentro «Rate in corso».")
         }
         .disabled(mail.busy)
@@ -252,29 +414,6 @@ struct MailView: View {
         }
         .labelsHidden()
         .frame(maxWidth: 460, alignment: .leading)
-    }
-
-    /// La stessa mail due volte nella stessa cartella: si mette da parte la copia, l'altra resta.
-    private var copiesBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Mail doppie").font(.headline)
-            Text(mail.copies.count == 1 ? "1 mail è una copia di un'altra nella stessa cartella." : "\(mail.copies.count) mail sono copie di altre nella stessa cartella.").monospacedDigit()
-            ForEach(copyFolders.prefix(6), id: \.0) { f in
-                HStack { Text(f.0).lineLimit(1).truncationMode(.middle); Spacer(); Text("\(f.1)").monospacedDigit() }
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            if copyFolders.count > 6 { note("E altre \(copyFolders.count - 6) cartelle.") }
-            Button(mail.nextCopies == 1 ? "Metti da parte 1 copia" : "Metti da parte \(mail.nextCopies) copie") { mail.setAsideCopies() }.buttonStyle(.borderedProminent)
-            note("Vanno nella cartella «\(MailSorter.bin)» di Mail. Una resta sempre al suo posto e Neatnik non elimina nulla: le guardi e le elimini tu. Prima ne sposto poche, poi a gruppi di \(MailModel.copiesSize).")
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
-        .disabled(mail.phase != .ready)
-    }
-
-    private var copyFolders: [(String, Int)] {
-        Dictionary(grouping: mail.copies, by: \.box).map { ($0.key, $0.value.count) }.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
     }
 
     /// Un lavoro a parte, sotto i passi: una cartella intera in un'altra.
@@ -302,10 +441,10 @@ struct MailView: View {
                 .labelsHidden().frame(maxWidth: 240)
                 Image(systemName: "arrow.right")
                 TextField("FINANZA/Banca X", text: $mergeTo).frame(maxWidth: 200)
-                Button("Aggiungi") { mail.merge(mergeFrom, into: mergeTo); if mail.error == nil { mergeFrom = ""; mergeTo = "" } }
+                Button("Aggiungi") { mail.merge(mergeFrom, into: mergeTo); if mail.notice == nil { mergeFrom = ""; mergeTo = "" } }
                     .disabled(mergeFrom.isEmpty || mergeTo.isEmpty)
             }
-            note("Si spostano tutte le mail, anche quelle con la bandierina. La cartella vuota resta in Mail e la togli tu. Succede quando premi i pulsanti del passo «Riordina».")
+            note("Si spostano tutte le mail, anche quelle con la bandierina. La cartella vuota resta in Mail e la togli tu. Succede quando premi «Metti in ordine».")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -314,7 +453,7 @@ struct MailView: View {
     }
 
     private var claudeStep: some View {
-        StepCard(n: 3, title: "Chiedi a Claude dove mettere ogni mittente", note: "facoltativo", done: !mail.settings.rules.isEmpty) {
+        StepCard(n: 2, title: "Chiedi a Claude dove mettere ogni mittente", note: "facoltativo", done: !mail.settings.rules.isEmpty) {
             HStack {
                 Button("Prepara l'elenco per Claude") { mail.export() }
                 Button("Carica la proposta") { mail.importProposal() }
@@ -323,53 +462,6 @@ struct MailView: View {
             ChatPhrase(text: mail.chatPhrase)
             note("Claude vede i mittenti, quante mail hanno mandato e qualche oggetto. Non vede il testo delle mail.")
         }
-    }
-
-    private var moveStep: some View {
-        StepCard(n: usesClaude ? 4 : 3, title: "Riordina", done: mail.settings.trialOK && mail.toMove == 0 && mail.staying.isEmpty) {
-            Text("\(mail.toMove) mail in \(mail.folders.count) cartelle. \(mail.movableCount - mail.toMove) restano dove sono.").monospacedDigit()
-            if !mail.missingFolders.isEmpty {
-                InfoBox(icon: "folder.badge.plus",
-                        text: "Mail non mi ha lasciato creare queste cartelle: \(mail.missingFolders.map { "«\($0)»" }.joined(separator: ", ")). Creale tu in Mail con Casella > Nuova casella, dentro «\(mail.target?.name ?? "")», poi premi «Rileggi la posta».",
-                        tint: .orange)
-            }
-            HStack {
-                if mail.settings.trialOK {
-                    Button("Sposta tutte…") { confirming = true }.buttonStyle(.borderedProminent)
-                    Button("Riprova con poche mail") { mail.move(trial: true) }
-                } else {
-                    Button("Fai una prova con poche mail") { mail.move(trial: true) }.buttonStyle(.borderedProminent)
-                }
-            }
-            .disabled(mail.phase != .ready || mail.toMove == 0)
-            if let r = mail.lastRun, mail.phase != .moving { lastRunBox(r) }
-            if !mail.settings.trialOK {
-                note("Sposto al massimo \(MailModel.trialSize) mail, poi controllo che siano arrivate. Se va tutto bene si sblocca «Sposta tutte».")
-            } else {
-                Divider()
-                Toggle("Smista da sola la posta nuova di «\(mail.account?.name ?? "")»", isOn: setting(\.auto)).disabled(mail.busy)
-                if mail.settings.auto && !mail.crossing {
-                    Toggle("Anche le mail che non ho ancora letto", isOn: Binding(get: { mail.settings.autoUnread == true }, set: { v in mail.update { $0.autoUnread = v } }))
-                }
-                Toggle("Apri Neatnik quando accendo il Mac", isOn: Binding(get: { mail.opensAtLogin }, set: { mail.setOpensAtLogin($0) }))
-                note("Ogni 15 minuti, mentre Neatnik e Mail sono aperti, con le scelte del passo 2. A Mac spento la posta aspetta e viene smistata alla riaccensione. "
-                     + (mail.crossing ? "Usa solo cartelle che ci sono già." : mail.settings.autoUnread == true ? "Usa solo cartelle che ci sono già. Le mail non lette restano non lette, nella loro cartella."
-                                    : "Sposta solo le mail che hai già letto, in cartelle che ci sono già."))
-                if let d = mail.lastAuto { note("Ultimo passaggio: \(d.formatted(date: .omitted, time: .shortened)).") }
-            }
-        }
-    }
-
-    /// Che cosa ha fatto l'ultimo riordino, mail per mail.
-    private func lastRunBox(_ r: MailRun) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Ultimo riordino · \(r.date.formatted(date: .abbreviated, time: .shortened))").font(.callout.bold())
-            ForEach(r.moves.prefix(10)) { moveRow($0) }
-            if r.moves.count > 10 { note("E altre \(r.moves.count - 10): l'elenco completo è in fondo, in «Riordini fatti».") }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
     }
 
     private func moveRow(_ m: MailMove) -> some View {
@@ -392,7 +484,7 @@ struct MailView: View {
     // MARK: Proposta
 
     @ViewBuilder private var proposal: some View {
-        ListSectionHeader(title: "Dove andranno le mail")
+        ListSectionHeader(title: "Dove andranno le mail, mittente per mittente")
         if mail.folders.isEmpty { note("Nessuna mail da spostare con queste scelte.") }
         ForEach(mail.folders) { f in
             folderRow(title: f.path, icon: f.isNew ? "folder.badge.plus" : "folder", count: f.count, badge: f.isNew ? "nuova" : nil, id: f.path)
@@ -451,7 +543,7 @@ struct MailView: View {
                 Button("Altra cartella…") { newName = ""; naming = g }
             }
             .fixedSize()
-            .disabled(mail.busy)
+            .disabled(mail.busy || mail.everything)
         }
         .padding(.leading, 44)
         .padding(.vertical, 4)
@@ -521,5 +613,13 @@ struct MailView: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Poche caselle: tutte in vista. Molte: un menu, altrimenti i nomi non ci stanno.
+private struct BoxPickerStyle: ViewModifier {
+    let segmented: Bool
+    func body(content: Content) -> some View {
+        if segmented { content.pickerStyle(.segmented).fixedSize() } else { content.pickerStyle(.menu).frame(maxWidth: 260) }
     }
 }
