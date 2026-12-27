@@ -75,6 +75,8 @@ struct MailMsg: Identifiable, Equatable {
     var sent: Date? = nil
     /// A chi è indirizzata: si legge solo per la posta inviata.
     var to: [String] = []
+    /// Il codice che la mail porta con sé (Message-ID), uguale in tutte le sue copie. 0 = Mail non lo dice.
+    var code: Int64 = 0
 
     /// Riconosce la stessa mail anche dopo lo spostamento, quando Mail le dà un numero nuovo.
     var key: String { "\(address)|\(Int64((sent ?? date).timeIntervalSince1970))|\(subject)" }
@@ -216,18 +218,20 @@ enum MailSorter {
 
     // MARK: Proposta senza Claude
 
-    private enum Topic { case bank, tax, utility, shop, travel, health, social, tech, work, family, news }
+    private enum Topic { case bank, tax, utility, shop, travel, health, social, tech, work, learn, family, news }
 
     private static let words: [(Topic, [String])] = [
         (.tax, ["agenziaentrate", "agenzia entrate", "inps", "inail", "f24", "commercialista", "dichiarazione dei redditi", "730", "fattura elettronica"]),
         (.bank, ["banca", "bank", "bapr", "unicredit", "intesa sanpaolo", "intesasanpaolo", "fineco", "paypal", "nexi", "postepay", "poste italiane", "findomestic", "santander",
-                 "compass", "american express", "satispay", "revolut", "estratto conto", "bonifico", "assicurazion", "unipol", "generali"]),
+                 "compass", "american express", "satispay", "revolut", "n26", "hype", "scalapay", "klarna", "estratto conto", "bonifico", "assicurazion", "unipol", "generali"]),
         (.utility, ["enel", "enegan", "eni plenite", "plenitude", "a2a", "lifegate", "acea", "bolletta", "telecom", "vodafone", "windtre", "fastweb", "iliad", "sky italia", "edison"]),
-        (.shop, ["amazon", "ebay", "zalando", "ikea", "vinted", "subito", "mediaworld", "unieuro", "decathlon", "ordine", "spedizione", "consegna", "bartolini", "gls", "dhl", "corriere"]),
-        (.travel, ["booking.com", "airbnb", "ryanair", "easyjet", "trenitalia", "italotreno", "ita airways", "check-in", "carta d'imbarco", "prenotazione"]),
+        (.shop, ["amazon", "ebay", "zalando", "ikea", "vinted", "subito", "mediaworld", "unieuro", "temu", "shein", "swappie", "refurbed", "glovo", "poste.it", "decathlon", "ordine", "spedizione", "consegna", "bartolini", "gls", "dhl", "corriere"]),
+        (.travel, ["booking.com", "airbnb", "ryanair", "easyjet", "volotea", "trainline", "skyscanner", "expedia", "flixbus", "trenitalia", "italotreno", "ita airways", "check-in", "carta d'imbarco", "prenotazione"]),
         (.health, ["ospedale", "farmacia", "referto", "medico", "fascicolo sanitario", "ambulatorio", "clinica", "dentist"]),
         (.social, ["facebook", "facebookmail", "instagram", "linkedin", "twitter", "x.com", "tiktok", "pinterest", "youtube"]),
-        (.tech, ["apple", "icloud", "google", "microsoft", "github", "dropbox", "adobe", "anthropic", "openai", "aruba", "password", "codice di verifica", "nuovo accesso"]),
+        (.tech, ["apple", "icloud", "google", "microsoft", "github", "dropbox", "adobe", "anthropic", "openai", "aruba", "password", "codice di verifica", "nuovo accesso",
+                 "zoom", "canva", "evernote", "setapp", "spotify", "netflix", "mega.nz", "notion", "supabase"]),
+        (.learn, ["udemy", "coursera", "duolingo", "babbel", "mindvalley", "academy", "accademia"]),
         (.work, ["amway", "sikla", "n21", "network 21", "espring", "coni", "cud", "busta paga"]),
     ]
 
@@ -272,7 +276,7 @@ enum MailSorter {
         // Chi scrive per una pratica in corso può averne molte: la cartella non si indovina dal mittente.
         let cases = Set(messages.filter { $0.kind == .user && isLocked($0.box) }.map(\.address))
         // «1. INBOX» è la cartella delle cose da guardare: non è la casa di nessuno.
-        for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user && !isTray($0.box) }, by: \.address) where !address.isEmpty {
+        for (address, list) in Dictionary(grouping: messages.filter { $0.kind == .user && !isTray($0.box) && !isBin($0.box) }, by: \.address) where !address.isEmpty {
             let folders = Dictionary(grouping: list, by: \.box).mapValues(\.count)
             if let top = folders.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), top.value * 3 >= list.count * 2 { out[address] = top.key }
         }
@@ -287,6 +291,27 @@ enum MailSorter {
 
     static let tray = "1. INBOX"
     static func isTray(_ path: String) -> Bool { path.range(of: #"^\d+\.? INBOX$"#, options: [.regularExpression, .caseInsensitive]) != nil }
+
+    /// Dove finiscono le copie doppie: le guardi e le elimini tu. Neatnik non le riprende e non la conta come casa di nessuno.
+    static let bin = "Da eliminare"
+    static func isBin(_ path: String) -> Bool { path.compare(bin, options: .caseInsensitive) == .orderedSame }
+
+    /// Le copie in più della stessa mail nella stessa cartella. Una resta sempre al suo posto.
+    /// Devono coincidere mittente, data, oggetto e codice della mail; senza codice, anche la dimensione. Nel dubbio non è una copia.
+    static func copies(_ messages: [MailMsg], account: MailAccount) -> [MailMsg] {
+        let mine = messages.filter { m in
+            m.account == account.id && !m.kind.isSystem && !m.address.isEmpty && !isLocked(m.box) && !isBin(m.box)
+                // Con Gmail la stessa mail può stare sotto più etichette: non è una copia.
+                && m.places.count <= 1 && m.sent != nil
+        }
+        var out: [MailMsg] = []
+        for list in Dictionary(grouping: mine, by: { "\($0.box)|\($0.code != 0 ? "c\($0.code)" : "d\($0.size)")|\($0.key)" }).values where list.count > 1 {
+            // Resta quella con la bandierina, poi quella già letta, poi la più vecchia. Le altre con la bandierina non si toccano.
+            func rank(_ m: MailMsg) -> (Int, Int, Int64) { (m.flagged ? 0 : 1, m.read ? 0 : 1, m.id) }
+            out += list.sorted { rank($0) < rank($1) }.dropFirst().filter { !$0.flagged }
+        }
+        return out.sorted { ($0.box, $0.id) < ($1.box, $1.id) }
+    }
 
     private static func topicFolder(address: String, name: String, subjects: [String], bulk: Bool, tree: MailTree) -> String {
         let who = (address + " " + name).lowercased()
@@ -306,6 +331,7 @@ enum MailSorter {
         case (.family, .numbered): return "7. PERSONALE"
         case (.tech, .numbered): return "8. TECNOLOGIA"
         case (.work, .numbered): return "3. BUSINESS"
+        case (.learn, .numbered): return "5. FORMAZIONE"
         case (.social, .numbered), (.news, .numbered): return "9. NEWSLETTER"
         case (.social, .simple), (.news, .simple): return "Newsletter"
         // Le mail di famiglia e gli avvisi di accesso si lasciano in vista.
@@ -349,7 +375,7 @@ enum MailSorter {
         return messages.filter { m in
             // Già arrivata nell'altra casella (Gmail può tenerne una copia): non si porta due volte.
             if !already.isEmpty && already.contains(m.key) { return false }
-            if m.kind == .user && isLocked(m.box) { return false }
+            if m.kind == .user && (isLocked(m.box) || isBin(m.box)) { return false }
             // Una cartella che si unisce a un'altra si sposta tutta, comprese le mail contrassegnate e le tue risposte.
             if m.account == account.id && m.kind == .user && whole.contains(m.box) { return !m.address.isEmpty }
             return m.account == account.id && scope.covers(m.kind) && !m.flagged && !m.address.isEmpty
@@ -359,10 +385,11 @@ enum MailSorter {
         }
     }
 
+    /// `own`: la cartella di ogni mittente; chi sta in una cartella generale passa nella sua, chi ne ha una scelta da te resta lì.
     /// `cross`: le cartelle sono in un'altra casella. `ideas` = false: si muove solo ciò che dice una regola. `rest`: dove va ciò che non si riconosce.
     /// Assegna ogni mail a una cartella: prima le regole (tue e di Claude), poi dove tieni già quel mittente, poi la proposta dell'app.
     static func plan(_ messages: [MailMsg], rules: [MailRule], tree: MailTree, existing: [String], habits: [String: String] = [:], merges: [MailMerge] = [],
-                     cross: Bool = false, ideas: Bool = true, rest: String = "") -> [MailGroup] {
+                     own: [String: String] = [:], cross: Bool = false, ideas: Bool = true, rest: String = "") -> [MailGroup] {
         let joined = Dictionary(merges.filter { !isLocked($0.da) && !isLocked($0.a) }.map { ($0.da, $0.a) }, uniquingKeysWith: { _, b in b })
         // Le regole per mittente si cercano al volo: con migliaia di mail non si può scorrerle tutte ogni volta.
         let sorted = rules.sorted { $0.weight > $1.weight }
@@ -378,13 +405,13 @@ enum MailSorter {
             let bulk = list.filter(\.bulk).count * 2 > list.count
             var fallback = ""
             if ideas {
-                fallback = habits[address] ?? localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree, existing: existing)
+                fallback = own[address] ?? habits[address] ?? localFolder(address: address, name: name, subjects: recent, bulk: bulk, tree: tree, existing: existing)
                 if fallback.isEmpty { fallback = rest }
             }
             for m in list {
                 let raw = (m.kind == .user ? joined[m.box] : nil) ?? candidates.first { $0.matches(address: address, subject: m.subject) }?.cartella
                     // Quello che hai già archiviato tu si sposta solo con una regola tua o di Claude, mai per idea dell'app.
-                    ?? (m.kind == .user ? "" : fallback)
+                    ?? (m.kind != .user ? fallback : ideas && own[address]?.hasPrefix(m.box + "/") == true ? own[address]! : "")
                 var target = ""
                 if let clean = folder(raw) {
                     target = reused[clean] ?? reuse(clean, existing: existing)
@@ -470,6 +497,8 @@ struct MailRun: Codable, Identifiable, Equatable {
     /// La casella di destinazione; nil = la stessa.
     var into: String? = nil
     var auto: Bool? = nil
+    /// Copie doppie messe da parte: hanno tutte gli stessi dati, quindi una vale l'altra.
+    var copies: Bool? = nil
     var moves: [MailMove]
     var target: String { into ?? account }
     var movedCount: Int { moves.filter { $0.state == .moved }.count }
@@ -478,13 +507,24 @@ struct MailRun: Codable, Identifiable, Equatable {
 }
 
 enum MailUndo {
+    /// Le mail che non si vedono ancora nella cartella nuova.
+    static func waiting(_ moves: [MailMove], in messages: [MailMsg], account: String) -> [MailMove] {
+        var there = Set<String>()
+        for m in messages where m.account == account { for p in m.places.union([m.box]) { there.insert(p + "\n" + m.key) } }
+        return moves.filter { !there.contains($0.to + "\n" + $0.key) }
+    }
+
     /// Cerca dove si trovano ora le mail spostate. Se due mail sono indistinguibili non si indovina: restano dove sono.
-    static func find(_ moves: [MailMove], in messages: [MailMsg], account: String) -> (found: [(move: MailMove, msg: MailMsg)], missing: [MailMove]) {
+    static func find(_ moves: [MailMove], in messages: [MailMsg], account: String, copies: Bool = false) -> (found: [(move: MailMove, msg: MailMsg)], missing: [MailMove]) {
         let byKey = Dictionary(grouping: messages.filter { $0.account == account }, by: \.key)
         var found: [(move: MailMove, msg: MailMsg)] = [], missing: [MailMove] = []
+        var used = Set<Int64>()
         for v in moves {
             let here = (byKey[v.key] ?? []).filter { $0.box == v.to || $0.places.contains(v.to) }
-            if here.count == 1 { found.append((v, here[0])) } else { missing.append(v) }
+            if copies {
+                // Copie della stessa mail: a ogni spostamento ne corrisponde una, mai due volte la stessa.
+                if let m = here.first(where: { !used.contains($0.id) }) { used.insert(m.id); found.append((v, m)) } else { missing.append(v) }
+            } else if here.count == 1 { found.append((v, here[0])) } else { missing.append(v) }
         }
         return (found, missing)
     }

@@ -191,6 +191,43 @@ extension SelfTest {
                                size: t.size, read: t.read, flagged: t.flagged, bulk: t.bulk, places: ["Casa"])
         guard MailUndo.find([mv], in: [t], account: "AAA").found.first?.msg.id == 99, MailUndo.find([mv], in: [s], account: "AAA").missing.count == 1,
               MailUndo.find([mv], in: [t, t], account: "AAA").found.isEmpty else { fail("annulla") }
+        // Mail doppie: se ne mette da parte una sola volta la copia, mai l'originale, mai nel dubbio e mai dalle «Rate in corso».
+        func dup(_ id: Int64, _ path: String, code: Int64 = 7, size: Int64 = 10, subject: String = "Ricevuta", flagged: Bool = false, read: Bool = true, places: Set<String>? = nil) -> MailMsg {
+            MailMsg(id: id, account: "AAA", box: path, kind: MailBoxKind.of(path: path), address: "info@negozio.it", name: "", subject: subject, date: now, size: size, read: read,
+                    flagged: flagged, bulk: false, places: places ?? [path], sent: now, code: code)
+        }
+        func extra(_ l: [MailMsg]) -> [Int64] { MailSorter.copies(l, account: a).map(\.id) }
+        guard extra([dup(1, "Casa"), dup(2, "Casa"), dup(3, "Casa")]) == [2, 3], extra([dup(1, "Casa", read: false), dup(2, "Casa")]) == [1],
+              extra([dup(1, "Casa"), dup(2, "Casa", flagged: true)]) == [1], extra([dup(1, "Casa", flagged: true), dup(2, "Casa", flagged: true)]) == [],
+              extra([dup(1, "Casa"), dup(2, "Altro")]) == [], extra([dup(1, "Casa"), dup(2, "Casa", code: 8)]) == [], extra([dup(1, "Casa"), dup(2, "Casa", subject: "Altra")]) == [],
+              extra([dup(1, "Casa", code: 0), dup(2, "Casa", code: 0)]) == [2], extra([dup(1, "Casa", code: 0), dup(2, "Casa", code: 0, size: 11)]) == [],
+              extra([dup(1, casa), dup(2, casa)]) == [], extra([dup(1, MailSorter.bin), dup(2, MailSorter.bin)]) == [], extra([dup(1, "Sent Messages"), dup(2, "Sent Messages")]) == [],
+              extra([dup(1, "Casa", places: ["Casa", "Altro"]), dup(2, "Casa", places: ["Casa", "Altro"])]) == [] else { fail("mail doppie") }
+        // Le copie messe da parte non si riprendono e non fanno da casa al mittente; se si annulla, ognuna si riporta una volta sola.
+        let parte = [dup(1, "Casa"), dup(2, MailSorter.bin), dup(3, MailSorter.bin), dup(4, MailSorter.bin)]
+        let via = [2, 3].map { MailMove(id: UUID(), row: Int64($0), from: "Casa", to: MailSorter.bin, address: "info@negozio.it", subject: "Ricevuta", key: parte[0].key, state: .moved) }
+        guard MailSorter.habits(parte) == ["info@negozio.it": "Casa"], MailSorter.movable(parte, account: a, scope: .all, keepDays: 0, now: now).map(\.id) == [1],
+              MailUndo.find(via, in: parte, account: "AAA", copies: true).found.map(\.msg.id) == [2, 3],
+              MailUndo.find(via, in: Array(parte.prefix(2)), account: "AAA", copies: true).missing.count == 1 else { fail("copie da parte") }
+        // Il nome di aziende e persone si ricava da solo.
+        for (who, n, want) in [("no-reply@mail.negozio.co.uk", "", "Negozio"), ("hello@quadlockx.com", "Quad Lock® Europe", "Quad Lock"), ("info_at_bottega_com_ab12_cd34@icloud.com", "Bottega", "Bottega"),
+                               ("giulia.r@gmail.com", "GIULIA ROSSI", "Giulia Rossi"), ("x77@libero.it", "", ""), ("offerte@gmail.com", "Super Offerte", ""), ("a@g.shopifyemail.com", "Bottega Blu tramite Shop", "Bottega Blu"),
+                               ("info@enel.it", "Enel/../Energia: tua", "Enel"), ("avvisi@fisco.gov.it", "", "Fisco")] where MailSorter.senderName(address: who, name: n) != want {
+            fail("nome di \(who): «\(MailSorter.senderName(address: who, name: n))»")
+        }
+        func da(_ id: Int64, _ who: String, _ n: String, _ path: String = "INBOX", bulk: Bool = false) -> MailMsg {
+            MailMsg(id: id, account: "AAA", box: path, kind: MailBoxKind.of(path: path), address: who, name: n, subject: "x", date: now, size: 1, read: true, flagged: false, bulk: bulk, places: [path])
+        }
+        let varie = [da(1, "info@enel.it", "Enel"), da(2, "bolletta@casa.enel.it", "Enel Energia"), da(3, "giulia.r@gmail.com", "Giulia Rossi"), da(4, "giulia.r@gmail.com", "Giulia Rossi"),
+                     da(5, "ciao@udemy.com", "Udemy"), da(6, "chi@boh.example", ""), da(7, "news@bottega.example", "Bottega", bulk: true), da(8, "news@bottega.example", "Bottega", bulk: true),
+                     da(9, "ciao@zoom.us", "Zoom", "8. TECNOLOGIA"), da(10, "ciao@zoom.us", "Zoom", "8. TECNOLOGIA"), da(11, "mio@amici.example", "Mio", "Le mie cose"), da(12, "rate@paypal.it", "PayPal")]
+        let solite = MailSorter.habits(varie).merging(["rate@paypal.it": ""]) { a, _ in a }
+        let own1 = MailSorter.ownFolders(varie, habits: solite, existing: ["8. TECNOLOGIA", "Le mie cose"])
+        var fine: [Int64: String] = [:]
+        for g in MailSorter.plan(varie, rules: [], tree: .numbered, existing: ["8. TECNOLOGIA", "Le mie cose"], habits: solite, own: own1) { for m in g.messages { fine[m.id] = g.folder } }
+        let attese: [Int64: String] = [1: "4. FINANZA E FISCO/Utenze/Enel", 2: "4. FINANZA E FISCO/Utenze/Enel", 3: "7. PERSONALE/Persone/Giulia Rossi", 4: "7. PERSONALE/Persone/Giulia Rossi", 5: "5. FORMAZIONE", 6: "",
+                                      7: "9. NEWSLETTER/Bottega", 8: "9. NEWSLETTER/Bottega", 9: "8. TECNOLOGIA/Zoom", 10: "8. TECNOLOGIA/Zoom", 11: "", 12: ""]
+        guard fine == attese else { fail("cartella per mittente \(fine)") }
         print("Posta ok: \(c.messages.count) mail finte, \(MailSorter.plan(list, rules: rules, tree: .numbered, existing: existing).count) gruppi")
     }
 }

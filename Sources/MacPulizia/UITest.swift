@@ -130,6 +130,23 @@ enum UITest {
                       content: MailIndex.Content(messages: letters, boxes: letterBoxes))
         fakeMail.choose("A")
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        let posta = MailIndex.Content(messages: letters, boxes: letterBoxes), conti = [MailAccount(id: "A", name: "iCloud", addresses: ["io@icloud.com"]), MailAccount(id: "B", name: "Mamma")]
+        func scena(_ set: (MailModel) -> Void) -> MailModel {
+            let m = MailModel(demo: true)
+            m.show(accounts: conti, content: posta)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+            set(m)
+            return m
+        }
+        let mailScenes: [(String, AnyView)] = [
+            ("Mail - inizio", AnyView(MailView(mail: MailModel(demo: true)))),
+            ("Mail - tutte", AnyView(MailView(mail: scena { _ in }))),
+            ("Mail - al lavoro", AnyView(MailView(mail: scena { $0.pretend(moving: (340, 1240)) }))),
+            ("Mail - aspetta", AnyView(MailView(mail: scena { $0.pretend(moving: (650, 1240), waiting: true) }))),
+            ("Mail - finito", AnyView(MailView(mail: scena { $0.pretend(outcome: MailModel.Outcome(moved: 1240, folders: 48, copies: 35)) }))),
+            ("Mail - problema", AnyView(MailView(mail: scena { $0.pretend(error: "L'app Mail è ferma da un po'.") }))),
+            ("Mail - opzioni", AnyView(MailView(mail: scena { $0.choose("A") }, options: true))),
+        ]
         guard fakeMail.toMove > 0 else { print("ERRORE: nessuna proposta per la posta finta"); exit(1) }
 
         let views: [(String, AnyView)] = [
@@ -161,7 +178,7 @@ enum UITest {
             ("Mail", AnyView(MailView(mail: fakeMail))),
             ("Finestra principale", AnyView(ContentView())),
         ]
-        for (name, view) in views {
+        for (name, view) in views + mailScenes {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
                                   styleMask: [.titled, .resizable], backing: .buffered, defer: false)
             window.contentView = NSHostingView(rootView: view.environmentObject(model))
