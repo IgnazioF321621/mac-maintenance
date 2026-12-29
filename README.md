@@ -107,6 +107,9 @@ La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e d
 
 Le scelte restano salvate: la volta dopo, la posta nuova segue le stesse regole.
 
+### Lasciare un feedback
+Il piccolo insetto in alto a destra c'è in ogni sezione: scegli il motivo, scrivi anche due parole e, se serve, allega uno screenshot. Resta sul Mac, in `PuliziaMac/organizza/feedback`. Quando dici a Claude «controlla i feedback», li legge tutti e prepara un solo aggiornamento.
+
 ### Aggiornare l'app
 Neatnik controlla da solo se c'è una versione nuova: all'apertura, ogni 15 minuti e quando torni sull'app. Quando c'è, in fondo alla barra laterale compare **Aggiorna alla …**: un clic e si aggiorna e si riapre da solo. Se non ci riesce, segui la strada a mano qui sotto.
 

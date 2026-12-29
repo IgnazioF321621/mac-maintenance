@@ -176,6 +176,7 @@ enum UITest {
             ("Foto - video", AnyView(PhotosView(photos: videoModel))),
             ("Foto - elimina", AnyView(PhotoDeleteSheet(photos: videoModel) {})),
             ("Mail", AnyView(MailView(mail: fakeMail))),
+            ("Feedback", AnyView(FeedbackSheet(section: "Mail", reason: .idea, text: "Vorrei le sezioni più compatte") {})),
             ("Finestra principale", AnyView(ContentView())),
         ]
         for (name, view) in views + mailScenes {
