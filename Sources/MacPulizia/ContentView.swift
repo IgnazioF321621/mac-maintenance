@@ -210,6 +210,7 @@ struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @State private var selection: SidebarItem? = .overview
     @ObservedObject private var preview = PreviewCenter.shared
+    @State private var showFeedback = false
 
     var body: some View {
         NavigationSplitView {
@@ -264,7 +265,18 @@ struct ContentView: View {
                         .help("Analizza il Mac senza modificare nulla")
                     }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showFeedback = true
+                    } label: {
+                        Label("Invia feedback", systemImage: "ladybug")
+                    }
+                    .help("Invia il tuo feedback: cosa non va o un'idea")
+                }
             }
+        }
+        .sheet(isPresented: $showFeedback) {
+            FeedbackSheet(section: (selection ?? .overview).rawValue) { showFeedback = false }
         }
     }
 

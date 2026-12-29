@@ -174,6 +174,7 @@ enum SelfTest {
         photoTest()
         mailTest()
         dashTest()
+        feedbackTest()
         diskTest()
 
         // Lettura di una risposta di Claude d'esempio.
