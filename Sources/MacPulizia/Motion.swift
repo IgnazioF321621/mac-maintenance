@@ -14,10 +14,10 @@ enum Motion {
     /// Al posto di tutte le altre con «Riduci movimento»: solo dissolvenza.
     static let fade = Animation.easeOut(duration: 0.15)
 
-    /// Solo per la prova dell'interfaccia.
-    @MainActor static var forceReduced = false
+    /// Solo per la prova dell'interfaccia: decide lei, qualunque sia l'impostazione del Mac di prova.
+    @MainActor static var forced: Bool?
     /// «Riduci movimento» in Impostazioni > Accessibilità.
-    @MainActor static var reduced: Bool { forceReduced || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    @MainActor static var reduced: Bool { forced ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     @MainActor static func pick(_ a: Animation) -> Animation { reduced ? fade : a }
 

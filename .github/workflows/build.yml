@@ -100,6 +100,7 @@ jobs:
           tail -3 ui-dark.log
 
       - name: Schermate nel registro (per il controllo)
+        if: always()
         run: |
           for f in build/screens/*.png; do
             case "$(basename "$f")" in Dash_*) continue;; esac

@@ -8,7 +8,8 @@ enum UITest {
     static func run() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        if CommandLine.arguments.contains("--reduce") { Motion.forceReduced = true }
+        print("«Riduci movimento» su questo Mac: \(Motion.reduced)")
+        Motion.forced = CommandLine.arguments.contains("--reduce")
         if CommandLine.arguments.contains("--dark") { app.appearance = NSAppearance(named: .darkAqua) }
 
         let model = AppModel()
@@ -277,7 +278,9 @@ enum UITest {
             }
             snapshot(showWindow, name: "Riordino animato con tante cartelle")
             if big.dests.count > MoveShow.maxTiles { print("ERRORE: troppe caselle (\(big.dests.count))"); exit(1) }
-            if maxFlying < 3 { print("ERRORE: con tanti file non vola nessuna icona (\(maxFlying))"); exit(1) }
+            if Motion.reduced {
+                if maxFlying > 0 { print("ERRORE: con «Riduci movimento» volano \(maxFlying) icone"); exit(1) }
+            } else if maxFlying < 3 { print("ERRORE: con tanti file non vola nessuna icona (\(maxFlying))"); exit(1) }
             big.fast = true
             let end = Date().addingTimeInterval(60)
             while !big.finished && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
