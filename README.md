@@ -36,33 +36,33 @@ Dalle volte successive si apre normalmente con un doppio clic.
 4. Guarda le sezioni a sinistra. Con l'icona 🔍 accanto a ogni elemento lo vedi nel Finder.
 
 ### 5. Pulire (quando vuoi)
-1. Nelle sezioni, spunta la casella accanto a ciò che vuoi togliere. Nei Doppioni c'è il pulsante «Seleziona le copie», che lascia sempre l'originale.
-2. In basso compare una barra: clicca **Rivedi e sposta nel Cestino…**.
-3. Leggi l'elenco: per ogni elemento c'è il motivo per cui è segnalato. Togli la spunta a ciò che vuoi tenere.
-4. Se l'app ti avvisa che non hai un backup Time Machine recente, fallo prima.
-5. Spunta «Ho controllato l'elenco…» e clicca **Sposta nel Cestino**.
-6. Per tornare indietro: sezione **Cronologia e ripristino** → **Ripristina**.
-7. Lo spazio si libera quando svuoti il Cestino: aspetta qualche giorno di uso normale prima di farlo.
+Ogni sezione mostra **un passo alla volta**: un titolo, un pulsante principale e, se servono, delle righe che si aprono con un clic.
+1. Nei Doppioni basta **Controlla e togli le copie**: ne resta sempre una, la migliore. Se preferisci guardarli, c'è **Preferisco scegliere io, uno per uno**. Nelle altre sezioni spunta ciò che vuoi togliere e usa la barra che compare in basso.
+2. Leggi l'elenco: per ogni elemento c'è il motivo per cui è segnalato. Togli la spunta a ciò che vuoi tenere.
+3. Se l'app ti avvisa che non hai un backup Time Machine recente, fallo prima.
+4. Spunta «Ho controllato l'elenco…» e conferma: va tutto nel Cestino.
+5. Per tornare indietro: sezione **Cronologia e ripristino** → **Rimetti com'era**.
+6. Lo spazio si libera quando svuoti il Cestino: aspetta qualche giorno di uso normale prima di farlo.
 
 ### 6. Riordinare per argomenti (sezione «Organizza»)
 1. Lascia scelto **Tutte → Documenti** (archivio unico) e clicca **Prepara la proposta**. L'app raccoglie i file sparsi di Download, Scrivania e Documenti, più quelli già messi per argomento nei riordini precedenti, e propone dove metterli dentro Documenti. Tutto resta sul Mac.
-2. Più intelligente e gratis: **Esporta per Claude**, poi nella chat del progetto scrivi a Claude «Ho esportato l'elenco per l'archivio unico, preparami la proposta». Quando ha finito, clicca **Importa la proposta di Claude**. 
-3. Nella sezione **Cartelle che hai già** scegli per ogni cartella di Download e Scrivania se **smistarla** (ogni file nel suo argomento) o spostarla **intera** (progetti, corsi, esportazioni).
-4. Nella sezione **File simili** scegli quale file tenere per ogni gruppo (o «Tienili tutti»): gli altri vanno nel Cestino.
-5. Controlla l'anteprima e togli la spunta ai file da lasciare dove sono.
+2. Se ti fai aiutare da Claude, l'app ti guida: copi la frase pronta, la incolli nella chat e, quando Claude ha finito, carichi la sua proposta. Oppure **Vai avanti senza Claude**.
+3. Apri la riga **Cartelle che hai già** e scegli per ogni cartella di Download e Scrivania se **smistarla** (ogni file nel suo argomento) o spostarla **intera** (progetti, corsi, esportazioni).
+4. Apri la riga **File simili** e scegli quale file tenere per ogni gruppo (o «Tienili tutti»): gli altri vanno nel Cestino.
+5. Apri le cartelle che vuoi controllare e togli la spunta ai file da lasciare dove sono.
 6. Clicca **Guarda l'anteprima animata**: vedi i file volare da Download, Scrivania e Documenti nelle cartelle per argomento. È solo una simulazione, non si sposta niente. Se ti convince, clicca **Fallo davvero** (oppure **Sposta** nella pagina): la stessa animazione segue gli spostamenti veri, uno per uno. Con **Vai veloce** si accorcia l'attesa. Gli argomenti uguali si uniscono e nessun file viene sovrascritto.
-7. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**.
+7. Per annullare: **Cronologia e ripristino** → **Rimetti com'era**.
 
 Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in quel caso le sottocartelle si creano dentro la cartella stessa.
 
 ### 7. Rinominare i file con un criterio unico (sezione «Rinomina»)
-1. Scegli **Download**, **Scrivania**, **Documenti** oppure **Altra cartella o file…** (puoi scegliere anche solo alcuni file). Se vuoi, attiva **Anche le sottocartelle**.
-2. Clicca **Prepara i nuovi nomi**. Ogni file prende il nome **[Ente] Descrizione AAAA-MM**, per esempio «[Enel] Bolletta luce 2026-03.pdf». Senza ente, niente parentesi. La data è quella del documento: dal nome, dalla foto o dal PDF, altrimenti dalla creazione.
-3. Per nomi più precisi: **Esporta per Claude**, poi in chat «Ho esportato l'elenco da rinominare, preparami i nomi», poi **Importa i nomi di Claude**.
+1. Scegli **Download**, **Scrivania**, **Documenti** oppure **Altra cartella o file…** (puoi scegliere anche solo alcuni file). In **Opzioni** c'è **Anche le sottocartelle**.
+2. Clicca **Prepara i nomi**. Ogni file prende il nome **[Ente] AAAA-MM Descrizione**, per esempio «[Enel] 2026-03 Bolletta luce.pdf». Senza ente, niente parentesi. La data è quella del documento: dal nome, dalla foto o dal PDF, altrimenti dalla creazione.
+3. Per nomi più precisi fatti aiutare da Claude: l'app ti dà la frase da incollare in chat e poi carica i nomi. Oppure **Vai avanti senza Claude**.
 4. Con la matita correggi descrizione, ente e la parola dopo la data (es. «saldo»: il pagamento sta subito dopo la sua bolletta); togli la spunta ai file da lasciare come sono. Poi **Rinomina**.
 - File senza estensione (es. «Ginevra - CI Fronte»): l'app riconosce dal contenuto foto, PDF, video e audio e aggiunge l'estensione giusta (vedi «+ .jpg» accanto al nome). Se il tipo non si riconosce, il file resta com'è.
 - File solo in iCloud: compaiono in un riquadro azzurro; **Scarica da iCloud** li scarica sul Mac e poi l'elenco si aggiorna da solo.
-5. Per annullare: **Cronologia e ripristino** → **Ripristina tutto**. File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.
+5. Per annullare: **Cronologia e ripristino** → **Rimetti com'era**. File di sistema, app, libreria Foto, codice e cartelle di progetti non vengono mai toccati.
 
 #### Scegliere lo stile dei nomi e le cartelle
 - Su un Mac dove Neatnik è nuovo, al primo avvio l'app chiede **come vuoi i nomi** (quattro stili pronti, più ordine, parentesi e data) e **quali cartelle** usare. L'esempio cambia mentre scegli. Chi la usava già tiene il suo stile.
@@ -73,19 +73,19 @@ Puoi anche riordinare una sola cartella (Download, Scrivania o Documenti): in qu
 ### 8. Salute del Mac, App all'avvio, Icone cartelle
 - **Salute del Mac**: spazio libero, ultimo backup di Time Machine, batteria (carica, cicli, capacità rispetto a quella originale), aggiornamenti di macOS in attesa (pulsante **Controlla ora**), giorni dall'ultimo riavvio. Le cose da guardare sono in arancione. Solo lettura.
 - **App all'avvio**: i programmi che partono da soli, con quelli sempre attivi o rimasti senza app in cima. **Disattiva** li ferma e mette il loro file di avvio nel Cestino (si rimette da Cronologia). Quelli di sistema si gestiscono da Impostazioni (pulsante **Impostazioni**).
-- **Icone cartelle**: scegli le cartelle (le tue di Documenti sono già in elenco), un colore e un simbolo, un'emoji o una tua immagine, poi **Applica**. **Ripristina icona normale** la toglie. Le cartelle di sistema e delle app non si toccano. Nelle cartelle sincronizzate con iCloud l'icona resta su questo Mac ma potrebbe non vedersi sugli altri dispositivi.
+- **Icone cartelle**: prima scegli le cartelle (le tue di Documenti sono già in elenco), poi un colore e un simbolo, un'emoji o una tua immagine, e **Applica**. **Rimetti l'icona normale** la toglie. Le cartelle di sistema e delle app non si toccano. Nelle cartelle sincronizzate con iCloud l'icona resta su questo Mac ma potrebbe non vedersi sugli altri dispositivi.
 
 ### 9. Ridurre le dimensioni dei file (sezione «Comprimi»)
-1. Clicca **Cerca file da comprimere**: l'app cerca video, foto JPEG, immagini TIFF/BMP e audio WAV/AIFF pesanti nella cartella Inizio e in iCloud Drive (solo i file già scaricati). Legge soltanto.
+1. Clicca **Cerca nel Mac**: l'app cerca video, foto JPEG, immagini TIFF/BMP e audio WAV/AIFF pesanti nella cartella Inizio e in iCloud Drive (solo i file già scaricati). Legge soltanto.
 2. Ogni gruppo ha un'etichetta: **Senza perdita** (il file resta identico, l'app lo controlla bit per bit) oppure **Perdita invisibile** (video in HEVC e foto in HEIC: il file cambia ma a occhio non si nota). Accanto a ogni file vedi il peso attuale e quello stimato.
 3. Per video e foto clicca **Anteprima** per confrontare originale e versione compressa.
-4. Spunta i file e clicca **Comprimi i selezionati…**. Per ogni file l'app crea la versione nuova, la controlla e solo dopo mette l'originale nel Cestino.
-5. Per annullare: **Cronologia e ripristino** → **Ripristina** (torna l'originale, la versione compressa va nel Cestino).
+4. Spunta i file e conferma con **Comprimi**. Per ogni file l'app crea la versione nuova, la controlla e solo dopo mette l'originale nel Cestino.
+5. Per annullare: **Cronologia e ripristino** → **Rimetti com'era** (torna l'originale, la versione compressa va nel Cestino).
 
 La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e dell'iPhone, PowerPoint/Keynote/Word con foto e video, PDF scansionati) c'è la «Perdita leggera»: video al massimo in Full HD, foto dentro i documenti al massimo 2560 pixel, immagini dei PDF alla risoluzione per lo schermo. Si sceglie file per file, con l'Anteprima per i video.
 
 ### 10. Guardare cosa c'è da ripulire nelle foto (sezione «Foto»)
-1. Clicca **Analizza le foto**. macOS chiede il permesso per la libreria: rispondi **Consenti**. Apple non offre un permesso di sola lettura, ma Neatnik elimina solo quello che scegli tu.
+1. Clicca **Guarda le mie foto**. macOS chiede il permesso per la libreria: rispondi **Consenti**. Apple non offre un permesso di sola lettura, ma Neatnik elimina solo quello che scegli tu.
 2. Alla fine trovi cinque elenchi: scatti **quasi uguali** (con la stella su quella consigliata), foto **sfocate**, **screenshot**, **documenti** fotografati e **video** dal più pesante. Un clic su una foto la ingrandisce.
 3. Con «Ottimizza spazio» molti originali sono solo su iCloud: l'app usa le miniature già presenti sul Mac e non scarica nulla. Le foto senza miniatura sono contate a parte.
 4. Per eliminare: fai prima una copia completa degli originali (con «Ottimizza spazio» Time Machine da solo non basta). Poi spunta le foto con il cerchio in alto a destra, clicca **Rivedi ed elimina…**, controllale e conferma. macOS chiede un'ultima conferma.
@@ -93,19 +93,13 @@ La libreria Foto non viene mai toccata. Per i file già compressi (video MP4 e d
 6. Le foto doppie identiche si uniscono dall'app Foto, album **Duplicati**.
 
 ### 12. Riordinare la posta (sezione «Mail»)
-1. Clicca **Leggi la posta**. macOS chiede se Neatnik può controllare Mail: rispondi **Consenti**. Serve anche l'«Accesso completo al disco», come per le altre sezioni.
-2. Scegli **una casella** (iCloud, Gmail…): ognuna si riordina da sola, usando **Le mie cartelle** (quelle che hai già, scelta iniziale se ce ne sono), oppure un albero **Come Documenti** o **Semplice**; puoi anche unire una cartella a un'altra. Ciò che hai già archiviato non si sposta, se non lo decidi tu.
-3. Controlla dove andranno le mail. Accanto a ogni mittente c'è **Cambia cartella**. Se vuoi, fatti aiutare da Claude: vede mittenti e qualche oggetto, mai il testo.
-4. Clicca **Fai una prova con poche mail** e guardale in Mail. Poi si sblocca **Sposta tutte**.
-5. Per tornare indietro: **Annulla questo riordino**, in fondo alla sezione.
+1. Clicca **Guarda la mia posta**. macOS chiede se Neatnik può controllare Mail: rispondi **Consenti**. Serve anche l'«Accesso completo al disco», come per le altre sezioni.
+2. Clicca **Metti in ordine**. L'app sposta prima poche mail, controlla che siano arrivate e poi continua da sola. Le mail doppie vanno in «Da eliminare»: Neatnik non elimina nulla.
+3. Per tornare indietro: **Rimetti com'era**.
 
-**Un posto solo:** al passo 2 scegli in quali cartelle vanno le mail. Per esempio la posta di Google può finire nelle cartelle di iCloud; dalle caselle dei genitori si spostano solo i mittenti per cui premi **È mia**.
+Tutto il resto sta dietro **Opzioni**, una riga alla volta: scegliere le cartelle, cambiare destinazione a un mittente (**Altra cartella…**, **Lascia dov'è**, **È mia**), una cartella per ogni mittente, unire cartelle, farsi aiutare da Claude (vede mittenti e qualche oggetto, mai il testo) e **Metti in ordine da sola la posta nuova**, che lavora mentre Neatnik e Mail sono aperti.
 
-**Una cartella per ogni mittente:** al passo 2 premi **Cambia**. Puoi dare una cartella a ogni persona o ente con almeno 2 mail, con gli stessi nomi di Documenti, e metterci anche le mail che hai inviato: spariscono da «Inviati» e si trovano nella cartella di chi le ha ricevute. Le cartelle «Rate in corso» non si toccano mai.
-
-**Smistamento automatico:** dopo la prova puoi attivare **Smista da sola la posta nuova**. Lavora ogni 15 minuti mentre Neatnik e Mail sono aperti.
-
-Le scelte restano salvate: la volta dopo, la posta nuova segue le stesse regole.
+Ciò che hai già archiviato non si sposta, se non lo decidi tu. Le cartelle «Rate in corso» non si toccano mai.
 
 ### Lasciare un feedback
 Il piccolo insetto in alto a destra c'è in ogni sezione: scegli il motivo, scrivi anche due parole e, se serve, allega uno screenshot. Resta sul Mac, in `PuliziaMac/organizza/feedback`. Quando dici a Claude «controlla i feedback», li legge tutti e prepara un solo aggiornamento.
@@ -137,5 +131,6 @@ Scarica di nuovo **Neatnik.zip** dalla stessa pagina Releases e sostituisci l'ap
 - Mai i file dell'app Mail: la sezione «Mail» legge una copia temporanea del suo indice e chiede a Mail di spostare. Non elimina e non invia.
 
 ## Per chi sviluppa
+- Animazioni solo da `Motion.swift` (tre curve comuni) e schermate dai componenti di `Steps.swift`. Con «Riduci movimento» attivo resta solo una dissolvenza. Nessuna libreria esterna; licenze in `LICENZE.md`.
 - Codice SwiftUI in `Sources/MacPulizia`, pacchetto Swift (`Package.swift`), nessun progetto Xcode.
 - La compilazione avviene su GitHub Actions (`.github/workflows/build.yml`) tramite `scripts/make-app.sh`. Ogni unione in `main` pubblica la release **ultima-versione**.
