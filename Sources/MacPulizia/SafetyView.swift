@@ -5,10 +5,25 @@ struct SafetyView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Le regole di sicurezza di Neatnik").font(.title3.bold())
-                VStack(alignment: .leading, spacing: 8) {
+        LazyList {
+            StepColumn {
+                if model.fullDiskAccess {
+                    StepHero(.done, .green, "Tutto a posto", "Neatnik può vedere quello che serve. Nulla si sposta senza la tua conferma.")
+                } else {
+                    StepHero(.icon(SidebarItem.safety.icon), SidebarItem.safety.color, "Manca un permesso", "Senza «Accesso completo al disco» non vedo la posta, il Cestino e i backup di iPhone. Nelle Impostazioni accendi l'interruttore accanto a Neatnik.") {
+                        BigButton("Apri Impostazioni") { NSWorkspace.shared.open(Safety.fullDiskAccessSettingsURL) }
+                        Button("L'ho acceso, ricontrolla") { model.refreshPermissions() }.controlSize(.large)
+                    }
+                }
+                Fold("Il permesso non si accende?", icon: "wrench.and.screwdriver") {
+                    text("Se Neatnik non è nell'elenco, clicca «+» e sceglilo dalla cartella Applicazioni.")
+                    text("Se l'interruttore è acceso ma qui manca ancora, togli Neatnik con «−», rimettilo con «+», poi chiudi e riapri l'app.")
+                    text("Dalla versione 27.3 macOS può farti scegliere solo alcune cartelle: per la sezione «Mail» serve almeno quella di Mail.")
+                    if model.fullDiskAccess {
+                        Button("Apri Impostazioni") { NSWorkspace.shared.open(Safety.fullDiskAccessSettingsURL) }
+                    }
+                }
+                Fold("Le regole di sicurezza", icon: "checkmark.shield", tint: SidebarItem.safety.color) {
                     rule("eye", "L'analisi legge soltanto. Si sposta qualcosa solo dopo che l'hai selezionato e confermato nella finestra di revisione.")
                     rule("xmark.shield", "Non analizza mai le cartelle di sistema di macOS né il Portachiavi (password).")
                     rule("photo", "Non apre mai i file dentro la libreria di Foto. La sezione «Foto» usa lo strumento ufficiale di Apple e non scarica nulla da iCloud. Elimina solo le foto che scegli, dopo la conferma di macOS: restano circa 30 giorni in «Eliminati di recente» dell'app Foto.")
@@ -18,39 +33,16 @@ struct SafetyView: View {
                     rule("square.stack", "Nei doppioni resta sempre almeno una copia. Le app Apple, le app aperte e i dati di macOS non si possono rimuovere.")
                     rule("externaldrive.badge.timemachine", "Prima di ogni pulizia l'app controlla quando hai fatto l'ultimo backup con Time Machine e ti avvisa se è vecchio.")
                 }
-
-                Divider()
-
-                Text("Accesso completo al disco").font(.title3.bold())
-                HStack(spacing: 10) {
-                    Image(systemName: model.fullDiskAccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .foregroundStyle(model.fullDiskAccess ? Color.green : Color.orange)
-                        .font(.title2)
-                    Text(model.fullDiskAccess ? "Attivo: l'analisi può vedere tutto." : "Non attivo: l'analisi funziona, ma alcune parti (Cestino, backup di iPhone, alcune cache) restano escluse.")
+                Fold("Le finestre «Neatnik vuole accedere a…»", icon: "macwindow") {
+                    text("Durante la prima analisi macOS può chiederti il permesso per Scrivania, Documenti e Download. Puoi rispondere «Consenti»: l'app li legge per misurare lo spazio e trovare doppioni.")
                 }
-                Text("È facoltativo, tranne che per la sezione «Mail». Serve solo a leggere alcune cartelle che macOS protegge. Per attivarlo:")
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("1. Clicca «Apri Impostazioni» qui sotto.")
-                    Text("2. Nell'elenco «Accesso completo al disco» attiva l'interruttore accanto a «Neatnik» (se non c'è, clicca «+» e scegli Neatnik dalla cartella Applicazioni).")
-                    Text("3. macOS ti chiederà di chiudere e riaprire l'app: fallo, poi torna qui e clicca «Ricontrolla».")
-                    Text("Se resta «Non attivo» ma nell'elenco l'interruttore è acceso, togli Neatnik con «−» e rimettilo con «+». Dalla versione 27.3 macOS può farti scegliere solo alcune cartelle: per la sezione «Mail» serve almeno quella di Mail.")
-                }
-                .font(.callout)
-                HStack {
-                    Button("Apri Impostazioni") { NSWorkspace.shared.open(Safety.fullDiskAccessSettingsURL) }
-                        .buttonStyle(.borderedProminent)
-                    Button("Ricontrolla") { model.refreshPermissions() }
-                }
-
-                Divider()
-
-                Text("Le finestre «Neatnik vuole accedere a…»").font(.title3.bold())
-                Text("Durante la prima analisi macOS potrebbe chiederti il permesso per Scrivania, Documenti e Download. Puoi rispondere «Consenti»: l'app li legge solo per misurare lo spazio e trovare doppioni.")
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(24)
-            .frame(maxWidth: 760, alignment: .leading)
+            .motion(value: model.fullDiskAccess)
         }
+    }
+
+    private func text(_ t: String) -> some View {
+        Text(t).font(.callout).fixedSize(horizontal: false, vertical: true).frame(minWidth: 380, alignment: .leading)
     }
 
     private func rule(_ icon: String, _ text: String) -> some View {

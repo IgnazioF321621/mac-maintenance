@@ -67,8 +67,8 @@ enum CloudFetch {
     static func leftText(_ o: Outcome) -> String? {
         guard !o.left.isEmpty else { return nil }
         if o.noSpace {
-            return "\(o.left.count) file sono solo su iCloud e pesano \(Fmt.bytes(o.bytes)): sul Mac non c'è abbastanza spazio libero per scaricarli, quindi restano dove sono."
+            return "\(Fmt.number(o.left.count)) file sono solo su iCloud e pesano \(Fmt.bytes(o.bytes)): sul Mac non c'è abbastanza spazio libero per scaricarli, quindi restano dove sono."
         }
-        return "\(o.left.count) file stanno ancora scaricando da iCloud (es. «\(o.left[0].lastPathComponent)»): per ora restano dove sono. Riprova fra qualche minuto."
+        return "\(Fmt.number(o.left.count)) file stanno ancora scaricando da iCloud (es. «\(o.left[0].lastPathComponent)»): per ora restano dove sono. Riprova fra qualche minuto."
     }
 }

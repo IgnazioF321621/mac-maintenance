@@ -87,7 +87,7 @@ struct ZipBanner: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "doc.zipper").font(.title2).foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 4) {
-                Text(zips.count == 1 ? "C'è un file zip: «\(zips[0].lastPathComponent)»" : "Ci sono \(zips.count) file zip")
+                Text(zips.count == 1 ? "C'è un file zip: «\(zips[0].lastPathComponent)»" : "Ci sono \(Fmt.number(zips.count)) file zip")
                     .font(.headline)
                 Text("Dentro possono esserci altri file da sistemare. «Apri» li estrae in una cartella con lo stesso nome e li aggiunge all'elenco, così li sistemi adesso e non dopo. «Salta» li lascia chiusi. I file già letti non si rileggono.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

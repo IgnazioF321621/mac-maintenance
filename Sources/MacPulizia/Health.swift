@@ -101,14 +101,8 @@ struct HealthView: View {
         LazyList {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
-                    diskCard
-                    backupCard
-                    batteryCard
-                    updatesCard
-                    uptimeCard
-                    memoryCard
-                }
+                // Prima quello che chiede attenzione, già aperto; il resto è una riga.
+                ForEach(checks.sorted { $0.level.rank < $1.level.rank }) { $0.view }
             }
         }
         .onAppear {
@@ -118,24 +112,25 @@ struct HealthView: View {
     }
 
     private var header: some View {
-        let issues = [diskLevel, backupLevel, batteryLevel, updatesLevel, uptimeLevel].filter { $0 != .good }.count
-        return HStack(spacing: 16) {
-            Image(systemName: issues == 0 ? "heart.fill" : "stethoscope")
-                .font(.system(size: 34)).foregroundStyle(.white)
-                .symbolEffect(.pulse)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Salute del Mac").font(.title2.bold()).foregroundStyle(.white)
-                Text(issues == 0 ? "Tutto in ordine. 👍" : "\(issues) \(issues == 1 ? "cosa da guardare" : "cose da guardare"): le trovi in arancione qui sotto.")
-                    .foregroundStyle(.white.opacity(0.9))
-            }
-            Spacer()
-            Text("macOS \(Health.macOSVersion)").font(.callout.bold()).foregroundStyle(.white.opacity(0.9))
+        let levels = [diskLevel, backupLevel, batteryLevel, updatesLevel, uptimeLevel]
+        let issues = levels.filter { $0 == .warn || $0 == .bad }.count
+        let unknown = levels.filter { $0 == .unknown }.count
+        return StepTitle(.health, issues == 0 ? "Il tuo Mac sta bene" : Fmt.count(issues, "cosa da guardare", "cose da guardare"),
+                         issues == 0 ? (unknown > 0 ? "\(Fmt.count(unknown, "voce", "voci")) da qui non si può controllare." : "Clicca una voce per i dettagli.") : "Le trovi qui sotto, già aperte.") {
+            Text("macOS \(Health.macOSVersion)").font(.callout).foregroundStyle(.secondary)
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(SidebarItem.health.heroGradient))
+    }
+
+    private struct Check: Identifiable { let id: Int; let level: Level; let view: AnyView }
+    private var checks: [Check] {
+        [Check(id: 0, level: diskLevel, view: AnyView(diskCard)), Check(id: 1, level: backupLevel, view: AnyView(backupCard)),
+         Check(id: 2, level: batteryLevel, view: AnyView(batteryCard)), Check(id: 3, level: updatesLevel, view: AnyView(updatesCard)),
+         Check(id: 4, level: uptimeLevel, view: AnyView(uptimeCard)), Check(id: 5, level: .good, view: AnyView(memoryCard))]
     }
 
     enum Level { case good, warn, bad, unknown
+        var rank: Int { switch self { case .bad: return 0; case .warn: return 1; case .unknown: return 2; case .good: return 3 } }
+        var words: String { switch self { case .bad: return "da sistemare"; case .warn: return "da guardare"; case .unknown: return "non si sa"; case .good: return "va bene" } }
         var color: Color { switch self { case .good: return .green; case .warn: return .orange; case .bad: return .red; case .unknown: return .secondary } }
     }
 
@@ -259,21 +254,18 @@ struct HealthCard<Extra: View>: View {
     @ViewBuilder var extra: () -> Extra
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: icon).font(.title2).foregroundStyle(level.color)
-                    .frame(width: 30)
-                Text(title).font(.headline)
-                Spacer()
-                Circle().fill(level.color).frame(width: 10, height: 10)
+        let attention = level == .bad || level == .warn
+        Fold(title, icon: icon, tint: level.color, detail: value, open: attention) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 380, alignment: .leading)
+                extra()
             }
-            Text(value).font(.system(.title, design: .rounded).bold())
-            Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            extra()
+            .padding(.leading, 44)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(level.color.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(level.color.opacity(0.35)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(attention ? level.color.opacity(0.45) : .clear))
+        // Si riapre da solo quando un controllo finisce e trova qualcosa.
+        .id(attention)
+        .accessibilityHint(level.words)
     }
 }

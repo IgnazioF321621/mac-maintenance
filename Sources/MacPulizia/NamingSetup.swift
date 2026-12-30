@@ -301,7 +301,7 @@ struct NameStyleEditor: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.10)))
-        .animation(.easeInOut(duration: 0.2), value: style)
+        .motion(Motion.quick, value: style)
     }
 
     private func presetCard(_ name: String, _ s: NameStyle) -> some View {
@@ -350,7 +350,7 @@ struct NameStyleEditor: View {
     /// Il pezzo trascinato prende il posto di quello su cui è stato rilasciato.
     private func move(_ p: NameStyle.Piece, to target: NameStyle.Piece) {
         guard p != target, let to = style.ordine.firstIndex(of: target) else { return }
-        withAnimation {
+        Motion.run {
             style.ordine.removeAll { $0 == p }
             style.ordine.insert(p, at: to)
         }
@@ -358,6 +358,6 @@ struct NameStyleEditor: View {
 
     private func shift(_ p: NameStyle.Piece, by delta: Int) {
         guard let i = style.ordine.firstIndex(of: p), style.ordine.indices.contains(i + delta) else { return }
-        withAnimation { style.ordine.swapAt(i, i + delta) }
+        Motion.run { style.ordine.swapAt(i, i + delta) }
     }
 }

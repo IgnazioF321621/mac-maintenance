@@ -414,7 +414,7 @@ final class OrganizerModel: ObservableObject {
         let urls = cloudURLs
         guard !urls.isEmpty, !fetchingCloud else { return }
         fetchingCloud = true
-        progress = "Scarico da iCloud \(urls.count) file…"
+        progress = "Scarico da iCloud \(Fmt.number(urls.count)) file…"
         Task.detached(priority: .userInitiated) {
             let o = await CloudFetch.download(urls) { done, n in
                 Task { @MainActor [weak self] in
@@ -428,7 +428,7 @@ final class OrganizerModel: ObservableObject {
                 let note = CloudFetch.leftText(o)
                 if !o.fetched.isEmpty {
                     self.collect(log: self.collectLog, fetchCloud: false)
-                    self.cloudNote = (o.fetched.count == 1 ? "1 file era solo su iCloud: l'ho scaricato." : "\(o.fetched.count) file erano solo su iCloud: li ho scaricati.")
+                    self.cloudNote = (o.fetched.count == 1 ? "1 file era solo su iCloud: l'ho scaricato." : "\(Fmt.number(o.fetched.count)) file erano solo su iCloud: li ho scaricati.")
                         + (note.map { " " + $0 } ?? "")
                 } else {
                     self.cloudNote = note
@@ -556,7 +556,7 @@ final class OrganizerModel: ObservableObject {
             }
         }
         selection.subtract(set)
-        message = "\(set.count == 1 ? "1 file andrà" : "\(set.count) file andranno") in \(n.isEmpty ? m : "\(m) › \(n)")."
+        message = "\(set.count == 1 ? "1 file andrà" : "\(Fmt.number(set.count)) file andranno") in \(n.isEmpty ? m : "\(m) › \(n)")."
     }
 
     func assignDir(_ id: Int, macro: String, mini: String) {
@@ -984,14 +984,14 @@ final class OrganizerModel: ObservableObject {
                 let topics = Set(toMove.filter { !failedPaths.contains($0.url.path) }.map { $0.macro }).count
                 self.selection = []
                 let renamedN = toMove.filter { $0.renamed && !failedPaths.contains($0.url.path) }.count
-                var text = "\(result.moved.count) file spostati in \(topics) argomenti."
+                var text = "\(Fmt.number(result.moved.count)) file spostati in \(topics) argomenti."
                 if renamedN > 0 { text += " \(renamedN) con il nome nuovo." }
                 if trashedCount > 0 { text += " \(trashedCount) file simili nel Cestino." }
                 if !result.failed.isEmpty { text += " \(result.failed.count) lasciati dove erano (dettagli nella pagina Organizza)." }
                 // Riepilogo (1.10): spostati, saltati e perché.
-                var sum = WorkSummary(title: "Riepilogo: \(result.moved.count) file spostati")
+                var sum = WorkSummary(title: "Riepilogo: \(Fmt.number(result.moved.count)) file spostati")
                 sum.lines.append(.init(icon: "checkmark.circle.fill", ok: true,
-                                       text: "\(result.moved.count) file spostati in \(topics) cartelle" + (renamedN > 0 ? ", \(renamedN) con il nome nuovo." : ".")))
+                                       text: "\(Fmt.number(result.moved.count)) file spostati in \(topics) cartelle" + (renamedN > 0 ? ", \(renamedN) con il nome nuovo." : ".")))
                 if trashedCount > 0 {
                     sum.lines.append(.init(icon: "trash.fill", ok: true, text: "\(trashedCount) file simili messi nel Cestino.",
                                            files: trashed.moved.map(\.name)))

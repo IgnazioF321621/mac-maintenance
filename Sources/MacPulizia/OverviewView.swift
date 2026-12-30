@@ -98,7 +98,7 @@ struct OverviewView: View {
         return HStack(alignment: .center, spacing: compact ? 18 : (wide ? 26 : 20)) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(n.0).font(.system(size: compact ? 72 : (wide ? 100 : 78), weight: .black, design: .rounded)).tracking(-2).monospacedDigit()
-                    .contentTransition(.numericText())
+                    .rolling(s.free)
                 Text("\(n.1) liberi").font(.system(size: compact ? 22 : (wide ? 28 : 23), weight: .heavy, design: .rounded))
             }
             .lineLimit(1).fixedSize()
@@ -147,7 +147,7 @@ struct OverviewView: View {
                 Rectangle().fill(c.line).frame(height: 1)
             }
             if others.count > 2 {
-                Button(showMore ? "Mostra meno" : (others.count == 3 ? "Un altro suggerimento" : "Altri \(others.count - 2) suggerimenti")) { showMore.toggle() }
+                Button(showMore ? "Mostra meno" : (others.count == 3 ? "Un altro suggerimento" : "Altri \(others.count - 2) suggerimenti")) { Motion.run { showMore.toggle() } }
                     .buttonStyle(.plain).font(.system(size: 13, weight: .bold, design: .rounded)).padding(.top, 10)
             }
             if let f = s.fineText {
@@ -193,9 +193,9 @@ struct OverviewView: View {
                 }
                 .buttonStyle(YellowButton(colors: c))
                 .disabled(t.kind == .scan && model.isScanning)
-                Button("Rimanda") { dash.postpone(t.kind) }.buttonStyle(CardLink(colors: c))
+                Button("Rimanda") { Motion.run { dash.postpone(t.kind) } }.buttonStyle(CardLink(colors: c))
                     .help("Lo rivedi fra \(DashHidden.postponeDays) giorni")
-                Button("Ignora") { dash.ignore(t.kind) }.buttonStyle(CardLink(colors: c))
+                Button("Ignora") { Motion.run { dash.ignore(t.kind) } }.buttonStyle(CardLink(colors: c))
                     .help("Non lo propongo più, finché non scegli di mostrarlo di nuovo")
             }
         } else {
@@ -247,10 +247,10 @@ struct OverviewView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(t.button) { go(t.kind) }.buttonStyle(ShelfButton(colors: c))
                 .disabled(t.kind == .scan && model.isScanning)
-            Button { dash.postpone(t.kind) } label: { Image(systemName: "clock").frame(width: 22, height: 28).contentShape(Rectangle()) }
+            Button { Motion.run { dash.postpone(t.kind) } } label: { Image(systemName: "clock").frame(width: 22, height: 28).contentShape(Rectangle()) }
                 .buttonStyle(.plain).foregroundStyle(c.soft)
                 .help("Rimanda di \(DashHidden.postponeDays) giorni").accessibilityLabel("Rimanda: \(t.title)")
-            Button { dash.ignore(t.kind) } label: { Image(systemName: "xmark").frame(width: 22, height: 28).contentShape(Rectangle()) }
+            Button { Motion.run { dash.ignore(t.kind) } } label: { Image(systemName: "xmark").frame(width: 22, height: 28).contentShape(Rectangle()) }
                 .buttonStyle(.plain).foregroundStyle(c.soft)
                 .help("Ignora: non proporlo più").accessibilityLabel("Ignora: \(t.title)")
         }
@@ -314,9 +314,9 @@ struct OverviewView: View {
     private var details: some View {
         if model.report != nil {
             VStack(alignment: .leading, spacing: 18) {
-                Button { showDetails.toggle() } label: {
+                Button { Motion.run { showDetails.toggle() } } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: showDetails ? "chevron.down" : "chevron.right").frame(width: 14)
+                        Image(systemName: "chevron.right").rotationEffect(.degrees(showDetails ? 90 : 0)).frame(width: 14)
                         Text("Tutti i dettagli dell'analisi")
                     }
                     .contentShape(Rectangle())
@@ -337,7 +337,6 @@ struct ShelfView: View {
     let height: CGFloat
     let onApps: () -> Void
     let onHighlight: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulled = false
 
     private static let labelHeight: CGFloat = 38
@@ -430,7 +429,7 @@ struct ShelfView: View {
         .frame(height: height + 14 + Self.labelHeight)
         .onAppear {
             // Il libro giallo sporge: movimento breve, spento con «Riduci movimento».
-            if reduceMotion { pulled = true } else { withAnimation(.spring(duration: 0.5, bounce: 0.25).delay(0.15)) { pulled = true } }
+            if Motion.reduced { pulled = true } else { withAnimation(Motion.settle.delay(0.15)) { pulled = true } }
         }
     }
 
@@ -595,7 +594,8 @@ private struct YellowButton: ButtonStyle {
             .font(.system(size: 15, weight: .heavy, design: .rounded)).foregroundStyle(colors.onYellow)
             .padding(.horizontal, 16).frame(height: 38)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(colors.yellow))
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .modifier(Press(on: configuration.isPressed))
             .contentShape(Rectangle())
     }
 }
@@ -620,7 +620,8 @@ private struct ShelfButton: ButtonStyle {
             .padding(.horizontal, 12).frame(height: 32)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(colors.button))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(colors.line))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .modifier(Press(on: configuration.isPressed))
             .contentShape(Rectangle())
     }
 }
@@ -646,11 +647,11 @@ struct OverviewDetails: View {
                     card(.duplicates, "Doppioni", "doc.on.doc", r.duplicatesReclaimable,
                          "\(r.duplicates.count) gruppi di file identici (stesso contenuto)")
                     card(.large, "File grandi e vecchi", "archivebox", r.oldLargeTotal,
-                         "\(r.oldLargeFiles.count) file oltre 100 MB non usati da più di un anno")
+                         "\(Fmt.number(r.oldLargeFiles.count)) file oltre 100 MB non usati da più di un anno")
                     card(.caches, "Cache e registri", "tray.full", r.cachesTotal,
                          "Dati temporanei che le app ricreano da sole")
                     card(.caches, "File di installazione", "shippingbox", r.installersTotal,
-                         "\(r.installers.count) file .dmg / .pkg già usati di solito")
+                         "\(Fmt.number(r.installers.count)) file .dmg / .pkg già usati di solito")
                     card(.caches, "Residui di app", "puzzlepiece.extension", r.leftoversTotal,
                          "\(r.leftovers.count) cartelle di app che sembrano disinstallate")
                     card(.apps, "App poco usate", "square.grid.2x2", r.unusedAppsTotal,

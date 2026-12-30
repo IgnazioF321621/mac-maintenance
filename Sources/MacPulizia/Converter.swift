@@ -632,7 +632,7 @@ final class ConvertModel: ObservableObject {
                 self.busy = false
                 self.syncNames()
                 self.progress = ""
-                var text = "Convertiti \(entries.count) file, risparmiati \(Fmt.bytes(saved)). Gli originali sono nel Cestino: per annullare, «Cronologia e ripristino»."
+                var text = "Convertiti \(Fmt.number(entries.count)) file, risparmiati \(Fmt.bytes(saved)). Gli originali sono nel Cestino: per annullare, «Cronologia e ripristino»."
                 if !bad.isEmpty { text += " \(bad.count) non convertiti (es. \(bad[0].0): \(bad[0].1))." }
                 self.message = text
             }
@@ -651,63 +651,23 @@ struct ConvertView: View {
     @ObservedObject var conv: ConvertModel
     @State private var kinds: Set<FileKind> = []
 
+    private var finished: Bool { conv.message?.hasPrefix("Convertiti") == true }
+
     var body: some View {
-        LazyList {
-            VStack(alignment: .leading, spacing: 12) {
-                InfoBox(icon: "arrow.triangle.2.circlepath",
-                        text: "Trova i file in formati vecchi o poco comuni (fax .efx, TIFF, BMP, DOC, RTF…) e li trasforma nel formato più leggero: JPEG per le foto, PDF per fax, scansioni e documenti. Il tipo si riconosce dal contenuto. Il nome del file nuovo lo scegli qui sotto; l'originale va nel Cestino e si ripristina da «Cronologia e ripristino».")
-                SectionNameBar(section: .convert, keepsNames: NamingPrefs.shared.names(.convert).originale,
-                               busy: conv.busy, preparing: conv.names.preparing)
-                StepCard(n: 1, title: "Dove cerco?", done: conv.searched) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
-                        if let p = conv.picked {
-                            Text(p.count == 1 ? p[0].lastPathComponent : "\(p.count) file trascinati")
-                                .font(.callout.bold()).lineLimit(1).truncationMode(.middle)
-                            Button {
-                                conv.picked = nil; conv.items = []; conv.searched = false
-                            } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Torna alla cartella intera")
-                            .disabled(conv.busy)
-                        } else {
-                            Text(Fmt.shortPath(conv.root)).font(.callout.bold()).lineLimit(1).truncationMode(.head)
-                        }
-                        Button("Cambia…") { conv.chooseFolder() }.disabled(conv.busy)
-                        if conv.picked == nil {
-                            Toggle("Anche nelle sottocartelle", isOn: $conv.recursive).disabled(conv.busy)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .font(.callout)
-                    DropTip(item: .convert)
-                    HStack(spacing: 10) {
-                        Button {
-                            conv.search()
-                        } label: {
-                            Label(conv.searched ? "Cerca di nuovo" : "Cerca i file da convertire", systemImage: "magnifyingglass")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(conv.busy)
-                        if conv.busy {
-                            ProgressView().controlSize(.small)
-                            Text(conv.progress).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        }
-                    }
-                }
-                if let m = conv.message {
-                    InfoBox(icon: m.hasPrefix("Convertiti") ? "checkmark.circle" : "info.circle", text: m,
-                            tint: m.hasPrefix("Convertiti") ? .green : .orange)
+        VStack(spacing: 0) {
+            LazyList {
+                if !conv.busy && !finished && conv.searched && !conv.items.isEmpty {
+                    results
+                } else {
+                    StepColumn { step }
+                        .motion(value: conv.busy)
                 }
             }
-            if conv.searched {
-                results
-            }
+            if !conv.busy && !finished && conv.searched && !conv.chosen.isEmpty { bottomBar.transition(.bar) }
         }
+        .motion(value: conv.chosen.isEmpty)
         .asksNames(.convert, busy: conv.busy)
-        .alert("Convertire \(conv.chosen.count) file?", isPresented: $conv.confirm) {
+        .alert("Convertire \(Fmt.number(conv.chosen.count)) file?", isPresented: $conv.confirm) {
             Button("Annulla", role: .cancel) {}
             Button("Converti") { conv.apply(into: model) }
         } message: {
@@ -715,36 +675,103 @@ struct ConvertView: View {
         }
     }
 
+    /// Il passo di adesso, quando non c'è un elenco da guardare.
+    @ViewBuilder private var step: some View {
+        let item = SidebarItem.convert
+        if conv.busy {
+            StepHero(.working(item.icon, nil), item.color, "Un momento", "Lascia aperto Neatnik, intanto puoi usare il Mac.") {
+                Text(conv.progress).font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).truncationMode(.middle)
+            }
+        } else if finished {
+            StepHero(.done, .green, "Fatto", conv.message ?? "") {
+                BigButton(conv.items.isEmpty ? "Bene" : "Vedi gli altri file") {
+                    Motion.run { if conv.items.isEmpty { conv.searched = false }; conv.message = nil }
+                }
+            }
+        } else if conv.searched {
+            StepHero(.done, .green, "Nessun formato vecchio", "Qui i file si aprono già tutti senza problemi.") {
+                Button("Cerca in un'altra cartella…") { conv.chooseFolder() }.controlSize(.large)
+            }
+            cloudNotes
+        } else {
+            StepHero(.icon(item.icon), item.color, "Rendi leggibili i file vecchi", "Fax, TIFF, BMP e documenti Word di una volta diventano JPEG o PDF, più leggeri.") {
+                place
+                BigButton("Cerca i file") { conv.search() }
+                Text("Prima vedi l'elenco: non cambia ancora niente.").font(.caption).foregroundStyle(.secondary)
+            }
+            DropTip(item: .convert)
+            if let m = conv.message { InfoBox(icon: "info.circle", text: m, tint: .orange) }
+            options
+        }
+    }
+
+    /// La cartella scelta, con «Cambia» accanto.
+    private var place: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
+            Text(conv.picked.map { $0.count == 1 ? $0[0].lastPathComponent : "\(Fmt.number($0.count)) file trascinati" } ?? (conv.root.path.hasPrefix("/Volumes/") ? Fmt.shortPath(conv.root) : FileManager.default.displayName(atPath: conv.root.path)))
+                .help(Fmt.shortPath(conv.root))
+                .font(.callout.bold()).lineLimit(1).truncationMode(.head)
+            if conv.picked != nil {
+                Button("Togli") { conv.picked = nil; conv.items = []; conv.searched = false }.buttonStyle(.link).help("Torna alla cartella intera")
+            }
+            Button("Cambia…") { conv.chooseFolder() }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+    }
+
+    private var options: some View {
+        Fold("Opzioni e come funziona", icon: "slider.horizontal.3") {
+            if conv.picked == nil { Toggle("Cerca anche nelle sottocartelle", isOn: $conv.recursive) }
+            SectionNameBar(section: .convert, keepsNames: NamingPrefs.shared.names(.convert).originale,
+                           busy: conv.busy, preparing: conv.names.preparing)
+            Text("Il tipo si riconosce dal contenuto: JPEG per le foto, PDF per fax, scansioni e documenti. L'originale va nel Cestino e si ripristina da «Cronologia e ripristino».")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 380, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var cloudNotes: some View {
+        if conv.skippedCloud > 0 {
+            Text("\(Fmt.count(conv.skippedCloud, "file è solo", "file sono solo")) su iCloud: scaricali per poterli convertire.").font(.caption).foregroundStyle(.secondary)
+        }
+        if conv.tooMany {
+            Text("Ci sono più di \(Fmt.number(Converter.maxFiles)) file: ne mostro solo una parte. Scegli una cartella più piccola.").font(.caption).foregroundStyle(.orange)
+        }
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+            Text("\(Fmt.number(conv.chosen.count)) file · risparmi \(Fmt.bytes(conv.saving))")
+                .font(.headline).monospacedDigit().rolling(conv.chosen.count)
+            Spacer()
+            Button {
+                conv.confirm = true
+            } label: {
+                Label("Converti…", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(conv.names.preparing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
     @ViewBuilder
     private var results: some View {
         let shown = conv.items.filter { FileKind.matches($0.url, kinds) }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                StepBadge(n: 2, done: false)
-                Text(conv.items.isEmpty ? "Nessun formato vecchio trovato qui 👍" : "Controlla e converti: \(conv.chosen.count) file · risparmi \(Fmt.bytes(conv.saving))")
-                    .font(.title3.bold())
-                Spacer()
-                Button {
-                    conv.confirm = true
-                } label: {
-                    Label("Converti \(conv.chosen.count) file", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(conv.busy || conv.chosen.isEmpty || conv.names.preparing)
+        VStack(alignment: .leading, spacing: 10) {
+            StepTitle(.convert, "\(Fmt.number(conv.items.count)) file vecchi trovati", "L'occhio mostra come vengono. Togli la spunta a quelli da lasciare.") {
+                Button("Ricomincia") { Motion.run { conv.items = []; conv.searched = false; conv.message = nil } }
             }
-            if !conv.items.isEmpty {
-                Text("L'occhio mostra il risultato della conversione, così controlli che si legga bene prima di decidere. Togli la spunta ai file da lasciare come sono.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                KindFilterBar(chosen: $kinds, urls: conv.items.map(\.url), visible: shown.map { $0.tmp ?? $0.url })
-            }
-            if conv.skippedCloud > 0 {
-                Text("\(conv.skippedCloud) file sono solo su iCloud: scaricali per poterli convertire.").font(.caption).foregroundStyle(.secondary)
-            }
-            if conv.tooMany {
-                Text("Ci sono più di \(Converter.maxFiles) file: ne mostro solo una parte. Scegli una cartella più piccola.").font(.caption).foregroundStyle(.orange)
-            }
+            if let m = conv.message { InfoBox(icon: "info.circle", text: m, tint: .orange) }
+            options
+            KindFilterBar(chosen: $kinds, urls: conv.items.map(\.url), visible: shown.map { $0.tmp ?? $0.url })
+            cloudNotes
         }
-        .padding(.top, 16)
         .padding(.bottom, 6)
 
         let groups = Dictionary(grouping: shown, by: \.ext).sorted { $0.key < $1.key }
@@ -766,7 +793,7 @@ struct ConvertView: View {
                 .labelsHidden().toggleStyle(.checkbox)
                 .disabled(ready.isEmpty || conv.busy)
             Text(ext.isEmpty ? "Senza estensione" : ".\(ext)").font(.headline)
-            Text("\(list.count) file · \(ready.count) convertibili").font(.caption).foregroundStyle(.secondary)
+            Text("\(Fmt.number(list.count)) file · \(ready.count) convertibili").font(.caption).foregroundStyle(.secondary)
             Spacer()
         }
         .padding(.top, 14)

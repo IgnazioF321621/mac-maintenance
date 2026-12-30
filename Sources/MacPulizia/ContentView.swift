@@ -158,8 +158,7 @@ struct Sidebar: View {
                 Text("Liberati con Neatnik").font(.caption.bold())
                 Spacer()
                 Text(Fmt.bytes(saved)).font(.caption.bold()).monospacedDigit()
-                    .contentTransition(.numericText())
-                    .animation(.easeInOut, value: saved)
+                    .rolling(saved)
             }
             .help("Tutto lo spazio recuperato finora: file messi nel Cestino, compressi o convertiti"
                   + (SpaceSaved.since(model.log).map { ", dal \($0.formatted(date: .long, time: .omitted))" } ?? "")
@@ -225,6 +224,8 @@ struct ContentView: View {
                 }
                 ReadIssueBanner()
                 detailView
+                    .modifier(Arrive())
+                    .id(selection ?? .overview)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .fileDrop(hint: (selection ?? .overview).dropHint) { urls in
                         model.handleDrop(urls, for: selection ?? .overview)
@@ -233,12 +234,14 @@ struct ContentView: View {
                         PreviewSheet(request: r) { preview.request = nil }
                     }
                 if !model.selected.isEmpty {
-                    SelectionBar()
+                    SelectionBar().transition(.bar)
                 }
                 if !preview.basket.isEmpty {
-                    CompareBar()
+                    CompareBar().transition(.bar)
                 }
             }
+            .motion(value: model.selected.isEmpty)
+            .motion(value: preview.basket.isEmpty)
             .sheet(isPresented: $model.showReview) {
                 ReviewSheet().environmentObject(model)
             }
@@ -311,15 +314,16 @@ struct SafetyBanner: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "checkmark.shield")
-            Text(mail ? "Nulla viene spostato finché non lo decidi tu. I riordini della posta si annullano in fondo a questa sezione."
-                 : photos ? "Nulla viene toccato senza la tua conferma. Le foto eliminate restano circa 30 giorni in «Eliminati di recente» dell'app Foto."
-                 : "Nulla viene toccato senza la tua conferma. Ciò che scegli va nel Cestino e si può ripristinare da «Cronologia e ripristino».")
-                .font(.callout)
+            Text("Nulla si sposta senza la tua conferma, e si può tornare indietro.")
             Spacer()
         }
+        .font(.caption).foregroundStyle(.secondary)
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color.green.opacity(0.15))
+        .padding(.vertical, 6)
+        .background(Color.green.opacity(0.08))
+        .help(mail ? "I riordini della posta si annullano da «Opzioni», in questa sezione."
+              : photos ? "Le foto eliminate restano circa 30 giorni in «Eliminati di recente» dell'app Foto."
+              : "Ciò che scegli va nel Cestino e si ripristina da «Cronologia e ripristino».")
     }
 }
 
@@ -345,7 +349,7 @@ struct SelectionBar: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
-            Text("\(model.selected.count) elementi selezionati · \(Fmt.bytes(model.selectedSize))").font(.headline)
+            Text("\(Fmt.count(model.selected.count, "scelto", "scelti")) · \(Fmt.bytes(model.selectedSize))").font(.headline).monospacedDigit().rolling(model.selected.count)
             Spacer()
             Button("Deseleziona tutto") { model.selected.removeAll() }
             Button {

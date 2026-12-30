@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AppsView: View {
-    enum SortKey { case name, size, related, lastUsed, kind }
+    enum SortKey { case name, size, lastUsed }
 
     @EnvironmentObject var model: AppModel
     @State private var showRecent = false
@@ -13,10 +13,8 @@ struct AppsView: View {
         let s: [AppEntry]
         switch sortKey {
         case .name: s = apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .size: s = apps.sorted { $0.size < $1.size }
-        case .related: s = apps.sorted { $0.relatedSize < $1.relatedSize }
+        case .size: s = apps.sorted { $0.totalSize < $1.totalSize }
         case .lastUsed: s = apps.sorted { $0.sortLastUsed < $1.sortLastUsed }
-        case .kind: s = apps.sorted { $0.kind < $1.kind }
         }
         return ascending ? s : s.reversed()
     }
@@ -30,11 +28,8 @@ struct AppsView: View {
             if let r = model.report {
                 list(r)
             } else {
-                VStack(spacing: 0) {
-                    if let m = dropMessage { InfoBox(icon: "info.circle", text: m, tint: .orange).padding(16) }
-                    NeedsScanView()
-                    DropTip(item: .apps).padding(.bottom, 24)
-                }
+                NeedsScanView(item: .apps, title: "Trova le app che non usi", text: "Ti mostro quelle che non apri da più di sei mesi, con tutti i loro file.",
+                              message: dropMessage)
             }
         }
         .onAppear(perform: takeDrop)
@@ -70,58 +65,49 @@ struct AppsView: View {
                 if let focus { return focus.contains(Self.key(app.url)) }
                 return app.bundleID != "com.ignazio.puliziamac" && (!hideApple || !app.isApple) && (showRecent || app.unused(days: 180))
             })
-            return VStack(spacing: 0) {
+        let total = Fmt.bytes(apps.reduce(0) { $0 + $1.totalSize })
+        return LazyList {
             VStack(alignment: .leading, spacing: 10) {
                 if let focus {
-                    HStack(spacing: 10) {
-                        Image(systemName: "hand.draw").foregroundStyle(Color.accentColor)
-                        Text(focus.count == 1 ? "Mostro solo l'app trascinata, già selezionata con i suoi file." : "Mostro solo le \(focus.count) app trascinate, già selezionate con i loro file.")
-                            .font(.callout.bold())
-                        Spacer(minLength: 0)
-                        Button {
-                            self.focus = nil
-                        } label: {
-                            Label("Mostra tutte le app", systemImage: "xmark.circle")
-                        }
+                    StepTitle(.apps, focus.count == 1 ? "L'app che hai trascinato" : "Le \(focus.count) app che hai trascinato", "Già scelte, con i loro file.") {
+                        Button("Mostra tutte le app") { Motion.run { self.focus = nil } }
                     }
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.08)))
                 } else {
+                    StepTitle(.apps, "\(total) in \(Fmt.number(apps.count)) app", showRecent ? "Spunta quelle da togliere." : "Non le apri da più di sei mesi. Spunta quelle da togliere.") {
+                        Picker("", selection: $showRecent) {
+                            Text("Poco usate").tag(false)
+                            Text("Tutte").tag(true)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .accessibilityLabel("Quali app mostrare")
+                    }
                     DropTip(item: .apps)
                 }
                 if let m = dropMessage { InfoBox(icon: "info.circle", text: m, tint: .orange) }
-                InfoBox(icon: "info.circle",
-                        text: "Qui vedi le app che non apri da più di 6 mesi, dalla meno usata: sono le candidate da togliere. Le app che usi sono nascoste (le puoi mostrare con l'interruttore) e comunque segnate «In uso». La data è quella dell'ultima apertura secondo macOS. Le app Apple (Pages, Keynote, GarageBand…) si possono reinstallare dall'App Store; quelle di sistema non compaiono qui perché non vanno toccate. Selezionando un'app vengono selezionati anche i suoi file di supporto (preferenze, cache, dati), come fa AppCleaner: li vedrai elencati prima di confermare. Chiudi l'app prima di rimuoverla.")
-                HStack(spacing: 20) {
-                    Toggle("Mostra anche le app usate negli ultimi 6 mesi", isOn: $showRecent)
-                    Toggle("Nascondi app Apple", isOn: $hideApple)
-                    Spacer()
-                    Text("\(apps.count) app · \(Fmt.bytes(apps.reduce(0) { $0 + $1.totalSize }))").foregroundStyle(.secondary)
+                Fold("Opzioni e come funziona", icon: "questionmark.circle") {
+                    Toggle("Nascondi le app Apple", isOn: $hideApple)
+                    Text("Insieme all'app si scelgono anche i suoi file (preferenze, cache, dati): li vedi elencati prima di confermare. Chiudi l'app prima di toglierla. La data è l'ultima apertura secondo macOS. Le app di sistema non compaiono.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: 380, alignment: .leading)
                 }
                 HStack(spacing: 10) {
                     Color.clear.frame(width: 20, height: 1)
                     SortHeader(title: "App", key: SortKey.name, current: $sortKey, ascending: $ascending)
-                    SortHeader(title: "Dimensione", key: SortKey.size, current: $sortKey, ascending: $ascending, width: 90, alignment: .trailing)
-                    SortHeader(title: "Dati collegati", key: SortKey.related, current: $sortKey, ascending: $ascending, width: 120, alignment: .trailing)
+                    SortHeader(title: "Spazio con i dati", key: SortKey.size, current: $sortKey, ascending: $ascending, width: 120, alignment: .trailing)
                     SortHeader(title: "Ultima apertura", key: SortKey.lastUsed, current: $sortKey, ascending: $ascending, width: 150)
-                    SortHeader(title: "Provenienza", key: SortKey.kind, current: $sortKey, ascending: $ascending, width: 130)
                     Color.clear.frame(width: 20, height: 1)
                 }
-                .padding(.horizontal, 16)
+                .padding(.top, 4)
                 Divider()
             }
-            .padding([.horizontal, .top], 16)
-            LazyList {
-                if apps.isEmpty {
-                    Text(showRecent ? "Nessuna app da mostrare." : "Nessuna app inutilizzata da più di 6 mesi. 👍")
-                        .foregroundStyle(.secondary).padding(.top, 12)
-                }
-                ForEach(apps) { app in
-                    AppRow(app: app)
-                    RowDivider()
-                }
+            if apps.isEmpty {
+                Text(showRecent ? "Nessuna app da mostrare." : "Usi tutte le tue app. 👍").foregroundStyle(.secondary).padding(.top, 12)
             }
+            ForEach(apps) { app in
+                AppRow(app: app)
+                RowDivider()
             }
+        }
     }
 }
 
@@ -142,18 +128,16 @@ struct AppRow: View {
                                 .background(Capsule().fill(Color.green.opacity(0.25)))
                         }
                     }
-                    Text(app.version.isEmpty ? app.bundleID : "versione \(app.version)")
+                    Text((app.version.isEmpty ? app.bundleID : "versione \(app.version)") + " · \(app.kind)")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(Fmt.bytes(app.size)).monospacedDigit().frame(width: 90, alignment: .trailing)
-            Text(app.related.isEmpty ? "—" : "\(Fmt.bytes(app.relatedSize)) in \(app.related.count)")
-                .monospacedDigit().frame(width: 120, alignment: .trailing)
+            Text(Fmt.bytes(app.totalSize)).monospacedDigit().frame(width: 120, alignment: .trailing)
+                .help(app.related.isEmpty ? "Solo l'app" : "App \(Fmt.bytes(app.size)), dati \(Fmt.bytes(app.relatedSize)) in \(app.related.count) elementi")
             Text(Fmt.ago(app.lastUsed))
                 .foregroundStyle(app.unused(days: 180) ? Color.orange : Color.primary)
                 .frame(width: 150, alignment: .leading)
-            Text(app.kind).frame(width: 130, alignment: .leading)
             RevealButton(url: app.url).frame(width: 20)
         }
         .padding(.vertical, 5)

@@ -54,7 +54,7 @@ final class RenameModel: ObservableObject {
         }
     }
     var sourceLabel: String {
-        if let picked { return picked.count == 1 ? picked[0].lastPathComponent : "\(picked.count) file scelti" }
+        if let picked { return picked.count == 1 ? picked[0].lastPathComponent : "\(Fmt.number(picked.count)) file scelti" }
         switch source {
         case .folder(let f): return f.rawValue
         case .custom(let u): return u.lastPathComponent
@@ -310,7 +310,7 @@ final class RenameModel: ObservableObject {
         guard !urls.isEmpty, !downloadingCloud else { return }
         downloadingCloud = true
         message = nil
-        progress = "Scarico da iCloud \(urls.count) file…"
+        progress = "Scarico da iCloud \(Fmt.number(urls.count)) file…"
         Task.detached(priority: .userInitiated) {
             let o = await CloudFetch.download(urls) { done, n in
                 Task { @MainActor [weak self] in
@@ -322,7 +322,7 @@ final class RenameModel: ObservableObject {
                 self.downloadingCloud = false
                 self.progress = ""
                 let note = CloudFetch.leftText(o)
-                self.cloudNote = (o.fetched.isEmpty ? "" : (o.fetched.count == 1 ? "1 file era solo su iCloud: l'ho scaricato. " : "\(o.fetched.count) file erano solo su iCloud: li ho scaricati. "))
+                self.cloudNote = (o.fetched.isEmpty ? "" : (o.fetched.count == 1 ? "1 file era solo su iCloud: l'ho scaricato. " : "\(Fmt.number(o.fetched.count)) file erano solo su iCloud: li ho scaricati. "))
                     + (note ?? "")
                 if self.cloudNote?.isEmpty == true { self.cloudNote = nil }
                 self.collect(keeping: self.lastResult, fetchCloud: false)
@@ -333,7 +333,7 @@ final class RenameModel: ObservableObject {
     func refreshNames() {
         var f = files
         Renamer.assignNames(&f, style: style)
-        withAnimation(.easeInOut(duration: 0.25)) { files = f }
+        files = f
     }
 
     func setInclude(_ id: Int, _ on: Bool) {
@@ -571,7 +571,7 @@ final class RenameModel: ObservableObject {
         guard !list.isEmpty || !dirList.isEmpty else { return }
         phase = .applying
         // Subito una scritta: con molti file (o in iCloud) la rinomina può durare, e senza sembrava bloccata.
-        progress = "Rinomino \(list.count) file" + (dirList.isEmpty ? "" : " e \(dirList.count) cartelle") + "…"
+        progress = "Rinomino \(Fmt.number(list.count)) file" + (dirList.isEmpty ? "" : " e \(dirList.count) cartelle") + "…"
         let opID = UUID()
         let oldRoot = root
         Task.detached(priority: .userInitiated) {
