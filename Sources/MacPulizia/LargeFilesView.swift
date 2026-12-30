@@ -4,7 +4,8 @@ struct LargeFilesView: View {
     enum SortKey { case name, size, activity }
 
     @EnvironmentObject var model: AppModel
-    @State private var onlyOld = false
+    /// nil = scelta automatica.
+    @State private var onlyOld: Bool?
     @State private var sortKey: SortKey = .size
     @State private var ascending = false
 
@@ -27,53 +28,54 @@ struct LargeFilesView: View {
     @ViewBuilder
     private var sections: some View {
         if model.folderScanning {
-            FolderScanProgress()
+            FolderScanProgress(item: .large)
         } else if let fs = model.folderScan {
             content(fs.large, scope: fs)
         } else if let r = model.report {
             content(r.largeFiles, scope: nil)
         } else {
-            VStack(spacing: 0) {
-                if let m = model.folderMessage { InfoBox(icon: "info.circle", text: m, tint: .orange).padding(16) }
-                NeedsScanView()
-                DropTip(item: .large).padding(.bottom, 24)
-            }
+            NeedsScanView(item: .large, title: "Trova i file più pesanti", text: "Ti mostro i file sopra i 100 MB, a partire da quelli che non usi da più di un anno.",
+                          message: model.folderMessage)
         }
     }
 
     private func content(_ all: [FileEntry], scope: FolderScan?) -> some View {
-            let files = sorted(onlyOld ? all.filter { $0.sortActivity < ScanReport.oneYearAgo } : all)
-            return VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                InfoBox(icon: "info.circle",
-                        text: scope == nil
-                            ? "File più grandi di 100 MB nella tua cartella Inizio e in iCloud Drive (solo quelli già scaricati). «Ultimo uso» è la data in cui macOS ha visto aprire il file; se manca si usa la data di modifica. Clicca sulle intestazioni per ordinare."
-                            : "File più grandi di 100 MB nelle cartelle che hai trascinato (solo quelli già scaricati). «Ultimo uso» è la data in cui macOS ha visto aprire il file; se manca si usa la data di modifica.")
-                if let scope { FolderScanBar(scan: scope) } else { DropTip(item: .large) }
-                if let m = model.folderMessage { InfoBox(icon: "info.circle", text: m, tint: .orange) }
-                HStack {
-                    Toggle("Mostra solo quelli non usati da più di un anno", isOn: $onlyOld)
-                    Spacer()
-                    SelectAllButtons(urls: files.map { $0.url })
+        let old = all.filter { $0.sortActivity < ScanReport.oneYearAgo }
+        // Si parte da quelli fermi da un anno: sono i candidati veri. Nelle cartelle trascinate, tutti.
+        let oldOnly = onlyOld ?? (scope == nil && !old.isEmpty)
+        let files = sorted(oldOnly ? old : all)
+        let total = Fmt.bytes(files.reduce(0) { $0 + $1.size })
+        return LazyList {
+            if all.isEmpty {
+                StepColumn {
+                    StepHero(.done, .green, "Nessun file pesante", scope == nil ? "Non hai file sopra i 100 MB." : "In queste cartelle non ci sono file sopra i 100 MB.")
+                    if let scope { FolderScanBar(scan: scope) } else { DropTip(item: .large) }
                 }
-                InfoBox(icon: "icloud",
-                        text: "Attenzione: un file in iCloud Drive spostato nel Cestino sparisce anche dagli altri tuoi dispositivi. Controlla ogni file prima di selezionarlo.",
-                        tint: .orange)
-                HStack(spacing: 10) {
-                    Color.clear.frame(width: 20, height: 1)
-                    SortHeader(title: "Nome", key: SortKey.name, current: $sortKey, ascending: $ascending)
-                    SortHeader(title: "Dimensione", key: SortKey.size, current: $sortKey, ascending: $ascending, width: 90, alignment: .trailing)
-                    SortHeader(title: "Ultimo uso", key: SortKey.activity, current: $sortKey, ascending: $ascending, width: 150)
-                    Color.clear.frame(width: 20, height: 1)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    StepTitle(.large, "\(total) in \(Fmt.number(files.count)) file", "Spunta quelli che non ti servono più.") {
+                        Picker("", selection: Binding(get: { oldOnly }, set: { onlyOld = $0 })) {
+                            Text("Fermi da un anno").tag(true)
+                            Text("Tutti").tag(false)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .accessibilityLabel("Quali file mostrare")
+                    }
+                    if let scope { FolderScanBar(scan: scope) } else { DropTip(item: .large) }
+                    if let m = model.folderMessage { InfoBox(icon: "info.circle", text: m, tint: .orange) }
+                    HowItWorks(text: "Sono i file più grandi di 100 MB nella tua cartella Inizio e in iCloud Drive, solo quelli già scaricati. «Ultimo uso» è quando macOS ha visto aprire il file; se manca, vale la data di modifica. Un file di iCloud Drive messo nel Cestino sparisce anche dagli altri tuoi dispositivi.")
+                    HStack(spacing: 10) {
+                        SelectAllButtons(urls: files.map { $0.url }).fixedSize()
+                        SortHeader(title: "Nome", key: SortKey.name, current: $sortKey, ascending: $ascending)
+                        SortHeader(title: "Dimensione", key: SortKey.size, current: $sortKey, ascending: $ascending, width: 90, alignment: .trailing)
+                        SortHeader(title: "Ultimo uso", key: SortKey.activity, current: $sortKey, ascending: $ascending, width: 130)
+                        Color.clear.frame(width: 50, height: 1)
+                    }
+                    .padding(.top, 4)
+                    Divider()
                 }
-                .padding(.horizontal, 16)
-                Divider()
-            }
-            .padding([.horizontal, .top], 16)
-            LazyList {
                 if files.isEmpty {
-                    Text(scope == nil ? "Nessun file grande da mostrare." : "Nessun file da 100 MB in su in queste cartelle.")
-                        .foregroundStyle(.secondary).padding(.top, 12)
+                    Text("Nessuno è fermo da più di un anno. 👍").foregroundStyle(.secondary).padding(.top, 12)
                 }
                 ForEach(files) { f in
                     HStack(spacing: 10) {
@@ -87,7 +89,7 @@ struct LargeFilesView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Text(Fmt.bytes(f.size)).monospacedDigit().frame(width: 90, alignment: .trailing)
-                        Text(Fmt.ago(f.lastActivity)).frame(width: 150, alignment: .leading)
+                        Text(Fmt.ago(f.lastActivity)).frame(width: 130, alignment: .leading)
                         PreviewButton(url: f.url).frame(width: 20)
                         RevealButton(url: f.url).frame(width: 20)
                     }
@@ -95,6 +97,6 @@ struct LargeFilesView: View {
                     RowDivider()
                 }
             }
-            }
+        }
     }
 }

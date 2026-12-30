@@ -8,6 +8,7 @@ enum UITest {
     static func run() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        if CommandLine.arguments.contains("--reduce") { Motion.forceReduced = true }
         if CommandLine.arguments.contains("--dark") { app.appearance = NSAppearance(named: .darkAqua) }
 
         let model = AppModel()
@@ -81,7 +82,14 @@ enum UITest {
         }
         comp.skipped = (0..<60).map { CompSkipped(url: base.appendingPathComponent("iphone\($0).mov"), size: 80_000_000, reason: "È già in HEVC: non c'è nulla da guadagnare") }
         comp.selected = Set(comp.candidates.prefix(30).map { $0.url })
-        comp.summary = CompressModel.Summary(done: 3, saved: 1_200_000_000, failed: [("vecchio.mov", "Il file è cambiato dopo la ricerca")])
+        let finishedComp = CompressModel()
+        finishedComp.candidates = Array(comp.candidates.prefix(5))
+        finishedComp.summary = CompressModel.Summary(done: 3, saved: 1_200_000_000, failed: [("vecchio.mov", "Il file è cambiato dopo la ricerca")])
+        finishedComp.phase = .ready
+        let workingComp = CompressModel()
+        workingComp.phase = .compressing
+        workingComp.fraction = 0.62
+        workingComp.progressText = "3 di 12 · Vacanze.mov"
         comp.phase = .ready
 
         // Rinomina: molti file finti.
@@ -150,7 +158,19 @@ enum UITest {
         guard fakeMail.toMove > 0 else { print("ERRORE: nessuna proposta per la posta finta"); exit(1) }
 
         let views: [(String, AnyView)] = [
-            ("Rinomina", AnyView(RenameView(ren: model.renamer))),
+            ("Rinomina", AnyView(RenameView(ren: model.renamer, asking: false))),
+            ("Rinomina - Claude", AnyView(RenameView(ren: model.renamer))),
+            ("Rinomina - inizio", AnyView(RenameView(ren: RenameModel()))),
+            ("Organizza - inizio", AnyView(OrganizeView(org: OrganizerModel()))),
+            ("Organizza - Claude", AnyView(OrganizeView(org: model.organizer))),
+            ("Organizza - aperta", AnyView(OrganizeView(org: model.organizer, asking: false, opened: ["Finanze"]))),
+            ("Doppioni - elenco", AnyView(DuplicatesView(listing: true))),
+            ("Cache - aperta", AnyView(CachesView(open: .caches))),
+            ("Comprimi - inizio", AnyView(CompressView(comp: CompressModel()))),
+            ("Comprimi - finito", AnyView(CompressView(comp: finishedComp))),
+            ("Comprimi - al lavoro", AnyView(CompressView(comp: workingComp))),
+            ("Icone cartelle - aspetto", AnyView(FolderIconsView(styling: true, folders: [base]))),
+            ("Foto - inizio", AnyView(PhotosView(photos: PhotosModel()))),
             ("Stile dei nomi", AnyView(NamingSetupView(model: model, page: .names, firstRun: true, onClose: {}))),
             ("Cartelle di partenza", AnyView(NamingSetupView(model: model, page: .folders, firstRun: true, onClose: {}))),
             ("Impostazioni, formati", AnyView(NamingSetupView(model: model, page: .names, firstRun: false, onClose: {}))),
@@ -161,7 +181,7 @@ enum UITest {
             ("Salute del Mac", AnyView(HealthView())),
             ("App all'avvio", AnyView(StartupView())),
             ("Icone cartelle", AnyView(FolderIconsView())),
-            ("Organizza", AnyView(OrganizeView(org: model.organizer))),
+            ("Organizza", AnyView(OrganizeView(org: model.organizer, asking: false))),
             ("Organizza - scegli cartella", AnyView(DestinationPicker(org: model.organizer, title: "Dove vanno questi 3 file?", onPick: { _, _ in }))),
             ("Organizza - regola", AnyView(RuleEditor(org: model.organizer, rule: model.organizer.rules[0], isNew: false))),
             ("Comprimi", AnyView(CompressView(comp: model.compressor))),
@@ -191,7 +211,8 @@ enum UITest {
                     if let a = model.report?.apps.first(where: { !$0.isApple }) { model.setSelected(a.url, true) }
                 case 2: model.selected.removeAll()
                 case 3: model.selectAllCopies()
-                case 4: window.setContentSize(NSSize(width: 1000, height: 700))
+                // Con --small la misura più stretta che una sezione può avere (finestra minima meno la barra laterale).
+                case 4: window.setContentSize(CommandLine.arguments.contains("--small") && !name.hasPrefix("Finestra") ? NSSize(width: 720, height: 600) : NSSize(width: 1000, height: 700))
                 case 5: model.selected.removeAll()
                 default: break
                 }

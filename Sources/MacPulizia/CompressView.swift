@@ -6,27 +6,26 @@ struct CompressView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var comp: CompressModel
     @State private var showSkipped = false
+    /// Il gruppo aperto: uno alla volta.
+    @State private var open: CompKind?
+
+    private var color: Color { SidebarItem.compress.color }
 
     var body: some View {
         VStack(spacing: 0) {
             LazyList {
-                VStack(alignment: .leading, spacing: 12) {
-                    InfoBox(icon: "arrow.down.right.and.arrow.up.left",
-                            text: "Riduce lo spazio di video, foto, immagini, audio, presentazioni, documenti e PDF pesanti. «Senza perdita»: il file resta identico (l'app lo controlla). «Perdita invisibile»: il file cambia, ma a occhio e orecchio non si nota. «Perdita leggera»: per file già compressi (video MP4 e dell'iPhone, foto dentro PowerPoint, Keynote e Word, PDF scansionati) si abbassa un po' la qualità; guardando da vicino si può notare, quindi lo scegli tu file per file. Prima di decidere puoi vedere un'anteprima. Ogni originale va nel Cestino e si ripristina da «Cronologia e ripristino». La libreria Foto non viene mai toccata.")
-                    SectionNameBar(section: .compress, keepsNames: NamingPrefs.shared.names(.compress).originale,
-                                   busy: comp.busy, preparing: comp.names.preparing)
-                    controls
-                    if let m = comp.message { InfoBox(icon: "info.circle", text: m, tint: .orange) }
-                    if let s = comp.summary { summaryBox(s) }
-                }
-                if comp.phase == .ready || (comp.phase == .compressing && !comp.candidates.isEmpty) {
+                if comp.phase == .ready && comp.summary == nil && !comp.candidates.isEmpty {
                     results
+                } else {
+                    StepColumn { step }
+                        .motion(value: comp.phase)
                 }
             }
-            if !comp.selected.isEmpty || comp.phase == .compressing {
-                bottomBar
+            if comp.phase == .ready && comp.summary == nil && !comp.selected.isEmpty {
+                bottomBar.transition(.bar)
             }
         }
+        .motion(value: comp.selected.isEmpty)
         .asksNames(.compress, busy: comp.busy)
         .alert("Comprimere \(comp.selected.count) file?", isPresented: $comp.showConfirm) {
             Button("Annulla", role: .cancel) {}
@@ -39,120 +38,119 @@ struct CompressView: View {
         }
     }
 
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let scope = comp.scope {
-                HStack(spacing: 10) {
-                    Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
-                    Text("Solo in: " + scope.map { $0.lastPathComponent }.joined(separator: ", "))
-                        .font(.callout.bold()).lineLimit(1).truncationMode(.middle)
-                    Button {
-                        comp.clearScope()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+    /// Il passo di adesso, quando non c'è un elenco da guardare.
+    @ViewBuilder private var step: some View {
+        if comp.phase == .scanning {
+            StepHero(.working("magnifyingglass", nil), color, "Cerco i file da comprimere", "Legge soltanto, non cambia niente.") {
+                Text(comp.progressText).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Button("Interrompi") { comp.cancel() }.controlSize(.large)
+            }
+        } else if comp.phase == .compressing {
+            StepHero(.working(SidebarItem.compress.icon, comp.fraction), color, "Sto comprimendo", "Ogni file viene controllato prima di prendere il posto dell'originale. Intanto puoi usare il Mac.") {
+                Text(comp.progressText).font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                Button("Interrompi") { comp.cancel() }.controlSize(.large)
+            }
+        } else if let s = comp.summary {
+            StepHero(s.interrupted ? .icon("pause") : .done, s.interrupted ? .orange : .green,
+                     s.done == 0 ? "Nessun file compresso" : "\(Fmt.bytes(s.saved)) recuperati",
+                     "\(Fmt.count(s.done, "file compresso", "file compressi")). Gli originali sono nel Cestino.") {
+                if comp.candidates.isEmpty {
+                    BigButton("Fatto") { Motion.run { comp.summary = nil } }
+                } else {
+                    BigButton("Vedi gli altri file") { Motion.run { comp.summary = nil } }
+                }
+            }
+            if !s.failed.isEmpty {
+                Fold(Fmt.count(s.failed.count, "file lasciato com'era", "file lasciati com'erano"), icon: "exclamationmark.circle", tint: .orange) {
+                    ForEach(Array(s.failed.prefix(50).enumerated()), id: \.offset) { _, f in
+                        Text("\(f.name): \(f.reason)").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.borderless)
-                    .help("Torna a cercare in tutto il Mac")
-                    .disabled(comp.busy)
-                    Spacer(minLength: 0)
-                    DiskMenu(item: .compress).disabled(comp.busy)
                 }
-            } else {
-                DropTip(item: .compress)
             }
-            scanRow
+        } else if comp.phase == .ready {
+            StepHero(.done, .green, "Niente da comprimere", "Ho guardato \(Fmt.count(comp.filesExamined, "file", "file")): sono già in formati leggeri.") {
+                Button("Cerca di nuovo") { comp.scan() }.controlSize(.large)
+            }
+            place
+            if let m = comp.message { InfoBox(icon: "info.circle", text: m, tint: .orange) }
+        } else {
+            StepHero(.icon(SidebarItem.compress.icon), color, "Riduci i file pesanti", "Video, foto, presentazioni e PDF occupano meno. Scegli tu quali, dopo aver visto quanto si risparmia.") {
+                BigButton(comp.scope == nil ? "Cerca nel Mac" : "Cerca qui") { comp.scan() }
+                Text("Legge soltanto: non cambia nessun file.").font(.caption).foregroundStyle(.secondary)
+            }
+            place
+            if let m = comp.message { InfoBox(icon: "info.circle", text: m, tint: .orange) }
+            nameOptions
         }
     }
 
-    private var scanRow: some View {
-        HStack(spacing: 12) {
-            if comp.phase == .scanning {
-                Button {
-                    comp.cancel()
-                } label: {
-                    Label("Interrompi", systemImage: "stop.circle")
-                }
-                ProgressView().controlSize(.small)
-                Text(comp.progressText).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            } else {
-                Button {
-                    comp.scan()
-                } label: {
-                    Label(comp.phase == .idle ? "Cerca file da comprimere" : "Cerca di nuovo", systemImage: "magnifyingglass")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(comp.busy)
-                Text("La ricerca legge soltanto: non modifica nulla.").font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
+    private var nameOptions: some View {
+        Fold("Opzioni e come funziona", icon: "slider.horizontal.3") {
+            SectionNameBar(section: .compress, keepsNames: NamingPrefs.shared.names(.compress).originale,
+                           busy: comp.busy, preparing: comp.names.preparing)
+            Text("«Senza perdita»: il file resta identico, e l'app lo controlla. «Perdita invisibile»: a occhio e orecchio non si nota. «Perdita leggera»: per file già compressi, la qualità scende un po'. Prima di decidere puoi vedere un'anteprima. Ogni originale va nel Cestino e si ripristina da «Cronologia e ripristino». La libreria Foto non viene mai toccata.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 380, alignment: .leading)
         }
     }
 
-    private func summaryBox(_ s: CompressModel.Summary) -> some View {
-        var text = "Compressi \(s.done) file: hai recuperato \(Fmt.bytes(s.saved))."
-        if s.interrupted { text += " Interrotto prima della fine: i file non ancora fatti sono rimasti come erano." }
-        if !s.failed.isEmpty {
-            let list = s.failed.prefix(8).map { "• \($0.name): \($0.reason)" }.joined(separator: "\n")
-            text += "\n\(s.failed.count) lasciati come erano:\n" + list + (s.failed.count > 8 ? "\n…" : "")
+    /// Dove si cerca: tutto il Mac, o solo le cartelle trascinate.
+    @ViewBuilder private var place: some View {
+        if let scope = comp.scope {
+            HStack(spacing: 10) {
+                Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
+                Text("Solo in: " + scope.map { $0.lastPathComponent }.joined(separator: ", "))
+                    .font(.callout.bold()).lineLimit(1).truncationMode(.middle)
+                Button("Torna a tutto il Mac") { comp.clearScope() }.buttonStyle(.link).disabled(comp.busy)
+                Spacer(minLength: 0)
+                DiskMenu(item: .compress).disabled(comp.busy)
+            }
+        } else {
+            DropTip(item: .compress)
         }
-        text += "\nPer annullare: «Cronologia e ripristino»."
-        return InfoBox(icon: "checkmark.circle", text: text, tint: s.failed.isEmpty ? .green : .orange)
     }
 
     @ViewBuilder
     private var results: some View {
-        if comp.candidates.isEmpty {
-            InfoBox(icon: "checkmark.seal",
-                    text: "Nessun file da comprimere: i tuoi file sono già in formati efficienti. (\(comp.filesExamined) file esaminati.)",
-                    tint: .green)
-                .padding(.top, 12)
-        } else {
-            InfoBox(icon: "chart.bar",
-                    text: "Trovati \(comp.candidates.count) file che si possono comprimere. Risparmio stimato se li comprimi tutti: circa \(Fmt.bytes(comp.totalSaving)). Le stime sono prudenti: il numero vero si vede dopo. I file solo su iCloud (\(comp.cloudOnly)) non sono stati aperti.",
-                    tint: .blue)
-                .padding(.top, 12)
+        let kinds = CompKind.allCases.filter { !comp.items($0).isEmpty }
+        VStack(alignment: .leading, spacing: 10) {
+            StepTitle(.compress, "Puoi recuperare circa \(Fmt.bytes(comp.totalSaving))", "Apri un gruppo e spunta i file da comprimere.") {
+                Button("Cerca di nuovo") { comp.scan() }
+            }
+            place
+            if let m = comp.message { InfoBox(icon: "info.circle", text: m, tint: .orange) }
+            nameOptions
+            if comp.cloudOnly > 0 {
+                Text("\(Fmt.count(comp.cloudOnly, "file è solo su iCloud", "file sono solo su iCloud")): non li ho aperti.").font(.caption).foregroundStyle(.secondary)
+            }
         }
-        ForEach(CompKind.allCases, id: \.self) { kind in
+        .padding(.bottom, 8)
+        ForEach(kinds, id: \.self) { kind in
             let items = comp.items(kind)
-            if !items.isEmpty {
-                Section {
-                    Text(kind.explanation)
-                        .font(.caption).foregroundStyle(.secondary)
+            FoldHeader(title: kind.title, icon: kind.icon, tint: color,
+                       detail: "\(Fmt.number(items.count)) file · circa \(Fmt.bytes(items.reduce(0) { $0 + $1.saving })) in meno",
+                       isOpen: open == kind) { open = open == kind ? nil : kind }
+            if open == kind {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    ModeBadge(kind: kind)
+                    Text(kind.explanation).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(minWidth: 480, alignment: .leading)
-                        .padding(.bottom, 6)
-                    ForEach(items) { c in
-                        CompRow(comp: comp, c: c)
-                        RowDivider()
-                    }
-                } header: {
-                    HStack(spacing: 8) {
-                        Label(kind.title, systemImage: kind.icon).font(.headline)
-                        ModeBadge(kind: kind)
-                        Text("\(items.count) file · circa \(Fmt.bytes(items.reduce(0) { $0 + $1.saving })) in meno")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Seleziona tutti") { items.forEach { comp.selected.insert($0.url) } }
-                        Button("Nessuno") { items.forEach { comp.selected.remove($0.url) } }
-                    }
-                    .controlSize(.small)
-                    .disabled(comp.busy)
-                    .padding(.top, 18)
-                    .padding(.bottom, 4)
+                        .frame(minWidth: 300, alignment: .leading)
+                    Spacer(minLength: 8)
+                    Button("Scegli tutti") { comp.selected.formUnion(items.map(\.url)) }
+                    Button("Nessuno") { comp.selected.subtract(items.map(\.url)) }
+                }
+                .controlSize(.small)
+                .padding(.leading, 34).padding(.bottom, 8)
+                ForEach(items) { c in
+                    CompRow(comp: comp, c: c).padding(.leading, 34)
+                    RowDivider()
                 }
             }
+            Divider()
         }
         if !comp.skipped.isEmpty {
-            Button {
-                showSkipped.toggle()
-            } label: {
-                Label("\(comp.skipped.count) file lasciati da parte (già efficienti o non adatti)",
-                      systemImage: showSkipped ? "chevron.down" : "chevron.right")
-            }
-            .buttonStyle(.plain)
-            .font(.headline)
-            .padding(.top, 18)
-            .padding(.bottom, 6)
+            FoldHeader(title: "File lasciati da parte", icon: "checkmark.seal", detail: "\(Fmt.number(comp.skipped.count)) già leggeri o non adatti", isOpen: showSkipped) { showSkipped.toggle() }
             if showSkipped {
                 ForEach(comp.skipped.prefix(500)) { s in
                     HStack(spacing: 10) {
@@ -173,24 +171,17 @@ struct CompressView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 12) {
-            if comp.phase == .compressing {
-                ProgressView(value: comp.fraction).frame(width: 160)
-                Text(comp.progressText).font(.callout).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Button("Interrompi") { comp.cancel() }
-            } else {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
-                Text("\(comp.selected.count) file · \(Fmt.bytes(comp.selectedSize)) · risparmio stimato \(Fmt.bytes(comp.selectedSaving))")
-                    .font(.headline)
-                Spacer()
-                Button("Deseleziona tutto") { comp.selected.removeAll() }
-                Button {
-                    comp.showConfirm = true
-                } label: {
-                    Label("Comprimi i selezionati…", systemImage: "arrow.down.right.and.arrow.up.left")
-                }
-                .buttonStyle(.borderedProminent)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+            Text("\(Fmt.number(comp.selected.count)) file · risparmi circa \(Fmt.bytes(comp.selectedSaving))")
+                .font(.headline).monospacedDigit().rolling(comp.selected.count)
+            Spacer()
+            Button("Deseleziona tutto") { comp.selected.removeAll() }
+            Button {
+                comp.showConfirm = true
+            } label: {
+                Label("Comprimi…", systemImage: "arrow.down.right.and.arrow.up.left")
             }
+            .buttonStyle(.borderedProminent)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

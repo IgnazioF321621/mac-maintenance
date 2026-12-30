@@ -90,8 +90,10 @@ jobs:
             exit 1
           fi
 
-      - name: Schermate in modalità scura
-        run: '"build/Neatnik.app/Contents/MacOS/MacPulizia" --ui-test --dark > /dev/null 2>&1 || true'
+      - name: Modalità scura, finestra piccola e «Riduci movimento»
+        run: |
+          "build/Neatnik.app/Contents/MacOS/MacPulizia" --ui-test --dark --small --reduce > ui-dark.log 2>&1 || { tail -40 ui-dark.log; exit 1; }
+          tail -3 ui-dark.log
 
       - name: Schermate nel registro (per il controllo)
         run: |

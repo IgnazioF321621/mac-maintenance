@@ -18,21 +18,56 @@ struct RenameView: View {
     static let teal = Color.purple
     static let indigo = Color(red: 0.33, green: 0.36, blue: 0.78)
 
-    private var ready: Bool { ren.phase == .ready || ren.phase == .applying }
+    /// Dopo la rinomina la cartella si rilegge da sola: si resta all'ultimo passo.
+    private var ready: Bool { ren.phase == .ready || ren.phase == .applying || (ren.phase == .collecting && ren.summary != nil) }
+
+    /// Al passo «Claude» (facoltativo): falso quando lo salti o quando i nomi sono arrivati.
+    @State private var asking: Bool
+
+    init(ren: RenameModel, asking: Bool = true) {
+        _ren = ObservedObject(wrappedValue: ren)
+        _asking = State(initialValue: asking && !ren.claudeUsed && ren.summary == nil)
+    }
+
+    private enum Step { case folder, claude, check }
+    private var step: Step { !ready ? .folder : (usesClaude && asking ? .claude : .check) }
+    private var names: [String] { usesClaude ? ["Cartella", "Claude", "Controlla"] : ["Cartella", "Controlla"] }
+    private var current: Int {
+        if ren.summary != nil && ren.renameCount == 0 { return names.count }
+        switch step { case .folder: return 0; case .claude: return 1; case .check: return names.count - 1 }
+    }
+    private func back(_ i: Int) {
+        guard !ren.busy else { return }
+        Motion.run { if i == 0 { ren.reset() } else { asking = true } }
+    }
 
     var body: some View {
         LazyList {
             VStack(alignment: .leading, spacing: 14) {
-                hero
-                SectionNameBar(section: .rename, keepsNames: false, busy: ren.busy)
+                StepTrail(names: names, current: current, back: back)
                 if !ren.zipsFound.isEmpty {
                     ZipBanner(zips: ren.zipsFound, busy: ren.busy || !ren.progress.isEmpty,
                               open: { ren.openZips(into: model) }, skip: { ren.zipsSkipped = true })
                 }
-                steps
+                Group {
+                    switch step {
+                    case .folder: StepColumn { folderStep }
+                    case .claude: StepColumn { claudeStep }
+                    case .check: checkStep
+                    }
+                }
+                .transition(.step)
+                if let msg = ren.message {
+                    InfoBox(icon: "info.circle", text: msg, tint: msg.contains("Non") || msg.contains("non è") ? .orange : .green)
+                }
             }
-            if ready { preview }
+            .motion(value: step)
+            .padding(.top, 8)
+            if step == .check && ren.phase == .ready { preview }
         }
+        .onChange(of: ren.claudeUsed) { _, used in if used { asking = false } }
+        .onChange(of: ren.sourceLabel) { _, _ in asking = true }
+        .onChange(of: ren.phase) { _, p in if p == .idle { asking = true } }
         .asksNames(.rename, busy: ren.busy)
         .alert("Claude ha già preparato i nomi", isPresented: $ren.confirmReexport) {
             Button("Carica quelli pronti") { ren.importFromChat() }
@@ -49,58 +84,80 @@ struct RenameView: View {
         }
     }
 
-    // MARK: I tre passi (1.10, come in Organizza)
+    // MARK: Un passo alla volta (2.6)
 
-    @ViewBuilder
-    private var steps: some View {
-        StepCard(n: 1, title: ready ? "Cartella" : "Scegli la cartella o i file", done: ready) {
-            if ready {
+    @ViewBuilder private var folderStep: some View {
+        let item = SidebarItem.rename
+        if ren.busy {
+            StepHero(.working(item.icon, nil), item.color, "Leggo i file", "Preparo i nomi nuovi. Non cambia ancora niente.") {
+                Text(ren.downloadingCloud && ren.progress.isEmpty ? "Scarico da iCloud…" : (ren.activity ?? ren.progress))
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        } else {
+            StepHero(.icon(item.icon), item.color, "Quale cartella rinomino?", "Per esempio «scan0003 (1).pdf» diventa «\(ren.style.example)».") {
                 HStack(spacing: 10) {
-                    Text(ren.picked != nil ? ren.sourceLabel : Fmt.shortPath(ren.root))
-                        .font(.callout).lineLimit(1).truncationMode(.head)
-                    Text("· \(ren.files.count) file").font(.callout).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    DiskMenu(item: .rename).disabled(ren.busy)
-                    Button("Cambia") { ren.reset() }.disabled(ren.busy)
+                    sourcePicker
+                    Button("Altra cartella o file…") { ren.chooseFolder() }
                 }
-                if ren.picked == nil {
-                    Toggle("Anche le sottocartelle", isOn: Binding(get: { ren.recursive },
-                                                                   set: { ren.recursive = $0; ren.collect() }))
-                        .font(.callout)
-                        .disabled(ren.busy)
-                }
-            } else {
-                Text("Scegli una cartella (o trascinala qui), poi premi «Prepara i nuovi nomi». Prima di cambiare qualcosa vedrai l'anteprima.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                sourceRow
-                DropTip(item: .rename)
+                BigButton("Prepara i nomi") { ren.collect() }
+                Text("Prima vedi l'anteprima: non cambia ancora niente.").font(.caption).foregroundStyle(.secondary)
             }
-            if ren.downloadingCloud {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(ren.progress.isEmpty ? "Scarico da iCloud…" : ren.progress).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if let note = ren.cloudNote {
-                Label(note, systemImage: "icloud.and.arrow.down")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            DropTip(item: .rename)
+            Fold("Opzioni", icon: "slider.horizontal.3") {
+                Toggle("Anche le sottocartelle", isOn: $ren.recursive).disabled(ren.picked != nil)
+                SectionNameBar(section: .rename, keepsNames: false, busy: ren.busy)
             }
         }
-        if ready {
-            if usesClaude {
-                StepCard(n: 2, title: "Chiedi aiuto a Claude", note: "facoltativo", done: ren.claudeUsed) {
-                    chatStep
+    }
+
+    @ViewBuilder private var claudeStep: some View {
+        StepHero(.icon("bubble.left.and.text.bubble.right"), MoveShowView.claudeOrange,
+                 ren.exported ? "Ora scrivi a Claude" : "Vuoi l'aiuto di Claude?",
+                 ren.exported ? "Copia questa frase nella chat del progetto. Quando ha finito, torna qui." : "Propone nomi più precisi leggendo l'elenco dei file. Puoi anche farne a meno.")
+        VStack(alignment: .leading, spacing: 10) { chatStep }
+        if !ren.exported {
+            Button("Vai avanti senza Claude") { Motion.run { asking = false } }.controlSize(.large).disabled(ren.busy)
+        }
+        cloudLines
+    }
+
+    @ViewBuilder private var cloudLines: some View {
+        if ren.downloadingCloud {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(ren.progress.isEmpty ? "Scarico da iCloud…" : ren.progress).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if let note = ren.cloudNote {
+            Label(note, systemImage: "icloud.and.arrow.down")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var checkStep: some View {
+        if ren.phase != .ready {
+            StepHero(.working(SidebarItem.rename.icon, nil), SidebarItem.rename.color, "Sto rinominando", "Cambia solo il nome: i file restano dove sono.") {
+                Text(ren.activity ?? "").font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        } else {
+            if let s = ren.summary {
+                StepHero(.done, .green, "Fatto")
+                WorkSummaryCard(summary: s, onClose: { Motion.run { ren.summary = nil } })
+            } else if ren.renameCount == 0 {
+                StepHero(.done, .green, "I nomi vanno già bene", "In «\(ren.sourceLabel)» non c'è niente da cambiare.") {
+                    Button("Un'altra cartella") { back(0) }.controlSize(.large)
                 }
             }
-            StepCard(n: usesClaude ? 3 : 2, title: "Controlla e rinomina", done: ren.summary != nil && ren.renameCount == 0) {
-                applyStep
+            if ren.renameCount > 0 {
+                StepTitle(.rename, "\(countText) da rinominare", "In «\(ren.sourceLabel)». Togli la spunta a quelli da lasciare; con la matita correggi un nome.") {
+                    Button {
+                        ren.showConfirm = true
+                    } label: { Label("Rinomina…", systemImage: "pencil.line").font(.headline).padding(.horizontal, 6) }
+                    .buttonStyle(.borderedProminent).controlSize(.large).tint(Self.teal)
+                    .disabled(ren.busy || !ren.progress.isEmpty)
+                }
             }
-        }
-        if let msg = ren.message {
-            InfoBox(icon: "info.circle", text: msg, tint: msg.contains("Non") || msg.contains("non è") ? .orange : .green)
-        }
-        if let s = ren.summary {
-            WorkSummaryCard(summary: s, onClose: { ren.summary = nil })
+            cloudLines
         }
     }
 
@@ -110,15 +167,12 @@ struct RenameView: View {
         if let other = ren.wrongFolder {
             WrongFolderBanner(folder: other, open: { ren.openWrongFolder() }, dismiss: { ren.wrongFolder = nil })
         } else if ren.claudeUsed {
+            Label("Nomi di Claude caricati.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             HStack {
-                Label("Nomi di Claude caricati: li vedi qui sotto.", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                Spacer()
-                Button("Chiedi di nuovo") { ren.exportForChat() }.buttonStyle(.link).disabled(working)
+                Button("Continua") { Motion.run { asking = false } }.buttonStyle(.borderedProminent).tint(Self.teal)
+                Button("Chiedi di nuovo") { ren.exportForChat() }.disabled(working)
             }
-            .font(.callout)
         } else if ren.exported {
-            Text("Ora scrivi a Claude nella chat del progetto:").font(.callout)
             ChatPhrase(text: ren.chatPhrase)
             HStack {
                 Button {
@@ -132,8 +186,6 @@ struct RenameView: View {
                 Button("Lascia stare") { ren.exported = false }.buttonStyle(.link)
             }
         } else {
-            Text("Claude legge i nomi (e se vuoi l'inizio) dei file e propone descrizione, ente e data più precisi, anche per le cartelle. Se salti questo passo valgono i nomi automatici qui sotto.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 Button {
                     ren.askClaude()
@@ -166,40 +218,10 @@ struct RenameView: View {
         }
     }
 
-    @ViewBuilder
-    private var applyStep: some View {
-        if ren.renameCount == 0 {
-            Text(ren.files.isEmpty && ren.folders.isEmpty ? "Nessun file da rinominare qui. 👍" : "Tutti i nomi vanno già bene: non c'è niente da cambiare. 👍")
-                .font(.callout).foregroundStyle(.secondary)
-        } else {
-            Text(applyHint)
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button {
-                ren.showConfirm = true
-            } label: {
-                Label("Rinomina \(countText)", systemImage: "pencil.line")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(Self.teal)
-            .disabled(ren.busy || !ren.progress.isEmpty)
-        }
-        if ren.phase == .applying, let a = ren.activity {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(a).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var applyHint: String {
-        let base = "Guarda l'elenco qui sotto: a sinistra il nome di adesso, sotto quello nuovo. Con la matita correggi descrizione, ente e la parola \(ren.style.isOriginal ? "dopo la data" : "in coda"); togli la spunta ai file da lasciare come sono."
-        return usesClaude ? base : base + " Le tue correzioni valgono anche la prossima volta per i file simili."
-    }
-
     /// «12 file e 2 cartelle»
     private var countText: String {
         let f = ren.toRename.count, c = ren.foldersToRename.count
-        let files = "\(f) file", dirs = c == 1 ? "1 cartella" : "\(c) cartelle"
+        let files = "\(Fmt.number(f)) file", dirs = c == 1 ? "1 cartella" : "\(c) cartelle"
         if c == 0 { return files }
         return f == 0 ? dirs : "\(files) e \(dirs)"
     }
@@ -211,10 +233,9 @@ struct RenameView: View {
         let changed = ren.folders.filter { $0.changed }
         let shown = allFolders ? ren.folders : changed
         if !ren.folders.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            Fold(changed.isEmpty ? "Cartelle: nessun nome da cambiare" : "Cartelle da rinominare", icon: "folder", tint: .accentColor,
+                 detail: changed.isEmpty ? "" : Fmt.number(ren.foldersToRename.count), open: !changed.isEmpty) {
                 HStack {
-                    Label(changed.isEmpty ? "Cartelle: nessun nome da cambiare" : "Cartelle da rinominare: \(ren.foldersToRename.count)",
-                          systemImage: "folder").font(.headline)
                     Spacer()
                     Button(allFolders ? "Mostra solo quelle da cambiare" : "Mostra tutte le cartelle (\(ren.folders.count))") {
                         allFolders.toggle()
@@ -229,7 +250,6 @@ struct RenameView: View {
                     RowDivider()
                 }
             }
-            .padding(.top, 12)
         }
     }
 
@@ -288,60 +308,17 @@ struct RenameView: View {
         .opacity(d.changed && !d.include ? 0.5 : 1)
     }
 
-    // MARK: Intestazione
-
-    private var hero: some View {
-        HStack(spacing: 18) {
-            ZStack {
-                Circle().fill(.white.opacity(0.18)).frame(width: 58, height: 58)
-                Image(systemName: "pencil.and.list.clipboard").font(.system(size: 24, weight: .semibold)).foregroundStyle(.white)
-                    .symbolEffect(.pulse, isActive: ren.busy)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Rinomina con un criterio unico").font(.title2.bold()).foregroundStyle(.white)
-                Text("Esempio: «scan0003 (1).pdf» → «\(ren.style.example)»." + (ren.style.isOriginal ? " Senza ente, niente parentesi." : ""))
-                    .font(.callout).foregroundStyle(.white.opacity(0.9))
-                    .contentTransition(.interpolate)
-                    .animation(.easeInOut, value: ren.style)
-            }
-            Spacer()
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(SidebarItem.rename.heroGradient)
-        )
-    }
-
     // MARK: Scelta della cartella
 
-    private var sourceRow: some View {
-        HStack(spacing: 12) {
-            Picker("Cartella", selection: Binding<OrgFolder?>(
-                get: { if case .folder(let f) = ren.source, ren.picked == nil { return f }; return nil },
-                set: { if let f = $0 { ren.picked = nil; ren.source = .folder(f); ren.reset() } })) {
-                ForEach(OrgFolder.sources) { Text($0.rawValue).tag(Optional($0)) }
-                if isCustom { Text(ren.sourceLabel).tag(OrgFolder?.none) }
-            }
-            .frame(width: 260)
-            .disabled(ren.busy)
-            Button("Altra cartella o file…") { ren.chooseFolder() }
-                .disabled(ren.busy)
-            Toggle("Anche le sottocartelle", isOn: $ren.recursive)
-                .disabled(ren.busy || ren.picked != nil)
-            Button {
-                ren.collect()
-            } label: {
-                Label("Prepara i nuovi nomi", systemImage: "wand.and.stars")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(Self.teal)
-            .disabled(ren.busy)
-            if ren.busy || !ren.progress.isEmpty {
-                ProgressView().controlSize(.small)
-                Text(ren.progress).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
+    private var sourcePicker: some View {
+        Picker("Cartella", selection: Binding<OrgFolder?>(
+            get: { if case .folder(let f) = ren.source, ren.picked == nil { return f }; return nil },
+            set: { if let f = $0 { ren.picked = nil; ren.source = .folder(f); ren.reset() } })) {
+            ForEach(OrgFolder.sources) { Text($0.rawValue).tag(Optional($0)) }
+            if isCustom { Text(ren.sourceLabel).tag(OrgFolder?.none) }
         }
+        .labelsHidden()
+        .frame(width: 220)
     }
 
     private var isCustom: Bool {
@@ -367,15 +344,17 @@ struct RenameView: View {
     private var preview: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Anteprima: \(countText) da rinominare").font(.title3.bold())
-                    .contentTransition(.numericText())
                 if ren.alreadyOK > 0 {
-                    Text("· \(ren.alreadyOK) hanno già il nome giusto").foregroundStyle(.secondary)
+                    Text("\(Fmt.number(ren.alreadyOK)) file hanno già il nome giusto.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
-            Text(previewHint)
-                .font(.caption).foregroundStyle(.secondary)
+            Fold("Come funziona", icon: "questionmark.circle") {
+                Text(previewHint + (usesClaude ? "" : " Le tue correzioni valgono anche la prossima volta per i file simili."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 380, alignment: .leading)
+                SectionNameBar(section: .rename, keepsNames: false, busy: ren.busy)
+            }
             if ren.skippedCloud > 0 {
                 HStack(spacing: 10) {
                     Image(systemName: "icloud.and.arrow.down").font(.title3).foregroundStyle(.blue)
@@ -424,9 +403,6 @@ struct RenameView: View {
             if ren.skipped > 0 || ren.tooMany {
                 Text("Saltati: \(ren.skipped) file di sistema, in uso, di programmi o progetti, o di tipo sconosciuto." + (ren.tooMany ? " Ci sono più di \(Renamer.maxFiles) file: scegli una cartella più piccola." : ""))
                     .font(.caption).foregroundStyle(.secondary)
-            }
-            if ren.files.isEmpty && ren.phase == .ready {
-                Text("Nessun file da rinominare qui. 👍").foregroundStyle(.secondary).padding(.top, 8)
             }
             foldersSection
         }

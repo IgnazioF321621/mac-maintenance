@@ -333,7 +333,7 @@ final class RenameModel: ObservableObject {
     func refreshNames() {
         var f = files
         Renamer.assignNames(&f, style: style)
-        withAnimation(.easeInOut(duration: 0.25)) { files = f }
+        files = f
     }
 
     func setInclude(_ id: Int, _ on: Bool) {

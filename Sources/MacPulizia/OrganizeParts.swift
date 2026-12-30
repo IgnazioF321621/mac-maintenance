@@ -449,46 +449,11 @@ struct StepBadge: View {
             Circle().fill(done ? Color.green : (active ? Color.accentColor : Color.secondary.opacity(0.35)))
                 .frame(width: 26, height: 26)
             if done {
-                Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white)
+                Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white).transition(.opacity)
             } else {
                 Text("\(n)").font(.callout.bold()).foregroundStyle(.white)
             }
         }
-    }
-}
-
-/// Un riquadro per ogni passo: numero, titolo e quello che serve per farlo.
-struct StepCard<Content: View>: View {
-    let n: Int
-    let title: String
-    let note: String?
-    let done: Bool
-    let active: Bool
-    let content: Content
-
-    init(n: Int, title: String, note: String? = nil, done: Bool = false, active: Bool = true,
-         @ViewBuilder content: () -> Content) {
-        self.n = n; self.title = title; self.note = note; self.done = done; self.active = active
-        self.content = content()
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            StepBadge(n: n, done: done, active: active)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(title).font(.headline).foregroundStyle(active || done ? .primary : .secondary)
-                    if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
-                }
-                .padding(.top, 3)
-                if active || done { content }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 12)
-            .stroke(active && !done ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08)))
     }
 }
 
@@ -505,9 +470,10 @@ struct ChatPhrase: View {
             Button {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
-                copied = true
+                Motion.run(Motion.quick) { copied = true }
             } label: {
                 Label(copied ? "Copiata" : "Copia", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    .contentTransition(.opacity)
             }
             .controlSize(.small)
         }

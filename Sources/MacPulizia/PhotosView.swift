@@ -4,33 +4,52 @@ import AppKit
 struct PhotosView: View {
     @ObservedObject var photos: PhotosModel
     @State private var enlarged: PhotoItem?
-    @State private var showGuide = false
 
     var body: some View {
         VStack(spacing: 0) {
             content
-            if !photos.selected.isEmpty { bottomBar }
+            if !photos.selected.isEmpty { bottomBar.transition(.bar) }
         }
+        .motion(value: photos.selected.isEmpty)
         .sheet(isPresented: $photos.showDelete) { PhotoDeleteSheet(photos: photos) { photos.showDelete = false } }
     }
 
     private var content: some View {
         LazyList {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                InfoBox(icon: "lock.shield",
-                        text: "L'analisi guarda soltanto, avviene tutta sul Mac e non scarica nulla da iCloud. Si elimina solo quello che scegli tu, dopo due conferme: una di Neatnik e una di macOS. A eliminare è l'app Foto, con lo strumento ufficiale di Apple.",
-                        tint: .green)
-                if photos.denied { deniedBox }
-                if photos.phase == .scanning { progressBox }
-                if photos.phase == .ready {
-                    summary
+            if photos.phase == .ready {
+                VStack(alignment: .leading, spacing: 14) {
+                    StepTitle(.photos, "\(Fmt.number(photos.photoCount)) foto e \(Fmt.number(photos.videoCount)) video", "Apri un gruppo e scegli che cosa eliminare.") {
+                        Button("Rifai l'analisi") { photos.start() }
+                    }
+                    if photos.denied { deniedBox }
                     categoryPicker
                 }
+                .padding(.bottom, 12)
+                results
+                VStack(alignment: .leading, spacing: 10) { notes; guide }.padding(.top, 18)
+            } else {
+                StepColumn {
+                    if photos.phase == .scanning {
+                        StepHero(.working(SidebarItem.photos.icon, photos.total > 0 ? Double(photos.done) / Double(photos.total) : nil), SidebarItem.photos.color,
+                                 "Guardo le tue foto", photos.total > 0 ? "\(Fmt.number(photos.done)) di \(Fmt.number(photos.total)). Intanto puoi usare il Mac." : "Apro la libreria di Foto…") {
+                            Button("Interrompi") { photos.cancel() }.controlSize(.large)
+                        }
+                    } else if photos.denied {
+                        StepHero(.trouble, .orange, "Manca il permesso per le foto", "Apri le Impostazioni, attiva Neatnik nell'elenco «Foto» e torna qui.") {
+                            BigButton("Apri Impostazioni") { NSWorkspace.shared.open(PhotoLibrary.settingsURL) }
+                            Button("Riprova") { photos.start() }.controlSize(.large)
+                        }
+                    } else {
+                        StepHero(.icon(SidebarItem.photos.icon), SidebarItem.photos.color, "Fai spazio tra le foto",
+                                 "Trovo scatti quasi uguali, foto sfocate, screenshot e video pesanti. Poi scegli tu.") {
+                            BigButton("Guarda le mie foto") { photos.start() }
+                            Text("Avviene tutto sul Mac e non scarica nulla da iCloud.").font(.caption).foregroundStyle(.secondary)
+                        }
+                        guide
+                    }
+                }
+                .motion(value: photos.phase == .scanning)
             }
-            .padding(.bottom, 12)
-            if photos.phase == .ready { results }
-            guide
         }
         .sheet(item: $enlarged) { PhotoSheet(item: $0) { enlarged = nil } }
     }
@@ -58,28 +77,6 @@ struct PhotosView: View {
         .background(.bar)
     }
 
-    // MARK: Intestazione
-
-    private var header: some View {
-        HStack(spacing: 16) {
-            Image(systemName: SidebarItem.photos.icon).font(.system(size: 34)).foregroundStyle(.white)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Foto").font(.title2.bold()).foregroundStyle(.white)
-                Text("Trova scatti quasi uguali, foto sfocate, screenshot, documenti fotografati e video pesanti.")
-                    .foregroundStyle(.white.opacity(0.95))
-            }
-            Spacer()
-            if photos.phase == .scanning {
-                Button("Interrompi") { photos.cancel() }.controlSize(.large)
-            } else {
-                Button(photos.phase == .ready ? "Rifai l'analisi" : "Analizza le foto") { photos.start() }
-                    .controlSize(.large)
-            }
-        }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(SidebarItem.photos.heroGradient))
-    }
-
     private var deniedBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Manca il permesso per vedere le foto", systemImage: "hand.raised.fill").font(.headline).foregroundStyle(.orange)
@@ -93,39 +90,23 @@ struct PhotosView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.08)))
     }
 
-    private var progressBox: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if photos.total > 0 {
-                Text("Guardo la foto \(photos.done) di \(photos.total)…").font(.callout.bold()).monospacedDigit()
-                ProgressView(value: Double(photos.done), total: Double(photos.total))
-            } else {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Apro la libreria di Foto…").font(.callout.bold()) }
-            }
-            Text("Puoi continuare a usare il Mac e le altre sezioni.").font(.caption).foregroundStyle(.secondary)
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
-    }
-
     // MARK: Riepilogo
 
-    private var summary: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(photos.photoCount) foto e \(photos.videoCount) video" + (photos.totalBytes > 0 ? " · \(Fmt.bytes(photos.totalBytes)) in tutto" : ""))
-                .font(.title3.bold())
-            if photos.cancelled {
-                note("Analisi interrotta: vedi solo le foto guardate finora.")
-            }
+    private var notes: some View {
+        Fold("Da sapere su questi numeri", icon: "info.circle") {
+            if photos.totalBytes > 0 { note("In tutto: \(Fmt.bytes(photos.totalBytes)).") }
+            if photos.cancelled { note("Analisi interrotta: vedi solo le foto guardate finora.") }
             if photos.notSeen > 0 {
-                note("\(photos.notSeen) foto sono solo su iCloud, senza nemmeno una miniatura sul Mac: non le ho guardate per non scaricarle.")
+                note("\(Fmt.number(photos.notSeen)) foto sono solo su iCloud, senza nemmeno una miniatura sul Mac: non le ho guardate per non scaricarle.")
             }
             if photos.notJudged > 0 {
-                note("\(photos.notJudged) foto non si possono giudicare per la nitidezza (miniatura troppo piccola o immagine uniforme).")
+                note("\(Fmt.number(photos.notJudged)) foto non si possono giudicare per la nitidezza (miniatura troppo piccola o immagine uniforme).")
             }
             if photos.unknownSize > 0 {
-                note("Di \(photos.unknownSize) elementi Foto non comunica il peso: i totali sono per difetto.")
+                note("Di \(Fmt.number(photos.unknownSize)) elementi Foto non comunica il peso: i totali sono per difetto.")
             }
             note("I pesi sono quelli degli originali. Con «Ottimizza spazio» attivo, toglierli libera soprattutto spazio su iCloud e poco sul Mac.")
+            note("Si elimina solo quello che scegli tu, dopo due conferme: una di Neatnik e una di macOS. A eliminare è l'app Foto.")
         }
     }
 
@@ -138,7 +119,7 @@ struct PhotosView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                 ForEach(PhotoCategory.allCases) { c in
                     PhotoCategoryCard(category: c, count: photos.count(c), bytes: photos.bytes(c), selected: photos.category == c) {
-                        photos.category = c
+                        Motion.run(Motion.quick) { photos.category = c }
                     }
                 }
             }
@@ -217,27 +198,19 @@ struct PhotosView: View {
     // MARK: Guida
 
     private var guide: some View {
-        DisclosureGroup(isExpanded: $showGuide) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("1. Apri Foto e, nella barra laterale sotto «Utility», clicca «Duplicati».")
-                Text("2. Controlla i gruppi e clicca «Unisci»: Foto tiene la versione migliore e unisce le informazioni.")
-                Text("3. Le copie restano circa 30 giorni in «Eliminati di recente»: se cambi idea le recuperi.")
-                Text("Attenzione: con Foto di iCloud, quello che elimini sul Mac sparisce anche da iPhone e iPad.").bold()
-                Button {
-                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Photos") {
-                        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-                    }
-                } label: {
-                    Label("Apri Foto", systemImage: "photo")
+        Fold("Foto doppie identiche: si uniscono dall'app Foto", icon: "square.on.square") {
+            Text("1. In Foto, nella barra laterale sotto «Utility», clicca «Duplicati».")
+            Text("2. Controlla i gruppi e clicca «Unisci»: Foto tiene la versione migliore.")
+            Text("3. Le copie restano circa 30 giorni in «Eliminati di recente».")
+            Text("Con Foto di iCloud, quello che elimini sul Mac sparisce anche da iPhone e iPad.").foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Photos") {
+                    NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
                 }
-            }
-            .font(.callout)
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Text("Foto doppie identiche: si uniscono dall'app Foto").font(.headline)
+            } label: { Label("Apri Foto", systemImage: "photo") }
         }
-        .padding(.top, 18)
+        .font(.callout)
     }
 }
 
@@ -253,7 +226,7 @@ struct PhotoCategoryCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 Label(category.rawValue, systemImage: category.icon).font(.callout.bold())
-                Text(category == .similar ? "\(count) gruppi" : "\(count)").font(.title3.bold()).monospacedDigit()
+                Text(category == .similar ? Fmt.count(count, "gruppo", "gruppi") : Fmt.number(count)).font(.title3.bold()).monospacedDigit()
                 Text(bytes > 0 ? Fmt.bytes(bytes) : " ").font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -263,6 +236,7 @@ struct PhotoCategoryCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -342,6 +316,7 @@ struct PhotoTile: View {
                     }
                     .buttonStyle(.plain)
                     .help(selected ? "Togli dalla scelta" : "Scegli per eliminarla")
+                    .accessibilityLabel("\(selected ? "Togli dalla scelta" : "Scegli"): \(item.name)")
                 }
             }
             Text(item.name).font(.caption).lineLimit(1).truncationMode(.middle)

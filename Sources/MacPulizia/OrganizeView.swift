@@ -59,7 +59,13 @@ struct OrganizeView: View {
     @ObservedObject var org: OrganizerModel
     @State private var keyText = ""
     @State private var showKeyHelp = false
-    @State private var showPanel = true
+    @State private var showPanel = false
+    /// Al passo «Claude» (facoltativo): falso quando lo salti o quando la proposta è arrivata.
+    @State private var asking: Bool
+    /// Le cartelle aperte nell'anteprima.
+    @State private var opened: Set<String> = []
+    @State private var showDirs = false
+    @State private var showSimilar = false
     @State private var picking: PickTarget?
     @State private var ruleDraft: RuleDraft?
     @State private var renamingID: Int?
@@ -75,14 +81,29 @@ struct OrganizeView: View {
 
     private var ready: Bool { org.phase != .idle && org.phase != .collecting }
 
+    init(org: OrganizerModel, asking: Bool = true, opened: Set<String> = []) {
+        _org = ObservedObject(wrappedValue: org)
+        _asking = State(initialValue: asking && !org.claudeUsed && org.summary == nil)
+        _opened = State(initialValue: opened)
+    }
+
+    private enum Step { case folder, claude, check }
+    private var step: Step { !ready ? .folder : (usesClaude && asking ? .claude : .check) }
+    private var names: [String] { usesClaude ? ["Cartella", "Claude", "Controlla"] : ["Cartella", "Controlla"] }
+    private var current: Int {
+        if org.summary != nil && org.files.isEmpty { return names.count }
+        switch step { case .folder: return 0; case .claude: return 1; case .check: return names.count - 1 }
+    }
+    private func back(_ i: Int) {
+        guard !busy else { return }
+        Motion.run { if i == 0 { org.reset() } else { asking = true } }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             LazyList {
                 VStack(alignment: .leading, spacing: 14) {
-                    hero
-                    if tab == .riordina {
-                        SectionNameBar(section: .organize, keepsNames: !org.alsoRename, busy: busy)
-                    }
+                    tabBar
                     if tab == .riordina, !org.zipsFound.isEmpty {
                         ZipBanner(zips: org.zipsFound, busy: busy || !org.progress.isEmpty,
                                   open: { org.openZips(into: model) }, skip: { org.zipsSkipped = true })
@@ -93,15 +114,18 @@ struct OrganizeView: View {
                     case .regole: rulesTab
                     }
                 }
+                .padding(.top, 4)
 
-                if tab == .riordina && ready {
+                if tab == .riordina && step == .check && org.phase == .ready && !org.files.isEmpty {
                     previewSection
                 }
             }
+            .onChange(of: org.claudeUsed) { _, used in if used { asking = false } }
+            .onChange(of: org.phase) { _, p in if p == .idle || p == .collecting { asking = true; opened = [] } }
             .safeAreaInset(edge: .bottom) {
-                if tab == .riordina && ready && !org.selection.isEmpty { selectionBar }
+                if tab == .riordina && step == .check && !org.selection.isEmpty { selectionBar }
             }
-            if tab == .riordina && ready && showPanel {
+            if tab == .riordina && step == .check && showPanel && !org.files.isEmpty {
                 Divider()
                 DestinationPanel(org: org, onNewRule: { newRule(for: nil) })
                     .frame(width: 240)
@@ -176,62 +200,88 @@ struct OrganizeView: View {
 
     @ViewBuilder
     private var riordinaSteps: some View {
-        StepCard(n: 1, title: ready ? "Cartella" : "Scegli la cartella", done: ready) {
-            if ready {
-                HStack(spacing: 10) {
-                    Text(org.unified ? "Download, Scrivania e Documenti → archivio Documenti" : Fmt.shortPath(org.root))
-                        .font(.callout).lineLimit(1).truncationMode(.head)
-                    Text("· \(org.files.count) file").font(.callout).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    DiskMenu(item: .organize).disabled(busy)
-                    Button("Cambia") { org.reset() }.disabled(busy)
-                }
-                if org.tooMany {
-                    Label("La cartella ha più di \(Organizer.maxFiles) file: ne ho presi solo i primi \(org.files.count). Gli altri restano dove sono. Per riordinarli tutti, scegli una sottocartella alla volta.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                }
-                if org.hasSubfolders {
-                    Toggle(isOn: $org.keepSubfolders) {
-                        Text("Tieni le sottocartelle (anni, mesi…) quando un file cambia cartella")
-                    }
-                    .font(.callout)
-                    .help("Esempio: «Pagamenti › Assegni › 2008 › 05_mag» spostato in «Banca › Assegni» diventa «Banca › Assegni › 2008 › 05_mag», invece di finire tutto insieme.")
-                    .disabled(busy)
-                }
-            } else {
-                sourceBar
-                optionsBar
-            }
-            if org.fetchingCloud {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(org.progress.isEmpty ? "Scarico da iCloud…" : org.progress).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if let note = org.cloudNote {
-                Label(note, systemImage: "icloud.and.arrow.down")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        StepTrail(names: names, current: current, back: back)
+        Group {
+            switch step {
+            case .folder: StepColumn { folderStep }
+            case .claude: StepColumn { claudeStep }
+            case .check: checkStep
             }
         }
-        if ready && usesClaude {
-            StepCard(n: 2, title: "Chiedi aiuto a Claude", note: "facoltativo", done: org.claudeUsed) {
-                chatStep
-            }
-        }
+        .transition(.step)
+        .motion(value: step)
         if let msg = org.message {
             InfoBox(icon: "info.circle", text: msg, tint: msg.hasPrefix("Non") || msg.contains("non ha") ? .orange : .green)
-        }
-        if let s = org.summary {
-            WorkSummaryCard(summary: s, onClose: { org.summary = nil })
-        } else if let r = org.lastResult {
-            InfoBox(icon: "checkmark.circle",
-                    text: "Spostati \(r.moved.count) file nelle cartelle per argomento." + (org.lastTrashed > 0 ? " \(org.lastTrashed) file simili messi nel Cestino." : "") + (r.failed.isEmpty ? "" : " \(r.failed.count) lasciati dove erano. Motivi: \(Dictionary(grouping: r.failed, by: { $0.reason }).map { "\($0.key) (\($0.value.count), es. \($0.value[0].item.url.lastPathComponent))" }.sorted().joined(separator: "; ")).") + " Per annullare: «Cronologia e ripristino».",
-                    tint: .green)
         }
         // Claude diretto dall'app (chiave API a pagamento): sospeso su richiesta di Ignazio.
         // Il codice resta: per riattivarlo basta mettere `showAPIKeyOption = true`.
         if ready && Self.showAPIKeyOption { claudeBox }
+    }
+
+    @ViewBuilder private var folderStep: some View {
+        let item = SidebarItem.organize
+        if busy {
+            StepHero(.working(item.icon, nil), item.color, "Guardo i file", "Preparo la proposta. Non si sposta ancora niente.") {
+                Text(org.progress).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        } else {
+            StepHero(.icon(item.icon), item.color, "Che cosa riordino?", "Metto ogni file nella cartella del suo argomento. Prima vedi dove andrebbe, poi decidi tu.") {
+                sourceBar
+                BigButton("Prepara la proposta") { org.collect(log: model.log) }
+                Text("Non si sposta ancora niente.").font(.caption).foregroundStyle(.secondary)
+            }
+            DropTip(item: .organize)
+            Fold("Opzioni", icon: "slider.horizontal.3") { optionsBar }
+        }
+    }
+
+    @ViewBuilder private var claudeStep: some View {
+        StepHero(.icon("bubble.left.and.text.bubble.right"), MoveShowView.claudeOrange,
+                 org.exportedURL != nil ? "Ora scrivi a Claude" : "Vuoi l'aiuto di Claude?",
+                 org.exportedURL != nil ? "Copia questa frase nella chat del progetto. Quando ha finito, torna qui." : "Propone cartelle più precise leggendo l'elenco dei file. Puoi anche farne a meno.")
+        VStack(alignment: .leading, spacing: 10) { chatStep }
+        if org.exportedURL == nil {
+            Button("Vai avanti senza Claude") { Motion.run { asking = false } }.controlSize(.large).disabled(busy)
+        }
+        cloudLines
+    }
+
+    @ViewBuilder private var cloudLines: some View {
+        if org.fetchingCloud {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(org.progress.isEmpty ? "Scarico da iCloud…" : org.progress).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if let note = org.cloudNote {
+            Label(note, systemImage: "icloud.and.arrow.down")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if org.tooMany {
+            Label("La cartella ha più di \(Fmt.number(Organizer.maxFiles)) file: ne ho presi solo i primi \(Fmt.number(org.files.count)). Gli altri restano dove sono. Per riordinarli tutti, scegli una sottocartella alla volta.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var checkStep: some View {
+        if org.phase == .applying || org.phase == .asking {
+            StepHero(.working(SidebarItem.organize.icon, nil), SidebarItem.organize.color, "Sto riordinando") {
+                Text(org.progress).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        } else {
+            if let s = org.summary {
+                StepHero(.done, .green, "Fatto") {
+                    if org.files.isEmpty { Button("Un'altra cartella") { back(0) }.controlSize(.large) }
+                }
+                WorkSummaryCard(summary: s, onClose: { Motion.run { org.summary = nil } })
+            } else if org.files.isEmpty {
+                StepHero(.done, .green, "Tutto al suo posto", "Non ci sono file sparsi da riordinare.") {
+                    Button("Un'altra cartella") { back(0) }.controlSize(.large)
+                }
+            }
+            cloudLines
+        }
     }
 
     @ViewBuilder
@@ -239,15 +289,12 @@ struct OrganizeView: View {
         if let other = org.wrongFolder {
             WrongFolderBanner(folder: other, open: { org.openWrongFolder(log: model.log) }, dismiss: { org.wrongFolder = nil })
         } else if org.claudeUsed {
+            Label("Proposta di Claude caricata.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             HStack {
-                Label("Proposta di Claude caricata: la vedi qui sotto.", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                Spacer()
-                Button("Chiedi di nuovo") { org.exportForChat() }.buttonStyle(.link).disabled(busy)
+                Button("Continua") { Motion.run { asking = false } }.buttonStyle(.borderedProminent)
+                Button("Chiedi di nuovo") { org.exportForChat() }.disabled(busy)
             }
-            .font(.callout)
         } else if org.exportedURL != nil {
-            Text("Ora scrivi a Claude nella chat del progetto:").font(.callout)
             ChatPhrase(text: org.chatPhrase)
             HStack {
                 Button {
@@ -260,8 +307,6 @@ struct OrganizeView: View {
                 Button("Lascia stare") { org.exportedURL = nil }.buttonStyle(.link)
             }
         } else {
-            Text("Claude guarda i nomi (e se vuoi l'inizio) dei file e propone cartelle più precise. Se salti questo passo vale la proposta automatica qui sotto.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 Button {
                     org.exportForChat()
@@ -307,8 +352,6 @@ struct OrganizeView: View {
                 .help("Scegli una cartella qualsiasi da riordinare, per esempio Documenti › \(NamingPrefs.shared.plan == nil ? "7. PERSONALE › Banche" : "Casa › Bollette")")
                 Spacer(minLength: 0)
             }
-            // Il menu «Dischi esterni» resta anche quando hai già scelto un'altra cartella.
-            if org.custom == nil { DropTip(item: .organize) } else { DiskMenu(item: .organize).disabled(busy) }
             if let c = org.custom {
                 HStack(spacing: 10) {
                     Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
@@ -345,26 +388,13 @@ struct OrganizeView: View {
                 }
                 .font(.callout)
             }
-            HStack(spacing: 12) {
-                Button {
-                    org.collect(log: model.log)
-                } label: {
-                    Label("Prepara la proposta", systemImage: "wand.and.stars")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy)
-                if busy {
-                    ProgressView().controlSize(.small)
-                    Text(org.progress).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
         }
     }
 
     private var optionsBar: some View {
-        HStack(spacing: 18) {
+        VStack(alignment: .leading, spacing: 10) {
             Toggle(isOn: $org.alsoRename) {
-                Label("Proponi anche il nome nuovo", systemImage: "character.cursor.ibeam")
+                Text("Proponi anche il nome nuovo")
             }
             .help("Riordino + Rinomina insieme: «\(NameStyle.of(.organize).pattern)», come nella sezione Rinomina")
             .disabled(busy)
@@ -380,13 +410,13 @@ struct OrganizeView: View {
                     Text("7 giorni").tag(7)
                     Text("14 giorni").tag(14)
                 } label: {
-                    Label("Lascia i file arrivati negli ultimi", systemImage: "clock.badge")
+                    Text("Lascia dove sono i file arrivati negli ultimi")
                 }
                 .fixedSize()
                 .disabled(busy)
                 .help("I file appena scaricati o salvati restano in Download e Scrivania (come «Recenti»)")
             }
-            Spacer(minLength: 0)
+            SectionNameBar(section: .organize, keepsNames: !org.alsoRename, busy: busy)
         }
         .font(.callout)
     }
@@ -483,46 +513,17 @@ struct OrganizeView: View {
 
     // MARK: Intestazione
 
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 16) {
-                ZStack {
-                    Circle().fill(.white.opacity(0.18)).frame(width: 50, height: 50)
-                    Image(systemName: tab.icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
-                        .symbolEffect(.pulse, isActive: busy || model.merger.busy)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tab.title).font(.title2.bold()).foregroundStyle(.white)
-                    Text(tab.subtitle).font(.callout).foregroundStyle(.white.opacity(0.88))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 6) {
-                ForEach(tabs) { t in
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.15)) { tabRaw = t.rawValue }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: t.icon)
-                            Text(t == .regole && !org.rules.isEmpty ? "\(t.short) (\(org.rules.count))" : t.short)
-                        }
-                        .font(.callout.bold())
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .foregroundStyle(t == tab ? Color(red: 0.62, green: 0.25, blue: 0.30) : .white)
-                        .background(Capsule().fill(.white.opacity(t == tab ? 0.95 : 0.15)))
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy || model.merger.busy)
-                }
+    /// I tre lavori di Organizza, uno alla volta.
+    private var tabBar: some View {
+        Picker("", selection: Binding(get: { tab.rawValue }, set: { v in Motion.run(Motion.quick) { tabRaw = v } })) {
+            ForEach(tabs) { t in
+                Text(t == .regole && !org.rules.isEmpty ? "\(t.short) (\(org.rules.count))" : t.short).tag(t.rawValue)
             }
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(SidebarItem.organize.heroGradient)
-        )
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
+        .frame(maxWidth: .infinity)
+        .disabled(busy || model.merger.busy)
+        .accessibilityLabel("Che lavoro vuoi fare")
     }
 
     private var confirmTitle: String {
@@ -598,36 +599,37 @@ struct OrganizeView: View {
         let tree = org.tree
         let canApply = !busy && !(org.included.isEmpty && (!org.unified || org.toTrash.isEmpty))
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                StepBadge(n: 3, done: org.lastResult != nil)
-                Text("Controlla e sposta: \(org.files.count - org.toTrash.count) file in \(tree.count) cartelle").font(.title3.bold())
-                Spacer()
-                Button {
-                    withAnimation { showPanel.toggle() }
-                } label: {
-                    Label(showPanel ? "Nascondi cartelle" : "Cartelle di arrivo", systemImage: "sidebar.right")
-                }
-                .help("Il pannello delle cartelle di arrivo, su cui trascinare i file")
+            StepTitle(.organize, "\(Fmt.number(org.included.count)) file in \(Fmt.count(tree.count, "cartella", "cartelle"))",
+                      "Apri una cartella per vedere che cosa ci va. Togli la spunta ai file da lasciare dove sono."
+                      + (org.unified && !org.toTrash.isEmpty ? " \(Fmt.count(org.toTrash.count, "file simile andrà", "file simili andranno")) nel Cestino." : "")) {
                 Button {
                     org.startPreview()
                 } label: {
-                    Label("Anteprima animata", systemImage: "play.circle.fill")
+                    Label("Anteprima", systemImage: "play.circle.fill")
                 }
                 .disabled(!canApply)
                 .help("Mostra con un'animazione dove andrà ogni file. Non sposta niente.")
                 Button {
                     org.showApplyConfirm = true
                 } label: {
-                    Label("Sposta \(org.included.count) file" + (org.unified && !org.toTrash.isEmpty ? " · \(org.toTrash.count) nel Cestino" : ""),
-                          systemImage: "folder.badge.plus")
+                    Label("Sposta…", systemImage: "folder.badge.plus").font(.headline).padding(.horizontal, 6)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).controlSize(.large)
                 .disabled(!canApply)
             }
+            Fold("Opzioni e dettagli", icon: "slider.horizontal.3") {
             Text(proposalSource
                  + (org.rules.contains { $0.attiva } && org.rulesActive ? " e delle tue regole" : "")
-                 + ". Per cambiare cartella trascina il file, oppure clicca il nome per selezionarne più di uno. Togli la spunta ai file da lasciare dove sono.")
+                 + ". Per cambiare cartella usa la freccia accanto al file, trascinalo, oppure clicca più nomi e scegli «Sposta in…».")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if org.hasSubfolders {
+                Toggle("Tieni le sottocartelle (anni, mesi…) quando un file cambia cartella", isOn: $org.keepSubfolders)
+                    .font(.callout)
+                    .help("Esempio: «Pagamenti › Assegni › 2008 › 05_mag» spostato in «Banca › Assegni» diventa «Banca › Assegni › 2008 › 05_mag», invece di finire tutto insieme.")
+                    .disabled(busy)
+            }
+            Toggle("Mostra a destra le cartelle di arrivo, per trascinarci i file", isOn: Binding(get: { showPanel }, set: { v in Motion.run { showPanel = v } }))
+                .font(.callout)
             if org.alreadyPlaced > 0 {
                 Text("\(org.alreadyPlaced) file sono già al loro posto, con il loro nome: non verranno toccati.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -645,9 +647,6 @@ struct OrganizeView: View {
                 Text("Documenti è sincronizzata con iCloud Drive: i file spostati lì verranno caricati su iCloud e useranno spazio iCloud.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if org.files.isEmpty {
-                Text("Nessun file sparso da riordinare. 👍").foregroundStyle(.secondary).padding(.top, 8)
-            }
             if org.unified {
                 HStack(spacing: 6) {
                     Text("Cartelle per argomento rimaste vuote in Download o Scrivania?").font(.caption).foregroundStyle(.secondary)
@@ -655,8 +654,9 @@ struct OrganizeView: View {
                         .controlSize(.small).disabled(busy)
                 }
             }
+            }
         }
-        .padding(.top, 16)
+        .padding(.top, 4)
 
         if !org.files.isEmpty {
             KindFilterBar(chosen: $kinds, urls: org.files.map(\.url), visible: visibleURLs(tree))
@@ -664,24 +664,25 @@ struct OrganizeView: View {
         }
 
         if org.unified && !org.dirs.isEmpty && kinds.isEmpty {
-            dirsSection
+            FoldHeader(title: "Cartelle che hai già", icon: "folder", tint: .accentColor, detail: Fmt.number(org.dirs.count), isOpen: showDirs) { showDirs.toggle() }
+            if showDirs { dirsSection }
+            Divider()
         }
         if org.unified && !org.similar.isEmpty {
-            similarSection
+            FoldHeader(title: "File simili: quale tenere", icon: "doc.on.doc", tint: .accentColor, detail: org.toTrash.isEmpty ? Fmt.count(org.similar.count, "gruppo", "gruppi") : "\(Fmt.number(org.toTrash.count)) andranno nel Cestino", isOpen: showSimilar) { showSimilar.toggle() }
+            if showSimilar { similarSection }
+            Divider()
         }
 
         let numbered = org.numberedNames
         ForEach(tree) { node in
             let count = macroCount(node)
             if kinds.isEmpty || node.minis.contains(where: { !visible($0).isEmpty }) {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
-                    Text(node.macro).font(.headline)
-                    Text("\(count) file").font(.caption).foregroundStyle(.secondary)
+                FoldHeader(title: node.macro, icon: "folder.fill", tint: .accentColor, detail: "\(Fmt.number(count)) file", isOpen: isOpen(node.macro)) {
+                    if opened.contains(node.macro) { opened.remove(node.macro) } else { opened.insert(node.macro) }
                 }
-                .padding(.top, 14)
             }
-            ForEach(node.minis) { sub in
+            ForEach(isOpen(node.macro) ? node.minis : []) { sub in
                 let shown = visible(sub)
                 if kinds.isEmpty || !shown.isEmpty {
                     miniHeader(macro: node.macro, sub: sub)
@@ -697,6 +698,9 @@ struct OrganizeView: View {
             }
         }
     }
+
+    /// Aperte a mano, o tutte mentre si filtra per tipo.
+    private func isOpen(_ macro: String) -> Bool { !kinds.isEmpty || opened.contains(macro) }
 
     /// I file di una sottocartella che passano il filtro per tipo.
     private func visible(_ sub: OrganizerModel.MiniNode) -> [Int] {
@@ -850,11 +854,10 @@ struct OrganizeView: View {
     @ViewBuilder
     private var dirsSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Cartelle che hai già in Download e Scrivania (\(org.dirs.count))").font(.title3.bold())
             Text("«Smista» manda ogni file nel suo argomento (adatto a cartelle come «Banca & Finanza»). «Intera» sposta la cartella così com'è, con le sue sottocartelle (adatto a progetti, corsi, esportazioni). Le cartelle rimaste vuote vanno nel Cestino.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 16)
+        .padding(.leading, 34)
         ForEach(org.dirs.indices, id: \.self) { di in
             let d = org.dirs[di]
             HStack(spacing: 8) {
@@ -888,11 +891,10 @@ struct OrganizeView: View {
     @ViewBuilder
     private var similarSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("File simili: scegli quale tenere (\(org.similar.count) gruppi)").font(.title3.bold())
             Text("Copie o versioni dello stesso documento. Quello scelto va nel suo argomento, gli altri vanno nel Cestino (si possono ripristinare). Se non sei sicuro, scegli «Tienili tutti».")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 16)
+        .padding(.leading, 34)
         ForEach(org.similar) { g in
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {

@@ -142,7 +142,8 @@ final class MoveShow: ObservableObject {
             sources[src].remaining = max(0, sources[src].remaining - n)
         }
         // Al massimo 3 icone in volo per scatto (circa 30 al secondo), sparse nel gruppo.
-        let room = allowFlights ? max(0, (fast ? 8 : 30) - flights.count) : 0
+        // Con «Riduci movimento» niente voli: salgono solo i numeri.
+        let room = allowFlights && !Motion.reduced ? max(0, (fast ? 8 : 30) - flights.count) : 0
         let flyCount = min(batch.count, fast ? 1 : 3, room)
         var flying = Set<Int>()
         if flyCount > 0 {
@@ -180,9 +181,9 @@ final class MoveShow: ObservableObject {
 
     private func land(dest: Int, mini: String, count: Int) {
         guard dests.indices.contains(dest) else { return }
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) {
+        Motion.run(Motion.settle) {
             dests[dest].count = min(dests[dest].total, dests[dest].count + count)
-            dests[dest].bump += 1
+            if !Motion.reduced { dests[dest].bump += 1 }
             if !mini.isEmpty { dests[dest].lastMini = mini }
         }
     }
@@ -225,7 +226,7 @@ final class MoveShow: ObservableObject {
     func finish(summary: String?) {
         flush(flights: false)
         self.summary = summary
-        withAnimation(.easeOut(duration: 0.4)) { finished = true }
+        Motion.run { finished = true }
         current = ""
     }
 }
@@ -281,7 +282,7 @@ struct MoveShowView: View {
                 Image(systemName: show.finished ? "checkmark.seal.fill" : (show.mode == .preview ? "eye.fill" : "sparkles"))
                     .font(.title)
                     .foregroundStyle(.white)
-                    .symbolEffect(.pulse, isActive: !show.finished)
+                    .symbolEffect(.pulse, isActive: !show.finished && !Motion.reduced)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.title2.bold()).foregroundStyle(.white)
                     Text(show.mode == .preview
@@ -294,7 +295,7 @@ struct MoveShowView: View {
                     .font(.system(.title, design: .rounded).bold()).monospacedDigit()
                     .foregroundStyle(.white)
                     .contentTransition(.numericText())
-                    .animation(.snappy, value: show.done)
+                    .motion(Motion.quick, value: show.done)
             }
             ProgressView(value: Double(show.done), total: Double(max(show.total, 1)))
                 .tint(.white)
@@ -429,7 +430,6 @@ private struct HubCard: View {
                 Image(systemName: remaining > 0 ? "tray.full.fill" : "checkmark.circle.fill")
                     .font(.system(size: 40))
                     .foregroundStyle(remaining > 0 ? MoveShowView.claudeOrange : Color.green)
-                    .symbolEffect(.bounce, value: remaining)
             }
             Text(remaining > 0 ? "\(remaining) da sistemare" : "Tutto in ordine ✓")
                 .font(.headline)

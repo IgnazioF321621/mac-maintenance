@@ -1,27 +1,35 @@
 import SwiftUI
 import AppKit
 
-/// Mostrato quando non c'è ancora un'analisi.
+/// Mostrato quando non c'è ancora un'analisi: il primo passo delle sezioni che la usano.
 struct NeedsScanView: View {
     @EnvironmentObject var model: AppModel
+    let item: SidebarItem
+    let title: String
+    let text: String
+    /// Un avviso da mostrare sotto (per esempio dopo un trascinamento).
+    var message: String? = nil
+
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "magnifyingglass.circle").font(.system(size: 56)).foregroundStyle(.secondary)
-            Text(model.isScanning ? "Analisi in corso…" : "Nessuna analisi ancora").font(.title2.bold())
-            Text("Premi «Avvia analisi» in alto a destra. L'analisi legge soltanto: non tocca nessun file.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            if !model.isScanning {
-                Button("Avvia analisi") { model.startScan() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+        LazyList {
+            StepColumn {
+                if model.isScanning {
+                    StepHero(.working(item.icon, nil), item.color, "Sto guardando il Mac", "Legge soltanto, non tocca nessun file. Può durare qualche minuto.") {
+                        Text(model.phase).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        Button("Interrompi") { model.cancelScan() }.controlSize(.large)
+                    }
+                } else {
+                    StepHero(.icon(item.icon), item.color, title, text) {
+                        BigButton("Avvia l'analisi") { model.startScan() }
+                        Text(model.wasCancelled ? "L'ultima analisi è stata interrotta." : "Legge soltanto: non tocca nessun file.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    DropTip(item: item)
+                }
+                if let message { InfoBox(icon: "info.circle", text: message, tint: .orange) }
             }
-            if model.wasCancelled {
-                Text("L'ultima analisi è stata interrotta.").font(.caption).foregroundStyle(.secondary)
-            }
+            .motion(value: model.isScanning)
         }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

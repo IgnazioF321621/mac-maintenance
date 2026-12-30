@@ -107,25 +107,25 @@ struct StartupView: View {
 
     var body: some View {
         LazyList {
-            VStack(alignment: .leading, spacing: 12) {
-                header
-                InfoBox(icon: "info.circle",
-                        text: "Questi programmi partono da soli e restano in funzione in sottofondo. Quelli in arancione pesano di più. «Disattiva» li ferma e mette il loro file di avvio nel Cestino: si rimettono da «Cronologia e ripristino». Quelli di sistema o di tutti gli utenti si gestiscono da Impostazioni di Sistema (serve la password). Le app che si aprono all'accesso (Elementi di login) si tolgono da lì con il tasto «–».")
-                HStack {
-                    Button {
-                        NSWorkspace.shared.open(Startup.loginItemsSettings)
-                    } label: { Label("Apri Elementi di login", systemImage: "gearshape") }
-                    Button { reload() } label: { Label("Aggiorna", systemImage: "arrow.clockwise") }
-                }
-                if let message { InfoBox(icon: "checkmark.circle", text: message, tint: message.contains("Non") ? .orange : .green) }
-            }
-            .padding(.bottom, 10)
             if loaded && items.isEmpty {
-                Text("Nessun programma di altre aziende parte da solo. 👍").foregroundStyle(.secondary).padding(.top, 8)
-            }
-            ForEach(items) { item in
-                row(item)
-                RowDivider()
+                StepColumn {
+                    StepHero(.done, .green, "Niente parte da solo", "Nessun programma di altre aziende si avvia con il Mac.") {
+                        Button("Controlla di nuovo") { reload() }.controlSize(.large)
+                    }
+                    loginLink
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    header
+                    if let message { InfoBox(icon: "checkmark.circle", text: message, tint: message.contains("Non") ? .orange : .green) }
+                    HowItWorks(text: "Questi programmi partono da soli e restano in funzione in sottofondo. «Disattiva» li ferma e mette il loro file di avvio nel Cestino: si rimettono da «Cronologia e ripristino». Quelli di sistema o di tutti gli utenti si gestiscono da Impostazioni di Sistema, con la password.")
+                    loginLink
+                }
+                .padding(.bottom, 10)
+                ForEach(items) { item in
+                    row(item)
+                    RowDivider()
+                }
             }
         }
         .onAppear { if !loaded { reload() } }
@@ -139,17 +139,15 @@ struct StartupView: View {
 
     private var header: some View {
         let heavy = items.filter { $0.impact.level == 2 }.count
-        return HStack(spacing: 16) {
-            Image(systemName: "power.circle.fill").font(.system(size: 34)).foregroundStyle(.white)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("App all'avvio").font(.title2.bold()).foregroundStyle(.white)
-                Text(loaded ? "\(items.count) programmi partono da soli" + (heavy > 0 ? ", \(heavy) sempre attivi o residui" : "") : "Cerco…")
-                    .foregroundStyle(.white.opacity(0.9))
-            }
-            Spacer()
+        return StepTitle(.startup, loaded ? Fmt.count(items.count, "programma parte da solo", "programmi partono da soli") : "Guardo che cosa parte da solo…",
+                         heavy > 0 ? "Comincia da quelli in arancione: sono sempre accesi o non servono più." : "Disattiva quelli che non ti servono.") {
+            Button { reload() } label: { Label("Aggiorna", systemImage: "arrow.clockwise") }
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(SidebarItem.startup.heroGradient))
+    }
+
+    private var loginLink: some View {
+        Button("Le app che si aprono all'accesso sono in Impostazioni di Sistema") { NSWorkspace.shared.open(Startup.loginItemsSettings) }
+            .buttonStyle(.link).font(.callout)
     }
 
     private func row(_ item: StartupItem) -> some View {
@@ -202,7 +200,7 @@ struct StartupView: View {
             model.log.append(entry)
             CleanupLog.save(model.log)
             message = "\(item.owner) non partirà più da solo. Per rimetterlo: «Cronologia e ripristino»."
-            withAnimation { items.removeAll { $0.id == item.id } }
+            Motion.run { items.removeAll { $0.id == item.id } }
         case .failure(let e):
             message = "Non riuscito: \(e.text)"
         }

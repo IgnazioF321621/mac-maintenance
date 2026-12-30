@@ -13,9 +13,9 @@ struct ReviewSheet: View {
                 resultView(result)
             } else if model.isCleaning {
                 VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Sposto nel Cestino…").font(.headline)
-                    Text(model.cleaningProgress).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    StepHero(.working("trash", nil), .accentColor, "Sposto nel Cestino") {
+                        Text(model.cleaningProgress).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -35,7 +35,7 @@ struct ReviewSheet: View {
         let violations = model.duplicateViolations
         return VStack(alignment: .leading, spacing: 12) {
             Text("Controlla prima di procedere").font(.title2.bold())
-            Text("\(items.count) elementi · \(Fmt.bytes(model.selectedSize)). Verranno spostati nel Cestino, non eliminati: potrai rimetterli al loro posto dalla sezione «Cronologia e ripristino» finché non svuoti il Cestino.")
+            Text("\(Fmt.count(items.count, "elemento va", "elementi vanno")) nel Cestino (\(Fmt.bytes(model.selectedSize))). Finché non lo svuoti puoi rimettere tutto com'era.")
                 .fixedSize(horizontal: false, vertical: true)
 
             backupBox
@@ -98,7 +98,7 @@ struct ReviewSheet: View {
                 Button {
                     model.startCleanup()
                 } label: {
-                    Label("Sposta nel Cestino (\(items.count))", systemImage: "trash")
+                    Label("Sposta nel Cestino", systemImage: "trash")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!understood || items.isEmpty || !violations.isEmpty)
@@ -129,10 +129,8 @@ struct ReviewSheet: View {
 
     private func resultView(_ result: CleanupResult) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Fatto", systemImage: "checkmark.circle.fill").font(.title2.bold()).foregroundStyle(Color.green)
-            Text("\(result.moved.count) elementi spostati nel Cestino (\(Fmt.bytes(result.movedSize))).")
-            InfoBox(icon: "info.circle",
-                    text: "Lo spazio si libera davvero quando svuoti il Cestino. Ti consiglio di aspettare qualche giorno di uso normale: se tutto funziona, svuotalo dal Finder. Fino ad allora puoi ripristinare tutto da «Cronologia e ripristino».")
+            StepHero(result.moved.isEmpty ? .trouble : .done, .green, result.moved.isEmpty ? "Nessun file spostato" : "\(Fmt.bytes(result.movedSize)) nel Cestino",
+                     result.moved.isEmpty ? "" : "Lo spazio si libera quando svuoti il Cestino. Aspetta qualche giorno: finché non lo svuoti puoi rimettere tutto com'era.")
             if !result.failed.isEmpty {
                 Text("\(result.failed.count) elementi non spostati, per sicurezza:").font(.headline)
                 LazyList {

@@ -284,15 +284,16 @@ struct FolderScanBar: View {
 /// Mentre si cercano doppioni e file grandi nelle cartelle trascinate.
 struct FolderScanProgress: View {
     @EnvironmentObject var model: AppModel
+    var item: SidebarItem = .duplicates
     var body: some View {
-        VStack(spacing: 14) {
-            ProgressView()
-            Text("Cerco nelle cartelle che hai trascinato…").font(.title3.bold())
-            Text(model.folderProgress).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            Button("Interrompi") { model.cancelScan() }
+        LazyList {
+            StepColumn {
+                StepHero(.working(item.icon, nil), item.color, "Cerco nelle tue cartelle", "Legge soltanto, non tocca nessun file.") {
+                    Text(model.folderProgress).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Button("Interrompi") { model.cancelScan() }.controlSize(.large)
+                }
+            }
         }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

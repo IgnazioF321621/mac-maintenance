@@ -160,6 +160,13 @@ struct FolderIconsView: View {
     @State private var records: [FolderIcons.Record] = FolderIcons.loadRecords()
     @State private var message: String?
     @State private var tick = 0
+    /// Secondo passo: colore e simbolo.
+    @State private var styling: Bool
+
+    init(styling: Bool = false, folders: [URL] = []) {
+        _styling = State(initialValue: styling)
+        _folders = State(initialValue: folders)
+    }
 
     private var suggestions: [URL] {
         let docs = OrgFolder.documents.url
@@ -172,17 +179,33 @@ struct FolderIconsView: View {
     var body: some View {
         LazyList {
             VStack(alignment: .leading, spacing: 14) {
-                header
-                HStack(alignment: .top, spacing: 20) {
-                    previewPane
-                    editor
-                }
+                StepTrail(names: ["Cartelle", "Aspetto"], current: styling ? 1 : 0) { _ in Motion.run { styling = false } }
                 if let message {
                     InfoBox(icon: "info.circle", text: message, tint: message.contains("Non") || message.contains("non ") ? .orange : .green)
                 }
-                foldersPane
-                if !records.isEmpty { recordsPane }
+                if styling {
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack(alignment: .top, spacing: 20) {
+                            previewPane
+                            editor
+                        }
+                        HStack {
+                            Spacer()
+                            BigButton("Applica a \(Fmt.count(folders.count, "cartella", "cartelle"))") { applyAll() }.disabled(folders.isEmpty)
+                            Button("Rimetti l'icona normale") { reset(folders); folders = []; Motion.run { styling = false } }.buttonStyle(.link)
+                            Spacer()
+                        }
+                    }
+                    .transition(.step)
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        foldersPane
+                        if !records.isEmpty { recordsPane }
+                    }
+                    .transition(.step)
+                }
             }
+            .padding(.top, 8)
         }
         .onAppear(perform: takeDrop)
         .onChange(of: model.pendingDrop) { _, _ in takeDrop() }
@@ -204,23 +227,10 @@ struct FolderIconsView: View {
         }).first {
             update { design.overlay = .image; design.image = img }
             usedImage = true
+            if !folders.isEmpty { styling = true }
         }
         if !files.isEmpty && !usedImage { refused.append("i file non sono cartelle né immagini") }
         message = refused.isEmpty ? nil : "Non posso usare: " + refused.joined(separator: "; ")
-    }
-
-    private var header: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "folder.fill.badge.gearshape").font(.system(size: 32)).foregroundStyle(.white)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Icone delle cartelle").font(.title2.bold()).foregroundStyle(.white)
-                Text("Dai a ogni cartella un colore e un simbolo, un'emoji o una tua immagine. Si torna all'icona normale quando vuoi.")
-                    .foregroundStyle(.white.opacity(0.9))
-            }
-            Spacer()
-        }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(SidebarItem.folderIcons.heroGradient))
     }
 
     private var previewPane: some View {
@@ -230,7 +240,7 @@ struct FolderIconsView: View {
                 .frame(width: 200, height: 200)
                 .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
                 .id(tick)
-                .transition(.scale.combined(with: .opacity))
+                .transition(Motion.reduced ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
             Text(folders.isEmpty ? "Anteprima" : (folders.count == 1 ? folders[0].lastPathComponent : "\(folders.count) cartelle"))
                 .font(.headline).lineLimit(1)
         }
@@ -242,9 +252,13 @@ struct FolderIconsView: View {
             Text("Colore").font(.headline)
             HStack(spacing: 8) {
                 ForEach(Array(FolderIcons.palette.enumerated()), id: \.offset) { _, c in
-                    Circle().fill(Color(nsColor: c)).frame(width: 24, height: 24)
-                        .overlay(Circle().stroke(Color.primary.opacity(c == design.color ? 0.8 : 0), lineWidth: 2))
-                        .onTapGesture { update { design.color = c } }
+                    Button { update { design.color = c } } label: {
+                        Circle().fill(Color(nsColor: c)).frame(width: 24, height: 24)
+                            .overlay(Circle().stroke(Color.primary.opacity(c == design.color ? 0.8 : 0), lineWidth: 2))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(c.accessibilityName)
+                    .accessibilityAddTraits(c == design.color ? .isSelected : [])
                 }
                 ColorPicker("", selection: Binding(get: { Color(nsColor: design.color) },
                                                    set: { c in update { design.color = NSColor(c) } }))
@@ -291,20 +305,14 @@ struct FolderIconsView: View {
 
     private var foldersPane: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Cartelle").font(.title3.bold())
-                Spacer()
-                Button("Scegli cartelle…") { pickFolders() }
-                Button("Ripristina icona normale") { reset(folders) }.disabled(folders.isEmpty)
-                Button {
-                    applyAll()
-                } label: { Label(folders.isEmpty ? "Applica" : "Applica a \(folders.count) cartell\(folders.count == 1 ? "a" : "e")", systemImage: "paintbrush.fill") }
+            StepTitle(.folderIcons, "Quali cartelle vuoi colorare?", folders.isEmpty ? "Clicca quelle che vuoi, o trascinale qui." : "\(Fmt.count(folders.count, "scelta", "scelte")).") {
+                Button("Scegli altre…") { pickFolders() }
+                Button("Avanti") { Motion.run { styling = true; message = nil } }
                     .buttonStyle(.borderedProminent)
                     .disabled(folders.isEmpty)
             }
             DropTip(item: .folderIcons)
             if !suggestions.isEmpty {
-                Text("Le tue cartelle in Documenti (clicca per sceglierle):").font(.caption).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                     ForEach(suggestions, id: \.self) { u in
                         let on = folders.contains(u)
@@ -316,7 +324,11 @@ struct FolderIconsView: View {
                         }
                         .padding(6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.06)))
+                        .contentShape(Rectangle())
                         .onTapGesture { if on { folders.removeAll { $0 == u } } else { folders.append(u) } }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { if on { folders.removeAll { $0 == u } } else { folders.append(u) } }
                         .id("\(u.path)-\(tick)")
                     }
                 }
@@ -334,8 +346,7 @@ struct FolderIconsView: View {
     }
 
     private var recordsPane: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Cartelle con icona personalizzata (\(records.count))").font(.title3.bold())
+        Fold("Cartelle già colorate", icon: "paintpalette", tint: SidebarItem.folderIcons.color, detail: Fmt.number(records.count)) {
             ForEach(records, id: \.self) { r in
                 let u = URL(fileURLWithPath: r.path)
                 HStack(spacing: 10) {
@@ -346,7 +357,7 @@ struct FolderIconsView: View {
                         Text(Fmt.shortPath(u.deletingLastPathComponent())).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Ripristina") { reset([u]) }.controlSize(.small)
+                    Button("Rimetti normale") { reset([u]) }.controlSize(.small)
                     RevealButton(url: u)
                 }
             }
@@ -358,7 +369,7 @@ struct FolderIconsView: View {
 
     private func update(_ change: () -> Void) {
         change()
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { tick += 1 }
+        Motion.run(Motion.settle) { tick += 1 }
     }
 
     private func pickFolders() {
@@ -393,10 +404,12 @@ struct FolderIconsView: View {
             records.insert(FolderIcons.Record(path: u.path, date: Date()), at: 0)
         }
         FolderIcons.saveRecords(records)
+        styling = false
         let cloud = folders.contains(where: FolderIcons.inICloud)
         message = "Icona applicata a \(ok) cartell\(ok == 1 ? "a" : "e")." + (errors.isEmpty ? "" : " Non riuscito: " + errors.joined(separator: "; ")) +
             (cloud ? " Nota: per le cartelle in iCloud l'icona resta su questo Mac, ma sugli altri dispositivi potresti vedere la cartella normale." : "")
-        withAnimation { tick += 1 }
+        folders = []
+        Motion.run(Motion.settle) { tick += 1 }
     }
 
     private func reset(_ urls: [URL]) {
@@ -407,6 +420,6 @@ struct FolderIconsView: View {
         }
         FolderIcons.saveRecords(records)
         message = "Icona normale rimessa a \(ok) cartell\(ok == 1 ? "a" : "e")."
-        withAnimation { tick += 1 }
+        Motion.run(Motion.settle) { tick += 1 }
     }
 }
