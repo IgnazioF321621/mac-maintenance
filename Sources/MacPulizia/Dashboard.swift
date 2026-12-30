@@ -264,7 +264,7 @@ struct DashState {
             }
             if let t = r.trashSize, t >= 1_000_000_000 {
                 out.append(DashTip(kind: .trash, title: "Controlla e svuota il Cestino",
-                                   why: "Quello che togli libera spazio solo quando svuoti il Cestino. Dopo non si torna indietro.",
+                                   why: "Libera lo spazio di ciò che hai tolto. Dopo non si torna indietro.",
                                    button: "Apri il Cestino", bytes: t, score: spaceScore(t, weight: 0.7), spine: "Cestino"))
             }
             let age = days(r.date, i.now)
