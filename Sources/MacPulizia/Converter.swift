@@ -632,7 +632,7 @@ final class ConvertModel: ObservableObject {
                 self.busy = false
                 self.syncNames()
                 self.progress = ""
-                var text = "Convertiti \(entries.count) file, risparmiati \(Fmt.bytes(saved)). Gli originali sono nel Cestino: per annullare, «Cronologia e ripristino»."
+                var text = "Convertiti \(Fmt.number(entries.count)) file, risparmiati \(Fmt.bytes(saved)). Gli originali sono nel Cestino: per annullare, «Cronologia e ripristino»."
                 if !bad.isEmpty { text += " \(bad.count) non convertiti (es. \(bad[0].0): \(bad[0].1))." }
                 self.message = text
             }
@@ -667,7 +667,7 @@ struct ConvertView: View {
         }
         .motion(value: conv.chosen.isEmpty)
         .asksNames(.convert, busy: conv.busy)
-        .alert("Convertire \(conv.chosen.count) file?", isPresented: $conv.confirm) {
+        .alert("Convertire \(Fmt.number(conv.chosen.count)) file?", isPresented: $conv.confirm) {
             Button("Annulla", role: .cancel) {}
             Button("Converti") { conv.apply(into: model) }
         } message: {
@@ -709,7 +709,8 @@ struct ConvertView: View {
     private var place: some View {
         HStack(spacing: 10) {
             Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
-            Text(conv.picked.map { $0.count == 1 ? $0[0].lastPathComponent : "\($0.count) file trascinati" } ?? Fmt.shortPath(conv.root))
+            Text(conv.picked.map { $0.count == 1 ? $0[0].lastPathComponent : "\(Fmt.number($0.count)) file trascinati" } ?? (conv.root.path.hasPrefix("/Volumes/") ? Fmt.shortPath(conv.root) : FileManager.default.displayName(atPath: conv.root.path)))
+                .help(Fmt.shortPath(conv.root))
                 .font(.callout.bold()).lineLimit(1).truncationMode(.head)
             if conv.picked != nil {
                 Button("Togli") { conv.picked = nil; conv.items = []; conv.searched = false }.buttonStyle(.link).help("Torna alla cartella intera")
@@ -792,7 +793,7 @@ struct ConvertView: View {
                 .labelsHidden().toggleStyle(.checkbox)
                 .disabled(ready.isEmpty || conv.busy)
             Text(ext.isEmpty ? "Senza estensione" : ".\(ext)").font(.headline)
-            Text("\(list.count) file · \(ready.count) convertibili").font(.caption).foregroundStyle(.secondary)
+            Text("\(Fmt.number(list.count)) file · \(ready.count) convertibili").font(.caption).foregroundStyle(.secondary)
             Spacer()
         }
         .padding(.top, 14)

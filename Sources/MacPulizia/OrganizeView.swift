@@ -181,7 +181,7 @@ struct OrganizeView: View {
     private var confirmText: String {
         let names = org.renameCount > 0 ? " \(org.renameCount) file prenderanno il nome nuovo." : ""
         if org.unified {
-            return "I file andranno in Documenti, nelle cartelle per argomento\(org.toTrash.isEmpty ? "" : ", e \(org.toTrash.count) file simili andranno nel Cestino").\(names) Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino»."
+            return "I file andranno in Documenti, nelle cartelle per argomento\(org.toTrash.isEmpty ? "" : ", e \(Fmt.number(org.toTrash.count)) file simili andranno nel Cestino").\(names) Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino»."
         }
         return "Le sottocartelle verranno create dentro «\(org.destName)».\(names) Potrai rimettere tutto com'era dalla sezione «Cronologia e ripristino»."
     }
@@ -190,7 +190,7 @@ struct OrganizeView: View {
         switch p {
         case .files(let ids):
             if ids.count == 1, let f = org.file(id: ids[0]) { return "Dove va «\(f.name)»?" }
-            return "Dove vanno questi \(ids.count) file?"
+            return "Dove vanno questi \(Fmt.number(ids.count)) file?"
         case .dir(let id):
             return "Dove va la cartella «\(org.dirs.first { $0.id == id }?.name ?? "")»?"
         }
@@ -239,7 +239,7 @@ struct OrganizeView: View {
         StepHero(.icon("bubble.left.and.text.bubble.right"), MoveShowView.claudeOrange,
                  org.exportedURL != nil ? "Ora scrivi a Claude" : "Vuoi l'aiuto di Claude?",
                  org.exportedURL != nil ? "Copia questa frase nella chat del progetto. Quando ha finito, torna qui." : "Propone cartelle più precise leggendo l'elenco dei file. Puoi anche farne a meno.")
-        VStack(alignment: .leading, spacing: 10) { chatStep }
+        VStack(alignment: org.exportedURL != nil ? .leading : .center, spacing: 10) { chatStep }
         if org.exportedURL == nil {
             Button("Vai avanti senza Claude") { Motion.run { asking = false } }.controlSize(.large).disabled(busy)
         }
@@ -307,17 +307,11 @@ struct OrganizeView: View {
                 Button("Lascia stare") { org.exportedURL = nil }.buttonStyle(.link)
             }
         } else {
-            HStack(spacing: 14) {
-                Button {
-                    org.exportForChat()
-                } label: {
-                    Label("Chiedi a Claude", systemImage: "bubble.left.and.text.bubble.right")
-                }
-                .buttonStyle(.borderedProminent)
+            VStack(spacing: 10) {
+                BigButton("Chiedi a Claude") { org.exportForChat() }
                 .disabled(busy || org.files.isEmpty)
                 Toggle("Fagli leggere l'inizio di PDF, testi e scansioni", isOn: $org.includeExcerpt)
                     .font(.caption)
-                Spacer()
                 if org.proposalExists {
                     Button("Carica l'ultima proposta") { org.importFromChat() }
                         .buttonStyle(.link).disabled(busy)
@@ -333,7 +327,7 @@ struct OrganizeView: View {
     // MARK: Scelta della cartella
 
     private var sourceBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Picker("Cartella", selection: Binding<OrgFolder?>(get: { org.custom == nil ? org.folder : nil },
                                                                   set: { if let f = $0 { org.useFolder(f) } })) {
@@ -350,14 +344,13 @@ struct OrganizeView: View {
                 }
                 .disabled(busy)
                 .help("Scegli una cartella qualsiasi da riordinare, per esempio Documenti › \(NamingPrefs.shared.plan == nil ? "7. PERSONALE › Banche" : "Casa › Bollette")")
-                Spacer(minLength: 0)
             }
             if let c = org.custom {
                 HStack(spacing: 10) {
                     Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
                     Text(Fmt.shortPath(c)).font(.callout.bold()).lineLimit(1).truncationMode(.head)
                     if let only = org.onlyFiles {
-                        Text("· solo \(only.count == 1 ? "1 file trascinato" : "\(only.count) file trascinati")")
+                        Text("· solo \(only.count == 1 ? "1 file trascinato" : "\(Fmt.number(only.count)) file trascinati")")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     Button {
@@ -368,7 +361,6 @@ struct OrganizeView: View {
                     .buttonStyle(.borderless)
                     .help("Torna alle cartelle fisse")
                     .disabled(busy)
-                    Spacer(minLength: 0)
                 }
                 HStack(spacing: 14) {
                     if org.onExternalDisk {
@@ -489,13 +481,17 @@ struct OrganizeView: View {
     private var selectionBar: some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
-            Text(org.selection.count == 1 ? "1 file selezionato" : "\(org.selection.count) file selezionati").font(.headline)
-            Text("Trascinali su una cartella, oppure:").font(.caption).foregroundStyle(.secondary)
+            Text(org.selection.count == 1 ? "1 file selezionato" : "\(Fmt.number(org.selection.count)) file selezionati").font(.headline).lineLimit(1).fixedSize()
+            // In una finestra stretta il suggerimento lascia il posto ai pulsanti.
+            ViewThatFits(in: .horizontal) {
+                Text("Trascinali su una cartella, oppure:").font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                Color.clear.frame(width: 0, height: 0)
+            }
             Spacer()
             Button {
                 picking = .files(Array(org.selection).sorted())
             } label: {
-                Label("Sposta in…", systemImage: "arrowshape.turn.up.right")
+                Label("Sposta in…", systemImage: "arrowshape.turn.up.right").fixedSize()
             }
             .buttonStyle(.borderedProminent)
             if org.selection.count > 1 {
@@ -528,7 +524,7 @@ struct OrganizeView: View {
 
     private var confirmTitle: String {
         let t = org.unified ? org.toTrash.count : 0
-        return "Spostare \(org.included.count) file" + (t > 0 ? " e mettere \(t) simili nel Cestino?" : "?")
+        return "Spostare \(Fmt.number(org.included.count)) file" + (t > 0 ? " e mettere \(t) simili nel Cestino?" : "?")
     }
 
     private var busy: Bool { org.busy }
@@ -555,7 +551,7 @@ struct OrganizeView: View {
                 }
                 if showKeyHelp { keyHelp }
             } else {
-                Text("A Claude arrivano solo nome, tipo, mese di modifica\(org.includeExcerpt ? " e le prime righe (circa 300 caratteri)" : "") di \(org.files.count) file. Mai il file intero.")
+                Text("A Claude arrivano solo nome, tipo, mese di modifica\(org.includeExcerpt ? " e le prime righe (circa 300 caratteri)" : "") di \(Fmt.number(org.files.count)) file. Mai il file intero.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button {

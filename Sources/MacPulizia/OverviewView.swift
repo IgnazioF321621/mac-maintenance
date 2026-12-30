@@ -647,11 +647,11 @@ struct OverviewDetails: View {
                     card(.duplicates, "Doppioni", "doc.on.doc", r.duplicatesReclaimable,
                          "\(r.duplicates.count) gruppi di file identici (stesso contenuto)")
                     card(.large, "File grandi e vecchi", "archivebox", r.oldLargeTotal,
-                         "\(r.oldLargeFiles.count) file oltre 100 MB non usati da più di un anno")
+                         "\(Fmt.number(r.oldLargeFiles.count)) file oltre 100 MB non usati da più di un anno")
                     card(.caches, "Cache e registri", "tray.full", r.cachesTotal,
                          "Dati temporanei che le app ricreano da sole")
                     card(.caches, "File di installazione", "shippingbox", r.installersTotal,
-                         "\(r.installers.count) file .dmg / .pkg già usati di solito")
+                         "\(Fmt.number(r.installers.count)) file .dmg / .pkg già usati di solito")
                     card(.caches, "Residui di app", "puzzlepiece.extension", r.leftoversTotal,
                          "\(r.leftovers.count) cartelle di app che sembrano disinstallate")
                     card(.apps, "App poco usate", "square.grid.2x2", r.unusedAppsTotal,

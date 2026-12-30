@@ -114,7 +114,7 @@ struct RenameView: View {
         StepHero(.icon("bubble.left.and.text.bubble.right"), MoveShowView.claudeOrange,
                  ren.exported ? "Ora scrivi a Claude" : "Vuoi l'aiuto di Claude?",
                  ren.exported ? "Copia questa frase nella chat del progetto. Quando ha finito, torna qui." : "Propone nomi più precisi leggendo l'elenco dei file. Puoi anche farne a meno.")
-        VStack(alignment: .leading, spacing: 10) { chatStep }
+        VStack(alignment: ren.exported ? .leading : .center, spacing: 10) { chatStep }
         if !ren.exported {
             Button("Vai avanti senza Claude") { Motion.run { asking = false } }.controlSize(.large).disabled(ren.busy)
         }
@@ -186,18 +186,11 @@ struct RenameView: View {
                 Button("Lascia stare") { ren.exported = false }.buttonStyle(.link)
             }
         } else {
-            HStack(spacing: 14) {
-                Button {
-                    ren.askClaude()
-                } label: {
-                    Label("Chiedi a Claude", systemImage: "bubble.left.and.text.bubble.right")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Self.teal)
+            VStack(spacing: 10) {
+                BigButton("Chiedi a Claude") { ren.askClaude() }
                 .disabled(working || (ren.files.isEmpty && ren.folders.isEmpty))
                 Toggle("Fagli leggere l'inizio di PDF, testi e scansioni", isOn: $ren.includeExcerpt)
                     .font(.caption)
-                Spacer()
                 if ren.proposalExists {
                     Button("Carica l'ultima proposta") { ren.importFromChat() }
                         .buttonStyle(.link).disabled(working)
@@ -318,7 +311,7 @@ struct RenameView: View {
             if isCustom { Text(ren.sourceLabel).tag(OrgFolder?.none) }
         }
         .labelsHidden()
-        .frame(width: 220)
+        .fixedSize()
     }
 
     private var isCustom: Bool {
@@ -383,7 +376,7 @@ struct RenameView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "clock.badge.exclamationmark").font(.title3).foregroundStyle(.orange)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(ren.recentFiles.count == 1 ? "1 file troppo recente" : "\(ren.recentFiles.count) file troppo recenti")
+                        Text(ren.recentFiles.count == 1 ? "1 file troppo recente" : "\(Fmt.number(ren.recentFiles.count)) file troppo recenti")
                             .fontWeight(.semibold)
                         Text((ren.recentFiles.count == 1 ? "Cambiato meno di un minuto fa, forse ancora in download o aperto: per ora resta fuori. "
                                                           : "Cambiati meno di un minuto fa, forse ancora in download o aperti: per ora restano fuori. ")

@@ -383,9 +383,23 @@ enum UITest {
 
     /// Salva un'immagine della finestra (per controllare l'aspetto).
     static func snapshot(_ window: NSWindow, name: String) {
+        // In primo piano, così i pulsanti principali hanno il loro colore.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
         guard let view = window.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
+        // Lo sfondo della finestra: senza, le schermate scure hanno il testo chiaro sul vuoto.
+        if let g = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = g
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSColor.windowBackgroundColor.setFill()
+                view.bounds.fill(using: .destinationOver)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
         let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/screens")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let suffix = CommandLine.arguments.contains("--dark") ? "_scuro" : ""

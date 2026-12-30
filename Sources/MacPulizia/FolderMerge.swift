@@ -443,7 +443,7 @@ final class MergeModel: ObservableObject {
                 self.phase = .idle
                 self.progress = ""
                 var text = "Fatto: \(list.count) cartelle sistemate."
-                if !result.failed.isEmpty { text += " \(result.failed.count) file lasciati dove erano." }
+                if !result.failed.isEmpty { text += " \(Fmt.number(result.failed.count)) file lasciati dove erano." }
                 text += " Le cartelle rimaste vuote sono nel Cestino. Per annullare: «Cronologia e ripristino»."
                 self.message = text
                 DispatchQueue.main.asyncAfter(deadline: .now() + MoveShow.flightTime + 0.1) {
@@ -544,7 +544,7 @@ struct MergeBox: View {
                         Text(p).foregroundStyle(.orange)
                     } else {
                         Text((op.merge ? "Unisce nella cartella che c'è già" : "Sposta la cartella intera (o la rinomina)")
-                             + " · \(op.files.count) file · \(Fmt.bytes(op.size))"
+                             + " · \(Fmt.number(op.files.count)) file · \(Fmt.bytes(op.size))"
                              + (op.cloudOnly > 0 ? " · \(op.cloudOnly) solo su iCloud (si spostano così come sono)" : "")
                              + (op.motivo.isEmpty ? "" : " · \(op.motivo)"))
                             .foregroundStyle(.secondary)

@@ -305,7 +305,7 @@ struct FolderIconsView: View {
 
     private var foldersPane: some View {
         VStack(alignment: .leading, spacing: 8) {
-            StepTitle(.folderIcons, "Quali cartelle vuoi colorare?", folders.isEmpty ? "Clicca quelle che vuoi, o trascinale qui." : "\(Fmt.count(folders.count, "scelta", "scelte")).") {
+            StepTitle(.folderIcons, "Quali cartelle vuoi colorare?", folders.isEmpty ? "Clicca quelle che vuoi." : "\(Fmt.count(folders.count, "scelta", "scelte")).") {
                 Button("Scegli altre…") { pickFolders() }
                 Button("Avanti") { Motion.run { styling = true; message = nil } }
                     .buttonStyle(.borderedProminent)

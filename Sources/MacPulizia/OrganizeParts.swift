@@ -132,7 +132,7 @@ struct DestinationPanel: View {
             guard !org.selection.isEmpty else { return }
             org.assign(ids: Array(org.selection), macro: macro, mini: mini)
         }
-        .help(org.selection.isEmpty ? "Trascina qui i file" : "Clic: sposta qui i \(org.selection.count) file selezionati")
+        .help(org.selection.isEmpty ? "Trascina qui i file" : "Clic: sposta qui i \(Fmt.number(org.selection.count)) file selezionati")
         .dropDestination(for: String.self) { items, _ in
             org.drop(items, macro: macro, mini: mini)
         } isTargeted: { on in
@@ -391,7 +391,7 @@ struct RuleEditor: View {
                 } else if matches.isEmpty {
                     Text("Anteprima: per ora nessun file dell'elenco rispetta questa regola.")
                 } else {
-                    Text("Anteprima: vale per \(matches.count) file dell'elenco.")
+                    Text("Anteprima: vale per \(Fmt.number(matches.count)) file dell'elenco.")
                 }
             }
             .font(.callout.bold())

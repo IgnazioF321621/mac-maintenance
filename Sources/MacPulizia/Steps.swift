@@ -302,7 +302,15 @@ struct StepColumn<Content: View>: View {
 
 extension Fmt {
     /// «1.397», non «1397».
-    static func number(_ n: Int) -> String { n.formatted(IntegerFormatStyle<Int>(locale: Locale(identifier: "it")).grouping(.automatic)) }
+    /// (Il formato italiano di Apple mette il punto solo da 10.000 in su.)
+    static func number(_ n: Int) -> String {
+        var out = ""
+        for (i, c) in String(n.magnitude).reversed().enumerated() {
+            if i > 0 && i % 3 == 0 { out.append(".") }
+            out.append(c)
+        }
+        return (n < 0 ? "-" : "") + String(out.reversed())
+    }
     /// «1 file», «1.397 file»; «1 cartella», «3 cartelle».
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(number(n)) \(n == 1 ? one : many)" }
 }

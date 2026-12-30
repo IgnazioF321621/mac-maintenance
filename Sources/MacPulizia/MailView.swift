@@ -40,10 +40,7 @@ struct MailView: View {
                 card
                 if ready && !mail.folders.isEmpty { preview }
                 if !mail.accounts.isEmpty && !mail.busy {
-                    HStack {
-                        Spacer()
-                        Button(options ? "Chiudi le opzioni" : "Opzioni") { Motion.run { options.toggle() } }.buttonStyle(.link)
-                    }
+                    Button(options ? "Chiudi le opzioni" : "Opzioni") { Motion.run { options.toggle() } }.buttonStyle(.link)
                 }
             }
             .frame(maxWidth: 640)
@@ -115,7 +112,7 @@ struct MailView: View {
         if mail.phase == .moving || mail.phase == .undoing {
             if mail.waiting {
                 hero("pause", .orange, "Aspetto l'app Mail", "È rimasta indietro, quindi mi sono fermata. Riparto da sola appena ha finito: tu non devi fare niente.") {
-                    bar(.orange, "\(mail.done.formatted(Self.number)) mail su \(mail.total.formatted(Self.number)) già a posto")
+                    bar(.orange, "\(Fmt.number(mail.done)) mail su \(Fmt.number(mail.total)) già a posto")
                     HStack {
                         Button("Riprova adesso") { mail.retry() }
                         Button("Fermati") { mail.stop() }
@@ -124,7 +121,7 @@ struct MailView: View {
                 }
             } else {
                 hero("envelope", SidebarItem.mail.color, mail.phase == .undoing ? "Rimetto com'era" : "Sto mettendo in ordine",
-                     "\(mail.done.formatted(Self.number)) mail su \(mail.total.formatted(Self.number)). Intanto puoi usare il Mac: lascia solo aperta l'app Mail.",
+                     "\(Fmt.number(mail.done)) mail su \(Fmt.number(mail.total)). Intanto puoi usare il Mac: lascia solo aperta l'app Mail.",
                      mark: .working("envelope", Double(min(mail.done, mail.total)) / Double(max(1, mail.total)))) {
                     Text(mail.activity).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     Button("Fermati") { mail.stop() }.controlSize(.large)
@@ -161,23 +158,22 @@ struct MailView: View {
         }
     }
 
-    static let number = IntegerFormatStyle<Int>(locale: Locale(identifier: "it"))
 
     private var title: String {
         let n = mail.toMove > 0 ? mail.toMove : mail.copies
         let what = mail.toMove > 0 ? (n == 1 ? "mail da mettere in ordine" : "mail da mettere in ordine") : (n == 1 ? "mail doppia" : "mail doppie")
-        return "\(n.formatted(Self.number)) \(what)"
+        return "\(Fmt.number(n)) \(what)"
     }
     private var doubles: String {
         guard mail.copies > 0 else { return "" }
-        return mail.copies == 1 ? " 1 mail è doppia: metto la copia in «\(MailSorter.bin)» e la guardi tu." : " \(mail.copies.formatted(Self.number)) mail sono doppie: metto le copie in «\(MailSorter.bin)» e le guardi tu."
+        return mail.copies == 1 ? " 1 mail è doppia: metto la copia in «\(MailSorter.bin)» e la guardi tu." : " \(Fmt.number(mail.copies)) mail sono doppie: metto le copie in «\(MailSorter.bin)» e le guardi tu."
     }
 
     private func finished(_ o: MailModel.Outcome) -> some View {
         var parts: [String] = []
-        if o.moved > 0 { parts.append(o.moved == 1 ? "1 mail è nella sua cartella." : "\(o.moved.formatted(Self.number)) mail sono nelle loro \(o.folders) cartelle.") }
-        if o.copies > 0 { parts.append(o.copies == 1 ? "1 era doppia: è in «\(MailSorter.bin)», guardala quando vuoi." : "\(o.copies.formatted(Self.number)) erano doppie: sono in «\(MailSorter.bin)», guardale quando vuoi.") }
-        if o.left > 0 { parts.append(o.left == 1 ? "1 è rimasta dov'era." : "\(o.left.formatted(Self.number)) sono rimaste dov'erano.") }
+        if o.moved > 0 { parts.append(o.moved == 1 ? "1 mail è nella sua cartella." : "\(Fmt.number(o.moved)) mail sono nelle loro \(o.folders) cartelle.") }
+        if o.copies > 0 { parts.append(o.copies == 1 ? "1 era doppia: è in «\(MailSorter.bin)», guardala quando vuoi." : "\(Fmt.number(o.copies)) erano doppie: sono in «\(MailSorter.bin)», guardale quando vuoi.") }
+        if o.left > 0 { parts.append(o.left == 1 ? "1 è rimasta dov'era." : "\(Fmt.number(o.left)) sono rimaste dov'erano.") }
         return hero(o.stopped ? "pause" : "checkmark", o.stopped ? .orange : .green, o.stopped ? "Mi sono fermata" : "Tutto in ordine", parts.joined(separator: " "), mark: o.stopped ? nil : .done) {
             if o.stopped { bigButton("Riprendi") { mail.tidy() } } else { autoRow }
             HStack(spacing: 22) {
@@ -245,7 +241,7 @@ struct MailView: View {
                         Text(Self.plain(parts.last ?? f.path)).lineLimit(1)
                         Spacer()
                         if parts.count > 1 { Text(Self.plain(parts[parts.count - 2])).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
-                        Text("\(f.count.formatted(Self.number)) mail").font(.callout).foregroundStyle(.secondary).monospacedDigit().frame(minWidth: 70, alignment: .trailing)
+                        Text("\(Fmt.number(f.count)) mail").font(.callout).foregroundStyle(.secondary).monospacedDigit().frame(minWidth: 70, alignment: .trailing)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .help(f.path)
@@ -291,7 +287,7 @@ struct MailView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Toggle("Apri Neatnik quando accendo il Mac", isOn: Binding(get: { mail.opensAtLogin }, set: { mail.setOpensAtLogin($0) }))
                 if let d = mail.lastAuto { note("Ultimo passaggio da sola: \(d.formatted(date: .omitted, time: .shortened)).") }
-                if mail.skipped > 0 { note("\(mail.skipped.formatted(Self.number)) mail sono in caselle «Sul mio Mac»: non le tocco.") }
+                if mail.skipped > 0 { note("\(Fmt.number(mail.skipped)) mail sono in caselle «Sul mio Mac»: non le tocco.") }
                 Button("Guarda di nuovo la posta") { mail.start() }
             }
             .disabled(mail.busy)
@@ -505,7 +501,7 @@ struct MailView: View {
                     Text(badge).font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Color.green.opacity(0.2)))
                 }
                 Spacer()
-                Text("\(count.formatted(Self.number)) mail").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(Fmt.number(count)) mail").monospacedDigit().foregroundStyle(.secondary)
             }
             .padding(.vertical, 7)
             .contentShape(Rectangle())
@@ -526,7 +522,7 @@ struct MailView: View {
             }
             .help(g.messages.prefix(8).map(\.subject).joined(separator: "\n"))
             Spacer()
-            Text(g.messages.count.formatted(Self.number)).monospacedDigit().foregroundStyle(.secondary)
+            Text(Fmt.number(g.messages.count)).monospacedDigit().foregroundStyle(.secondary)
             if g.folder.isEmpty && mail.settings.onlyRules {
                 Button("È mia") { mail.claim(g) }.disabled(mail.busy)
             }
@@ -554,7 +550,7 @@ struct MailView: View {
     @ViewBuilder private var analysisRows: some View {
         Picker("", selection: $tab) { ForEach(Tab.allCases) { Text($0.rawValue).tag($0) } }
             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 460).padding(.bottom, 6)
-        if mail.oldUnread > 0 { note("\(mail.oldUnread.formatted(Self.number)) mail sono lì da più di un anno e non le hai mai aperte.") }
+        if mail.oldUnread > 0 { note("\(Fmt.number(mail.oldUnread)) mail sono lì da più di un anno e non le hai mai aperte.") }
         switch tab {
         case .senders: senderRows(Array(mail.senders.prefix(50)))
         case .bulk: senderRows(Array(mail.senders.filter(\.bulk).prefix(50)))
@@ -569,7 +565,7 @@ struct MailView: View {
     @ViewBuilder private func senderRows(_ list: [MailSender]) -> some View {
         if list.isEmpty { note("Nessuna.") }
         ForEach(list) { s in
-            row(s.name.isEmpty ? s.address : s.name, s.address + (s.unread > 0 ? " · \(s.unread.formatted(Self.number)) non lette" : ""), "\(s.count.formatted(Self.number)) mail · \(Fmt.bytes(s.bytes))")
+            row(s.name.isEmpty ? s.address : s.name, s.address + (s.unread > 0 ? " · \(Fmt.number(s.unread)) non lette" : ""), "\(Fmt.number(s.count)) mail · \(Fmt.bytes(s.bytes))")
         }
     }
 
@@ -593,7 +589,7 @@ struct MailView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(r.accountName)\(r.auto == true ? " (automatico)" : "") · \(r.date.formatted(date: .abbreviated, time: .shortened))")
-                    Text("\(r.movedCount.formatted(Self.number)) mail spostate").font(.caption).foregroundStyle(.secondary)
+                    Text("\(Fmt.number(r.movedCount)) mail spostate").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button(open.contains(r.id.uuidString) ? "Nascondi le mail" : "Mostra le mail") {

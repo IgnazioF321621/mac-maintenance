@@ -112,9 +112,11 @@ struct HealthView: View {
     }
 
     private var header: some View {
-        let issues = [diskLevel, backupLevel, batteryLevel, updatesLevel, uptimeLevel].filter { $0 != .good }.count
+        let levels = [diskLevel, backupLevel, batteryLevel, updatesLevel, uptimeLevel]
+        let issues = levels.filter { $0 == .warn || $0 == .bad }.count
+        let unknown = levels.filter { $0 == .unknown }.count
         return StepTitle(.health, issues == 0 ? "Il tuo Mac sta bene" : Fmt.count(issues, "cosa da guardare", "cose da guardare"),
-                         issues == 0 ? "Clicca una voce per i dettagli." : "Le trovi qui sotto, già aperte.") {
+                         issues == 0 ? (unknown > 0 ? "\(Fmt.count(unknown, "voce", "voci")) da qui non si può controllare." : "Clicca una voce per i dettagli.") : "Le trovi qui sotto, già aperte.") {
             Text("macOS \(Health.macOSVersion)").font(.callout).foregroundStyle(.secondary)
         }
     }

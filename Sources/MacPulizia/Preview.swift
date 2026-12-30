@@ -152,7 +152,7 @@ struct CompareBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "rectangle.on.rectangle.circle.fill").foregroundStyle(Color.accentColor)
-            Text(center.basket.count == 1 ? "1 file da confrontare: scegline almeno un altro" : "\(center.basket.count) file da confrontare")
+            Text(center.basket.count == 1 ? "1 file da confrontare: scegline almeno un altro" : "\(Fmt.number(center.basket.count)) file da confrontare")
                 .font(.headline)
             Text(center.basket.map(\.lastPathComponent).joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)

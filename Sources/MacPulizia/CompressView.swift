@@ -27,7 +27,7 @@ struct CompressView: View {
         }
         .motion(value: comp.selected.isEmpty)
         .asksNames(.compress, busy: comp.busy)
-        .alert("Comprimere \(comp.selected.count) file?", isPresented: $comp.showConfirm) {
+        .alert("Comprimere \(Fmt.number(comp.selected.count)) file?", isPresented: $comp.showConfirm) {
             Button("Annulla", role: .cancel) {}
             Button("Comprimi") { comp.compress(into: model) }
         } message: {
