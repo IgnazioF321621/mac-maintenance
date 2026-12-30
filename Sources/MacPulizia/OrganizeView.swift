@@ -497,7 +497,7 @@ struct OrganizeView: View {
             if org.selection.count > 1 {
                 CompareButton(urls: org.selection.sorted().compactMap { org.file(id: $0)?.url })
             }
-            Button("Crea una regola") {
+            Button("Crea regola") {
                 if let id = org.selection.sorted().first { newRule(for: org.file(id: id)) }
             }
             Button("Deseleziona") { org.selection = [] }

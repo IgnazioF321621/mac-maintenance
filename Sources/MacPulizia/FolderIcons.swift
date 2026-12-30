@@ -273,7 +273,7 @@ struct FolderIconsView: View {
             case .none:
                 EmptyView()
             case .symbol:
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 12), spacing: 6) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 34, maximum: 34), spacing: 6)], alignment: .leading, spacing: 6) {
                     ForEach(FolderIcons.symbols, id: \.self) { s in
                         Image(systemName: s).font(.system(size: 16))
                             .frame(width: 32, height: 32)
@@ -287,7 +287,7 @@ struct FolderIconsView: View {
                         .textFieldStyle(.roundedBorder).frame(width: 70)
                     Text("oppure:").foregroundStyle(.secondary)
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 12), spacing: 6) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 34, maximum: 34), spacing: 6)], alignment: .leading, spacing: 6) {
                     ForEach(FolderIcons.emojis, id: \.self) { e in
                         Text(e).font(.system(size: 20)).frame(width: 32, height: 32)
                             .background(RoundedRectangle(cornerRadius: 6).fill(e == design.emoji ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.08)))
