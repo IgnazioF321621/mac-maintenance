@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: "Mac di prova per l'interfaccia (es. macos-15, macos-26)"
+        default: macos-15
 
 permissions:
   contents: write
@@ -72,7 +76,7 @@ jobs:
   ui:
     # Prova dell'interfaccia e schermate: servono i Mac M1 di GitHub (sui Mac Intel manca la grafica).
     # Spesso non ci sono macchine M1 libere: se la prova non parte o non riesce, la pubblicazione va avanti lo stesso.
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     continue-on-error: true
     timeout-minutes: 30
     steps:
@@ -99,9 +103,9 @@ jobs:
         run: |
           for f in build/screens/*.png; do
             case "$(basename "$f")" in Dash_*) continue;; esac
-            sips -Z 900 "$f" --out "$f.small.png" > /dev/null
+            sips -Z 1600 -s format jpeg -s formatOptions 80 "$f" --out "$f.jpg" > /dev/null
             echo "SCREEN-BEGIN $(basename "$f")"
-            base64 -i "$f.small.png" -b 76
+            base64 -i "$f.jpg" -b 76
             echo
             echo "SCREEN-END"
           done
